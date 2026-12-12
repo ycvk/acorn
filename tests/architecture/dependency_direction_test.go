@@ -79,45 +79,29 @@ func packageDir(importPath string) (string, bool) {
 // direction: packages may only import packages in the same or a strictly
 // lower layer. This prevents architectural drift.
 //
-// Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
-// Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, local, coding, views, settings, config, textedit, review
-// Layer 3: runtime (executor, per-run assembly, middleware, projection), oak/agent (what the product adds to runs)
+// Layer 0: core (the kernel's types, contracts, ports, tool registry interfaces)
+// Layer 2: config, cron, history, store, redact, mcp, tools, webaccess, skills, local, textedit, review
+// Layer 3: runtime (executor, per-run assembly, middleware, projection)
 // Layer 4: api
-// Layer 5: the root package acorn (the kernel's assembly), acorntest, wire, oak/ui (the window, which calls only the services)
-// Layer 6: cli
+// Layer 5: the root package acorn (the kernel's assembly), acorntest
 var layerRank = map[string]int{
 	"core":      0,
-	"domain":    0,
 	"config":    2,
 	"cron":      2,
 	"history":   2,
 	"store":     2,
 	"redact":    2,
-	"presence":  2,
-	"memory":    2,
-	"news":      2,
-	"wake":      2,
-	"notify":    2,
-	"knowledge": 2,
-	"watch":     2,
 	"mcp":       2,
 	"tools":     2,
 	"webaccess": 2,
 	"skills":    2,
 	"local":     2,
-	"coding":    2,
-	"views":     2,
-	"settings":  2,
 	"textedit":  2,
 	"review":    2,
-	"agent":     3,
 	"runtime":   3,
 	"api":       4,
 	"acorn":     5,
 	"acorntest": 5,
-	"wire":      5,
-	"ui":        5,
-	"cli":       6,
 }
 
 // layerForPkg ranks a package by the last segment of its directory; the
@@ -135,7 +119,7 @@ func layerForPkg(dir string) int {
 
 func TestDependencyDirectionNoCycle(t *testing.T) {
 	for _, file := range moduleFiles(t) {
-		if file.test || strings.HasPrefix(file.dir, "cmd/") {
+		if file.test {
 			continue
 		}
 		importerLayer := layerForPkg(file.dir)
@@ -161,43 +145,34 @@ func TestDependencyDirectionNoCycle(t *testing.T) {
 	}
 }
 
-// TestNoDirectStoreImportOutsideWire checks who imports the stores: the
-// kernel's store only the root package that assembles the kernel, wire and
-// the product's store, which builds on it; the product's store only wire.
-func TestNoDirectStoreImportOutsideWire(t *testing.T) {
-	allowed := map[string][]string{
-		module + "/store":              {"store", ".", "internal/wire", "internal/oak/store"},
-		module + "/internal/oak/store": {"internal/oak/store", "internal/wire"},
-	}
+// TestOnlyTheRootPackageImportsTheStore keeps the store behind the root
+// package, which assembles the kernel; the kernel's other packages depend on
+// core's interfaces.
+func TestOnlyTheRootPackageImportsTheStore(t *testing.T) {
 	var violations []string
 	for _, file := range moduleFiles(t) {
-		if file.test {
+		if file.test || file.dir == "." || file.dir == "store" {
 			continue
 		}
-		for _, imp := range file.imports {
-			if importers, ok := allowed[imp]; ok && !slices.Contains(importers, file.dir) {
-				violations = append(violations, file.path+" imports "+imp)
-			}
+		if slices.Contains(file.imports, module+"/store") {
+			violations = append(violations, file.path)
 		}
 	}
 	if len(violations) > 0 {
-		t.Fatalf("stores imported outside wire: %s", strings.Join(violations, ", "))
+		t.Fatalf("the store is imported outside the root package: %s", strings.Join(violations, ", "))
 	}
 }
 
-// TestKernelDoesNotImportProduct keeps the kernel unaware of the product:
-// the kernel is every package outside internal/ and cmd/, and none of them
-// imports internal/. Test files count, since the kernel leaves this
-// repository with its tests.
-func TestKernelDoesNotImportProduct(t *testing.T) {
-	for _, file := range moduleFiles(t) {
-		if strings.HasPrefix(file.dir, "internal/") || strings.HasPrefix(file.dir, "cmd/") {
-			continue
-		}
-		for _, imp := range file.imports {
-			if strings.HasPrefix(imp, module+"/internal/") {
-				t.Errorf("kernel package %s imports %s (%s)", file.dir, imp, file.path)
-			}
+// TestGoModDependsOnNoProduct keeps the kernel unaware of its products: its
+// module requires neither Oak nor MyGo, which only the app's window uses.
+func TestGoModDependsOnNoProduct(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(moduleRoot, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, product := range []string{"github.com/ycvk/oak", "github.com/egoist/mygo"} {
+		if strings.Contains(string(data), product) {
+			t.Errorf("go.mod depends on %s", product)
 		}
 	}
 }

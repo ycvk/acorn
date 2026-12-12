@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// clientProjectionBoundaryFiles are the client-facing projection and DTO
-// files of the kernel and the product. They must not import the runtime —
+// clientProjectionBoundaryFiles are the kernel's client-facing projection
+// and DTO files. They must not import the runtime —
 // runtime-owned types must not leak into what interfaces are given.
 var clientProjectionBoundaryFiles = []string{
 	"api/projection.go",
@@ -19,10 +19,6 @@ var clientProjectionBoundaryFiles = []string{
 	"api/thread_service.go",
 	"api/dto_skills.go",
 	"api/services.go",
-	"internal/oak/api/projection.go",
-	"internal/oak/api/views.go",
-	"internal/oak/api/dto_settings.go",
-	"internal/oak/api/services.go",
 }
 
 func TestClientProjectionBoundaryDoesNotImportRuntimeTypes(t *testing.T) {
