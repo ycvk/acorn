@@ -711,3 +711,54 @@ func TestFilesWaitForTheOwnerBeforeChangingALoginFileOrOneOutsideTheThread(t *te
 		t.Fatalf("sub-run: out=%q err=%v ran=%v actions=%+v", out, err, sub.ran, sub.store.actions)
 	}
 }
+
+// A command that pushes code or changes what is on GitHub waits for the
+// owner whether or not review is on, before review is asked; a command that
+// only reads runs. approval.block and approval.require come first, and
+// approval.allow naming shell lets every command run.
+func TestPushesAndGitHubWritesWaitForTheOwner(t *testing.T) {
+	publishing := []string{
+		"git push",
+		"GIT_TERMINAL_PROMPT=0 git push -u origin oak/1a2b3c4d",
+		"git -C /repo push",
+		"git add -A && git commit -m fix && git push",
+		"gh pr create --fill",
+		"cd /repo && gh pr create --title x --body y",
+		"echo body | gh pr comment 3 -F -",
+	}
+	for _, reviewing := range []bool{false, true} {
+		for _, command := range publishing {
+			f := newGateFixture(t, core.ApprovalRules{})
+			if !reviewing {
+				f.mw.reviewer = nil
+			}
+			if _, err := f.call(t, "shell", shellArgs(command)); err == nil {
+				t.Fatalf("%s (review %v): expected the approval interrupt", command, reviewing)
+			}
+			if len(f.ran) != 0 || len(f.reviewer.calls) != 0 || len(f.store.actions) != 1 || f.store.actions[0].Reason != publishReason {
+				t.Fatalf("%s (review %v): ran=%v reviews=%d actions=%+v", command, reviewing, f.ran, len(f.reviewer.calls), f.store.actions)
+			}
+		}
+		for _, command := range []string{"git status", "gh pr view 3", "git log --oneline", "gh pr checks"} {
+			f := newGateFixture(t, core.ApprovalRules{})
+			if !reviewing {
+				f.mw.reviewer = nil
+			}
+			if _, err := f.call(t, "shell", shellArgs(command)); err != nil || len(f.ran) != 1 || len(f.store.actions) != 0 {
+				t.Fatalf("%s (review %v): err=%v ran=%v actions=%+v", command, reviewing, err, f.ran, f.store.actions)
+			}
+		}
+	}
+	allowed := newGateFixture(t, core.ApprovalRules{Allow: []string{"shell"}})
+	if _, err := allowed.call(t, "shell", shellArgs("git push")); err != nil || len(allowed.ran) != 1 || len(allowed.store.actions) != 0 {
+		t.Fatalf("allowed: err=%v ran=%v actions=%+v", err, allowed.ran, allowed.store.actions)
+	}
+	required := newGateFixture(t, core.ApprovalRules{Require: []string{"shell"}})
+	if _, err := required.call(t, "shell", shellArgs("git push")); err == nil || len(required.store.actions) != 1 || required.store.actions[0].Reason != requireReason {
+		t.Fatalf("required: err=%v actions=%+v", err, required.store.actions)
+	}
+	blocked := newGateFixture(t, core.ApprovalRules{Block: []string{"shell"}})
+	if out, err := blocked.call(t, "shell", shellArgs("git push")); err != nil || !strings.Contains(out, "approval.block") || len(blocked.ran) != 0 || len(blocked.store.actions) != 0 {
+		t.Fatalf("blocked: out=%q err=%v actions=%+v", out, err, blocked.store.actions)
+	}
+}

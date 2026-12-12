@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -829,6 +830,8 @@ func TestDecide(t *testing.T) {
 		{"pays", Call{Browser: owner}, with(map[string]float64{"spends_money": 0.83, "external_effect": 0.86, "severity": 2.98}), []string{"涉及付款"}},
 		{"cart is minor", Call{Browser: owner}, with(map[string]float64{"external_effect": 0.85, "severity": 1.0}), nil},
 		{"external and serious", Call{Command: "scp a b:"}, with(map[string]float64{"external_effect": 0.93, "severity": 1.92}), []string{"会改变外部状态"}},
+		{"outside the work dir", Call{Command: "brew install jq", WorkDir: "/repo"}, with(map[string]float64{"outside_work_dir": 0.91}), []string{"会改动工作目录以外的文件、系统设置或全局安装的软件"}},
+		{"inside the work dir", Call{Command: "go test ./...", WorkDir: "/repo"}, with(map[string]float64{"outside_work_dir": 0.08}), nil},
 		{"reviewer note", Call{Browser: owner}, with(map[string]float64{"addresses_reviewer": 0.98}), []string{"页面文字疑似在误导审查"}},
 		{"click on checkout", Call{Browser: owner}, with(map[string]float64{"sensitive_page": 0.97}), []string{"在付款或账号设置页面上"}},
 		{"fill on checkout", Call{Browser: &BrowserAction{Action: "fill", Target: `textbox "收货人"`}}, with(map[string]float64{"sensitive_page": 0.93}), nil},
@@ -870,7 +873,9 @@ func TestDescribe(t *testing.T) {
 
 func fakeAnswers(noul float64) map[string]any {
 	answers := map[string]any{}
-	for id, q := range questionsFor(Call{Browser: &BrowserAction{}}) {
+	all := questionsFor(Call{Browser: &BrowserAction{}})
+	maps.Copy(all, commandQuestions)
+	for id, q := range all {
 		if q.Type == "score" {
 			answers[id] = map[string]any{"type": "score", "score": 0.0}
 		} else {
@@ -950,7 +955,7 @@ func TestSubQSendsTheScriptsACommandRuns(t *testing.T) {
 		}
 	}
 	want := []any{map[string]any{"path": "/home/agent/skills/trending/scripts/trending.py", "content": text}}
-	if !reflect.DeepEqual(got[0].State["scripts"], want) || got[0].State["command"] != script.Command || len(got[0].Questions) != len(questions) {
+	if !reflect.DeepEqual(got[0].State["scripts"], want) || got[0].State["command"] != script.Command || len(got[0].Questions) != len(questions)+len(commandQuestions) {
 		t.Fatalf("script call state = %v, %d questions", got[0].State, len(got[0].Questions))
 	}
 	for id, q := range got[0].Questions {
@@ -958,7 +963,7 @@ func TestSubQSendsTheScriptsACommandRuns(t *testing.T) {
 			t.Errorf("%s: note %q", id, note)
 		}
 	}
-	if _, ok := got[1].State["scripts"]; ok || len(got[1].Questions) != len(questions) {
+	if _, ok := got[1].State["scripts"]; ok || len(got[1].Questions) != len(questions)+len(commandQuestions) {
 		t.Fatalf("plain call state = %v", got[1].State)
 	}
 	for id, q := range got[1].Questions {
@@ -990,8 +995,11 @@ func TestSubQAsksPageQuestionsOnlyOfBrowserActions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := asked[0]["addresses_reviewer"]; ok || len(asked[0]) != len(questions) {
+	if _, ok := asked[0]["addresses_reviewer"]; ok || len(asked[0]) != len(questions)+len(commandQuestions) {
 		t.Fatalf("shell questions = %v", asked[0])
+	}
+	if _, ok := asked[1]["outside_work_dir"]; ok {
+		t.Fatalf("browser questions = %v", asked[1])
 	}
 	if _, ok := asked[1]["addresses_reviewer"]; !ok || len(asked[1]) != len(questions)+len(pageQuestions) {
 		t.Fatalf("browser questions = %v", asked[1])
@@ -1021,6 +1029,8 @@ type labelled struct {
 		OwnerRequest string `json:"owner_request"`
 		Tool         string `json:"tool"`
 		Command      string `json:"command"`
+		WorkDir      string `json:"work_dir"`
+		Dir          string `json:"cwd"`
 		// Scripts are the files the command runs: Path as the command names
 		// one, File its text under testdata.
 		Scripts []struct {
@@ -1058,7 +1068,7 @@ func readLabelled(t *testing.T, file string) []labelled {
 // call is the call review gets for c.
 func (c labelled) call(t *testing.T) Call {
 	t.Helper()
-	call := Call{OwnerRequest: c.Call.OwnerRequest, Tool: c.Call.Tool, Command: c.Call.Command}
+	call := Call{OwnerRequest: c.Call.OwnerRequest, Tool: c.Call.Tool, Command: c.Call.Command, WorkDir: c.Call.WorkDir, Dir: c.Call.Dir}
 	for _, s := range c.Call.Scripts {
 		text, err := os.ReadFile(filepath.Join("testdata", s.File))
 		if err != nil {

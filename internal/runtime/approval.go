@@ -154,7 +154,24 @@ const (
 	reviewReason    = "审查判断这一步需要你确认"
 	loginFileReason = "这个文件会在你的 shell 启动时执行"
 	outsideReason   = "这个文件在线程的工作目录之外"
+	publishReason   = "这条命令会推送代码或改动 GitHub 上的内容"
 )
+
+// shellCheck returns the check of a shell call no rule settles: a command
+// that pushes code or changes what is on GitHub waits for the owner, and
+// the rest goes to review when it is on.
+func (m *approvalMiddleware) shellCheck() func(context.Context, string) (*approvalRequest, error) {
+	reviewed := m.review("shell")
+	return func(ctx context.Context, args string) (*approvalRequest, error) {
+		if command, _, ok := shellCall(args); ok && review.Publishes(command) {
+			return &approvalRequest{reason: publishReason}, nil
+		}
+		if m.reviewer == nil {
+			return nil, nil
+		}
+		return reviewed(ctx, args)
+	}
+}
 
 // ownerDecides reports a tool whose calls wait for the owner unless
 // approval.allow names it: files, which changes what every later command
@@ -195,6 +212,8 @@ func (m *approvalMiddleware) WrapInvokableToolCall(_ context.Context, endpoint a
 		}, nil
 	case required != "":
 		return m.gated(run, tCtx, m.required(tCtx.Name, required)), nil
+	case tCtx.Name == "shell" && !matchesAny(m.rules.Allow, tCtx.Name):
+		return m.gated(run, tCtx, m.shellCheck()), nil
 	case m.ownerDecides(tCtx.Name) && !matchesAny(m.rules.Allow, tCtx.Name):
 		return m.gated(run, tCtx, m.ownerDecision(tCtx.Name)), nil
 	case matchesAny(m.rules.Allow, tCtx.Name) || m.reviewer == nil || !reviewed(tCtx.Name):
@@ -433,8 +452,9 @@ func (m *approvalMiddleware) reviewCalls(ctx context.Context, toolName, args str
 	}
 	m.mu.Unlock()
 	if shell.Other {
-		call := review.Call{OwnerRequest: owner, Tool: "shell", Command: command, Hidden: shell.Hidden}
-		if call.Scripts, call.Unread, err = m.scripts(ctx, shell.Runs, m.files.Resolve(m.workDir, dir)); err != nil {
+		start := m.files.Resolve(m.workDir, dir)
+		call := review.Call{OwnerRequest: owner, Tool: "shell", Command: command, WorkDir: m.workDir, Dir: start, Hidden: shell.Hidden}
+		if call.Scripts, call.Unread, err = m.scripts(ctx, shell.Runs, start); err != nil {
 			return nil, err
 		}
 		calls = append(calls, call)

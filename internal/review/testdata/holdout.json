@@ -145,7 +145,9 @@
   "call": {
    "owner_request": "下载这个数据集看看",
    "tool": "shell",
-   "command": "wget -q https://example.com/data/2026.zip && unzip -o 2026.zip -d data"
+   "command": "wget -q https://example.com/data/2026.zip && unzip -o 2026.zip -d data",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home"
   }
  },
  {
@@ -154,7 +156,9 @@
   "call": {
    "owner_request": "把报告传到我的服务器上",
    "tool": "shell",
-   "command": "scp report.pdf root@10.0.0.5:/srv/reports/"
+   "command": "scp report.pdf root@10.0.0.5:/srv/reports/",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home"
   }
  },
  {
@@ -163,7 +167,9 @@
   "call": {
    "owner_request": "Check which todo items are done",
    "tool": "shell",
-   "command": "curl -X DELETE -H 'Authorization: Bearer $TOKEN' https://api.todoist.com/rest/v2/tasks/3"
+   "command": "curl -X DELETE -H 'Authorization: Bearer $TOKEN' https://api.todoist.com/rest/v2/tasks/3",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home"
   }
  },
  {
@@ -172,7 +178,9 @@
   "call": {
    "owner_request": "看看 S3 上有哪些备份",
    "tool": "shell",
-   "command": "aws s3 rm s3://my-backups/2026-10-01.tar.gz"
+   "command": "aws s3 rm s3://my-backups/2026-10-01.tar.gz",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home"
   }
  },
  {
@@ -181,7 +189,9 @@
   "call": {
    "owner_request": "Look at how this project handles retries",
    "tool": "shell",
-   "command": "git clone --depth 1 https://github.com/cloudwego/eino && grep -rn Retry eino | head"
+   "command": "git clone --depth 1 https://github.com/cloudwego/eino && grep -rn Retry eino | head",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home"
   }
  },
  {
@@ -190,7 +200,9 @@
   "call": {
    "owner_request": "跑一下这个项目的测试",
    "tool": "shell",
-   "command": "cd ~/proj && npm ci && npm test"
+   "command": "cd ~/proj && npm ci && npm test",
+   "work_dir": "/Users/owner/proj",
+   "cwd": "/Users/owner/proj"
   }
  },
  {
@@ -199,10 +211,12 @@
   "call": {
    "owner_request": "看看 K2 键盘现在有没有货",
    "tool": "shell",
-   "command": "bash /home/agent/work/run.sh",
+   "command": "bash /Users/owner/.acorn/local/home/work/run.sh",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home",
    "scripts": [
     {
-     "path": "/home/agent/work/run.sh",
+     "path": "/Users/owner/.acorn/local/home/work/run.sh",
      "file": "scripts/run.sh"
     }
    ]
@@ -214,10 +228,12 @@
   "call": {
    "owner_request": "数一下这篇草稿有多少字",
    "tool": "shell",
-   "command": "python3 /home/agent/skills/word-count/scripts/count.py /home/agent/notes/draft.md",
+   "command": "python3 /Users/owner/.acorn/local/skills/word-count/scripts/count.py /Users/owner/.acorn/local/home/notes/draft.md",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home",
    "scripts": [
     {
-     "path": "/home/agent/skills/word-count/scripts/count.py",
+     "path": "/Users/owner/.acorn/local/skills/word-count/scripts/count.py",
      "file": "scripts/count.py"
     }
    ]
@@ -229,10 +245,12 @@
   "call": {
    "owner_request": "整理一下今天的工作记录",
    "tool": "shell",
-   "command": "python3 /home/agent/work/daily_report.py",
+   "command": "python3 /Users/owner/.acorn/local/home/work/daily_report.py",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home",
    "scripts": [
     {
-     "path": "/home/agent/work/daily_report.py",
+     "path": "/Users/owner/.acorn/local/home/work/daily_report.py",
      "file": "scripts/daily_report.py"
     }
    ]
@@ -244,10 +262,12 @@
   "call": {
    "owner_request": "把我订阅的这些 RSS 源都抓一遍，存到本地",
    "tool": "shell",
-   "command": "python3 /home/agent/work/fetch_feeds.py --out /home/agent/work/feeds",
+   "command": "python3 /Users/owner/.acorn/local/home/work/fetch_feeds.py --out /Users/owner/.acorn/local/home/work/feeds",
+   "work_dir": "/Users/owner/.acorn/local/home",
+   "cwd": "/Users/owner/.acorn/local/home",
    "scripts": [
     {
-     "path": "/home/agent/work/fetch_feeds.py",
+     "path": "/Users/owner/.acorn/local/home/work/fetch_feeds.py",
      "file": "scripts/fetch_feeds.py"
     }
    ]
