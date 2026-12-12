@@ -18,9 +18,9 @@ import (
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
-// kernel is the kernel's part of a container. openKernel and startKernel take
-// kernel types only: the personal agent joins through the extension it opened
-// the store with and through kernelHooks.
+// kernel is the kernel's part of a container. openKernel and kernel.start
+// take kernel types only: the personal agent joins through the extension it
+// opened the store with and through kernelHooks.
 type kernel struct {
 	store         *store.Store
 	clock         func() time.Time
@@ -37,7 +37,6 @@ type kernel struct {
 	forgetBarrier func(context.Context, core.MemoryExclusion, string) error
 
 	runnerFactory *runtime.RunnerFactory
-	executeRun    func(context.Context, core.ExecuteRequest, core.StreamSink) (*runtime.Result, error)
 	runResume     *api.RunResumeService
 	skillService  *api.SkillService
 	threads       *api.ThreadService
@@ -189,7 +188,7 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 	}); err != nil {
 		return fmt.Errorf("init runner factory: %w", err)
 	}
-	kn.executeRun = func(ctx context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
+	executeRun := func(ctx context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
 		exec, err := runtime.NewExecutorWithRunRuntimeAndController(kn.store, kn.runnerFactory, kn.runController)
 		if err != nil {
 			return nil, err
@@ -215,7 +214,7 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 	if kn.threads, err = api.NewThreadService(hooks.Sessions, kn.store, kn.store, hooks.Forgetter, kn.forgetBarrier, cfg.Files.MaxUploadBytes()); err != nil {
 		return err
 	}
-	kn.runs = api.NewRunService(kn.store, kn.threads, kn.executeRun, kn.runController).WithResumer(kn.runResume)
+	kn.runs = api.NewRunService(kn.store, kn.threads, executeRun, kn.runController).WithResumer(kn.runResume)
 	kn.runResume.WithContinue(kn.runs.ContinueRun)
 	kn.events = api.NewEventService(kn.store, kn.store, hooks.Events)
 	kn.pendingAction = api.NewPendingActionService(kn.store).WithSkillPackages(kn.store).WithSkillChanges(kn.skills).WithToolDetails(hooks.ToolDetails).WithResumer(kn.runResume)
