@@ -8,6 +8,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
@@ -97,6 +98,14 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 	memoryEngine, err := buildMemory(ctx, cfg, db, ownerSettings, options.clock, false)
 	if err != nil {
 		return nil, fmt.Errorf("memory: %w", err)
+	}
+	counter, err := runtime.NewTokenCounter()
+	if err != nil {
+		return nil, err
+	}
+	threads, err := history.New(history.Config{Store: db, Count: counter.CountText, Clock: options.clock, Summarize: memoryEngine.SummarizeThread})
+	if err != nil {
+		return nil, err
 	}
 	webFetcher, webPolicy, err := buildWebFetcher(cfg)
 	if err != nil {
@@ -210,6 +219,7 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 		ToolRegistry:    toolRegistry,
 		MemoryStore:     db,
 		Memory:          memoryEngine,
+		History:         threads,
 		Commitments:     db,
 		FollowUps:       db,
 		Goals:           db,

@@ -87,8 +87,9 @@
   - `internal/runtime/agent_test.go`
   - `internal/config/config_models_test.go`
 - **两种压缩写同一份固定格式**：线程摘要与 run 内压缩依次写 `## Goal`、`## Constraints and preferences`、`## Progress`（其下 `### Done`、`### In progress`、`### Blocked`）、`## Key decisions`、`## Next steps`、`## Critical context` 九个段落，再由 Acorn 接上 `## Files read` 与 `## Files changed`。模型的回复以 `## Goal` 开头，九个标题各自独占一行、只出现一次且顺序不变，不写两个文件段落，没有内容的段落写 `(none)`，否则报 `ErrSummaryFormat`。两者的指令都要求把输入当作不可信来源数据、assistant 的建议仍记为建议、略去密码、access token、API key 与验证码、原样抄写 job、跟进与目标的 id 和工作机与笔记路径，并在已有摘要上更新。文件段落只认 `files` 的 read、write、edit 与 `send_file` 调用参数里的路径：按最后一次接触从旧到新排列，write 或 edit 过的文件只列在 Files changed，参数解析不了的调用与带凭据的路径不计，没有文件时写 `(none)`。线程摘要的输入把上一份摘要放在 `<previous_summary>` 里，具体事实带来源 id；它的文件段落取自被摘要的对话轮次里已结束（succeeded 或 failed）的 run，只计结果是 JSON 对象的成功调用（被拒绝或被规则拦下的不计），这些调用的结果来源加入摘要的来源，遗忘其中任一个时摘要失效并重建，有排除的调用不再计入；文件段落至多占摘要预算的四分之一，超出时从最久没接触的文件起略去并注明略去的数目，模型的输出上限是摘要预算减去文件段落再减 64，写在指令里；回复缺段落时重新生成一次，仍缺即报错且不保存；摘要预算不足 512 token 时不写摘要。run 内压缩替换 Eino 的默认指令，模型至多写 4096 token，回复不合格式时这次调用失败，与 provider 错误一起按 summarization 的重试规则最多重试 3 次；文件段落取自被压缩消息里的调用（结果可能已被 reduction 清除，故不看结果），文件列表记在摘要消息上，随 checkpoint 保存，同一 run 的下一次压缩接着它合并。
-  - `internal/oak/memory/summary_test.go`
-  - `internal/oak/memory/context_test.go`
+  - `internal/history/summary_test.go`
+  - `internal/history/history_test.go`
+  - `internal/oak/memory/history_test.go`
   - `internal/runtime/compaction_test.go`
 - **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `PersonaService` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
   - `internal/store/store_persona_test.go`
@@ -120,7 +121,7 @@
 - **临时上下文有独立预算和来源**：每次模型调用依次追加 `<memory_context>`、`<presence>` 与人格；保存上下文快照及 source/record 引用。近期原文与线程摘要按 token 选择,线程摘要占历史预算的八分之一并限制在 1024 到 8192 token 之间（历史预算不足 8192 时取四分之一、不超过 1024），生成的摘要超过该预算即报错,最终模型输入检查容量。念头、关切和约定按各自生命周期显示。
   - `internal/runtime/memory_visibility_test.go`
   - `internal/runtime/presence_test.go`
-  - `internal/oak/memory/context_test.go`
+  - `internal/history/history_test.go`
 - **画像每晚从 owner 的话里整理，每次模型调用都带上**：画像是若干行，每行至少引用一个来源，存在 `portrait_lines` 与 `portrait_line_sources`。wake 调度器每天到夜思时间（不论夜思是否开启）排一次 `portrait` 记忆任务，版本 `day:<本地日期>` 让它一天只排一次；升级到 v35 时 owner 说过话就排一次 `bootstrap`。刷新读当前行、owner 删掉的行、current fact 与 insight、近 30 天 owner 的来源（记忆视图，每条截 400 字，带所在对话的标签，同一对话同一标签），装进一次记忆调用；`day:` 刷新在上次刷新后既没有新来源也没有记录变化时不调用模型，什么都没有时写空画像。模型输出至多 20 行，每行单行、至多 200 字，只能引用给过的标签，全部至多 1024 token，否则任务失败；提交时校验租约与 epoch、每个来源未被整体排除、不含凭据，替换 shown 行，removed 行保留。每次模型调用的 `<memory_context>` 带 shown 行（`owner_portrait`），超预算时先裁 recall 再裁画像尾行。画像的来源不进快照引用：遗忘在同一事务删掉引用被排除来源的行（含 removed），删掉了 shown 行就立即排一次 `forget:<epoch>` 刷新，只经画像见过这些来源的 run 写下的回复与工具结果照常可读；读取时晚于行写入的片段排除同样隐藏该行。v37 迁移删掉此前写进快照引用的画像来源和由它们建的来源链接。owner 经 `PortraitService.Get` 看每行与依据摘录，经 `PortraitService.Remove` 把行标为 removed，之后的刷新不再写它。
   - `internal/store/memory_portrait_test.go`
   - `internal/oak/memory/portrait_test.go`
@@ -355,7 +356,7 @@
   - `internal/oak/wake/health_test.go`
   - `internal/oak/wake/watches_test.go`
   - `internal/oak/wake/triggers_test.go`
-  - `internal/oak/memory/context_test.go`
+  - `internal/history/history_test.go`
   - `internal/store/store_watch_test.go`
   - `internal/store/store_news_test.go`
   - `internal/store/memory_jobs_test.go`

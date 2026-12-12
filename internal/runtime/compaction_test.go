@@ -10,7 +10,7 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
-	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/history"
 )
 
 // compactionReply is a compaction summary with every section, critical holding
@@ -64,7 +64,7 @@ func TestCompactionKeepsTheFormatIdsAndFilesAcrossCompactions(t *testing.T) {
 		t.Fatalf("summary=%s", summary)
 	}
 	input := model.lastInput()
-	if got := messageText(input[len(input)-1]); got != memory.CompactionInstruction() {
+	if got := messageText(input[len(input)-1]); got != history.CompactionInstruction() {
 		t.Fatalf("compaction instruction=%s", got)
 	}
 
@@ -103,10 +103,10 @@ func TestCompactionRejectsASummaryWithoutItsSections(t *testing.T) {
 	for name, reply := range map[string]*schema.AgenticMessage{
 		"prose":         assistantMessage("We read the note and started a job.", nil),
 		"tool call":     toolCallReply("c1", "files", `{"action":"read","path":"notes/a.md"}`),
-		"files written": assistantMessage(summaryText(compactionReply("- job_7f3a2c"))+"\n\n"+memory.FileTouches(nil).Sections(), nil),
+		"files written": assistantMessage(summaryText(compactionReply("- job_7f3a2c"))+"\n\n"+history.FileTouches(nil).Sections(), nil),
 	} {
 		model := checkedCompactionModel{&scriptedModel{replies: []*schema.AgenticMessage{reply}}}
-		if _, err := model.Generate(context.Background(), []*schema.AgenticMessage{schema.UserAgenticMessage("history")}); !errors.Is(err, memory.ErrSummaryFormat) {
+		if _, err := model.Generate(context.Background(), []*schema.AgenticMessage{schema.UserAgenticMessage("history")}); !errors.Is(err, history.ErrSummaryFormat) {
 			t.Errorf("%s: err=%v", name, err)
 		}
 	}

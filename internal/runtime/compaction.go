@@ -10,7 +10,7 @@ import (
 	"github.com/cloudwego/eino/adk/middlewares/summarization"
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
-	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/history"
 )
 
 // compactionFilesKey keeps the files a compaction summary lists on the summary
@@ -18,12 +18,12 @@ import (
 const compactionFilesKey = "acorn_compaction_files"
 
 // newCompactionMiddleware summarizes the run's messages once they exceed
-// budget tokens. The summary has the sections memory.CompactionInstruction
+// budget tokens. The summary has the sections history.CompactionInstruction
 // asks for, followed by the files the compacted tool calls read and changed.
 func newCompactionMiddleware(ctx context.Context, model einomodel.AgenticModel, budget int, counter TokenCounter) (adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage], error) {
 	return summarization.NewTyped[*schema.AgenticMessage](ctx, &summarization.TypedConfig[*schema.AgenticMessage]{
 		Model:           checkedCompactionModel{model},
-		UserInstruction: memory.CompactionInstruction(),
+		UserInstruction: history.CompactionInstruction(),
 		Trigger:         &summarization.TriggerCondition{ContextTokens: budget},
 		TokenCounter: func(ctx context.Context, in *summarization.TypedTokenCounterInput[*schema.AgenticMessage]) (int, error) {
 			return counter.CountMessages(ctx, in.Messages, in.Tools)
@@ -46,7 +46,7 @@ func (m checkedCompactionModel) Generate(ctx context.Context, input []*schema.Ag
 	if err != nil {
 		return nil, err
 	}
-	if err := memory.CheckSummary(summaryText(reply)); err != nil {
+	if err := history.CheckSummary(summaryText(reply)); err != nil {
 		return nil, fmt.Errorf("compaction summary: %w", err)
 	}
 	return reply, nil
@@ -90,11 +90,11 @@ func summaryText(msg *schema.AgenticMessage) string {
 // compactedFiles lists the workstation files that messages read and changed:
 // those an earlier compaction recorded, then the files and send_file calls in
 // order, whatever their results, which the run may since have cleared.
-func compactedFiles(messages []*schema.AgenticMessage) (memory.FileTouches, error) {
-	var files memory.FileTouches
+func compactedFiles(messages []*schema.AgenticMessage) (history.FileTouches, error) {
+	var files history.FileTouches
 	for _, msg := range messages {
 		if earlier, ok := msg.Extra[compactionFilesKey].(string); ok {
-			var touches memory.FileTouches
+			var touches history.FileTouches
 			if err := json.Unmarshal([]byte(earlier), &touches); err != nil {
 				return nil, fmt.Errorf("files of an earlier compaction: %w", err)
 			}
@@ -104,7 +104,7 @@ func compactedFiles(messages []*schema.AgenticMessage) (memory.FileTouches, erro
 		}
 		for _, block := range msg.ContentBlocks {
 			if call := block.FunctionToolCall; call != nil {
-				if touch, ok := memory.TouchedFile(call.Name, call.Arguments); ok {
+				if touch, ok := history.TouchedFile(call.Name, call.Arguments); ok {
 					files = files.Touch(touch)
 				}
 			}

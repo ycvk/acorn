@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -172,7 +173,7 @@ func TestPortraitInputFitsOneMemoryCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, err := e.cfg.Count(context.Background(), portraitInstruction+"\n"+string(data))
-	if err != nil || n > BatchTokens {
+	if err != nil || n > history.BatchTokens {
 		t.Fatalf("portrait input uses %d tokens, %v", n, err)
 	}
 	if len(in.Records) == 0 || len(in.Messages) == 0 || len(in.Records) == len(records) || len(in.Messages) == len(messages) {

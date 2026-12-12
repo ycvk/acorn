@@ -1,18 +1,48 @@
-package memory
+// Package history loads a thread's history for a run: the complete recent
+// messages, and a summary of the older ones that it keeps up to date.
+package history
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
+
+// Token limits of thread history.
+const (
+	// BatchTokens bounds the input of one model call over thread text.
+	BatchTokens = 8192
+	// HistoryTokens bounds the recent thread text and summaries a run loads.
+	HistoryTokens = 65536
+)
+
+// Summarize asks the model for a thread summary of input, following
+// instruction, in at most maxOutput tokens, and returns its reply trimmed.
+type Summarize func(ctx context.Context, instruction, input string, maxOutput int) (string, error)
+
+type Config struct {
+	Store     core.SourceStore
+	Count     func(context.Context, string) (int, error)
+	Clock     func() time.Time
+	Summarize Summarize
+}
+
+// Threads loads thread history and keeps thread summaries.
+type Threads struct{ cfg Config }
+
+func New(cfg Config) (*Threads, error) {
+	if cfg.Store == nil || cfg.Count == nil || cfg.Clock == nil || cfg.Summarize == nil {
+		return nil, errors.New("history requires store, token counter, clock and summarize")
+	}
+	return &Threads{cfg: cfg}, nil
+}
 
 type History struct {
 	Messages  []core.SessionMessageRecord
@@ -25,10 +55,11 @@ type History struct {
 // History selects complete recent messages and incrementally summarizes the
 // older prefix. through binds a run to its input even when another turn
 // arrives; after, when positive, leaves out the messages up to it and the
-// summary, so a run sees only its own input.
-func (e *Engine) History(ctx context.Context, session string, after, through int64, budget int) (History, error) {
+// summary, so a run sees only its own input. The sources a summary is
+// written from for the history are recorded against runID.
+func (t *Threads) History(ctx context.Context, runID, session string, after, through int64, budget int) (History, error) {
 	out := History{}
-	epoch, err := e.cfg.Store.MemoryEpoch(ctx)
+	epoch, err := t.cfg.Store.MemoryEpoch(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -40,13 +71,13 @@ func (e *Engine) History(ctx context.Context, session string, after, through int
 	recentBudget := budget - summaryBudget
 	end := through
 	for {
-		page, cursor, err := e.cfg.Store.MemoryMessages(ctx, session, after, end, true, 128)
+		page, cursor, err := t.cfg.Store.MemoryMessages(ctx, session, after, end, true, 128)
 		if err != nil {
 			return out, err
 		}
 		stop := false
 		for _, m := range page {
-			n, err := e.cfg.Count(ctx, m.Content)
+			n, err := t.cfg.Count(ctx, m.Content)
 			if err != nil {
 				return out, err
 			}
@@ -73,14 +104,14 @@ func (e *Engine) History(ctx context.Context, session string, after, through int
 	slices.Reverse(out.Messages)
 	if after == 0 && len(out.Messages) > 0 && summaryBudget >= minThreadSummaryTokens {
 		cutoff := out.Messages[0].ID - 1
-		out.Summary, err = e.summarizeThrough(ctx, session, cutoff, epoch, summaryBudget)
+		out.Summary, err = t.summarizeThrough(ctx, runID, session, cutoff, epoch, summaryBudget)
 		if err != nil {
 			return out, err
 		}
 	}
 	if out.Summary != nil {
 		out.SourceIDs = append(out.SourceIDs, out.Summary.SourceIDs...)
-		n, err := e.cfg.Count(ctx, out.Summary.Content)
+		n, err := t.cfg.Count(ctx, out.Summary.Content)
 		if err != nil {
 			return out, err
 		}
@@ -89,7 +120,7 @@ func (e *Engine) History(ctx context.Context, session string, after, through int
 	for _, m := range out.Messages {
 		out.SourceIDs = append(out.SourceIDs, core.MessageSourceID(m.ID))
 	}
-	latest, err := e.cfg.Store.MemoryEpoch(ctx)
+	latest, err := t.cfg.Store.MemoryEpoch(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -118,11 +149,11 @@ const minThreadSummaryTokens = 512
 // before a reply that misses its sections fails history.
 const threadSummaryAttempts = 2
 
-func (e *Engine) summarizeThrough(ctx context.Context, session string, through, epoch int64, budget int) (*core.ThreadSummary, error) {
+func (t *Threads) summarizeThrough(ctx context.Context, runID, session string, through, epoch int64, budget int) (*core.ThreadSummary, error) {
 	if through <= 0 {
 		return nil, nil
 	}
-	summary, err := e.cfg.Store.LoadThreadSummary(ctx, session)
+	summary, err := t.cfg.Store.LoadThreadSummary(ctx, session)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +167,7 @@ func (e *Engine) summarizeThrough(ctx context.Context, session string, through, 
 	instruction := threadSummaryInstruction(budget - 64)
 pages:
 	for cursor < through {
-		page, next, err := e.cfg.Store.MemoryMessages(ctx, session, cursor, through, false, 64)
+		page, next, err := t.cfg.Store.MemoryMessages(ctx, session, cursor, through, false, 64)
 		if err != nil {
 			return nil, err
 		}
@@ -159,15 +190,15 @@ pages:
 		for _, m := range page {
 			line := fmt.Sprintf("source=message:%d speaker=%s\n%s", m.ID, m.Role, m.Content)
 			candidate := prefix + "\n" + strings.Join(append(append([]string(nil), texts...), line), "\n")
-			n, err := e.cfg.Count(ctx, instruction+candidate)
+			n, err := t.cfg.Count(ctx, instruction+candidate)
 			if err != nil {
 				return nil, err
 			}
 			if n > BatchTokens-128 {
 				if len(texts) == 0 {
 					sources = append(sources, core.MessageSourceID(m.ID))
-					summary, err = e.summarizeStep(ctx, session, m.ID, sources, epoch, budget, func(sources []string, budget int) (string, error) {
-						return e.summarizeLargeMessage(ctx, previous, m, sources, epoch, budget)
+					summary, err = t.summarizeStep(ctx, session, m.ID, sources, epoch, budget, func(sources []string, budget int) (string, error) {
+						return t.summarizeLargeMessage(ctx, runID, previous, m, sources, epoch, budget)
 					})
 					if err != nil {
 						return nil, err
@@ -182,8 +213,8 @@ pages:
 			processed = m.ID
 		}
 		input := prefix + "\n" + strings.Join(texts, "\n")
-		summary, err = e.summarizeStep(ctx, session, processed, sources, epoch, budget, func(sources []string, budget int) (string, error) {
-			return e.summarizeInput(ctx, input, sources, epoch, budget)
+		summary, err = t.summarizeStep(ctx, session, processed, sources, epoch, budget, func(sources []string, budget int) (string, error) {
+			return t.summarizeInput(ctx, runID, input, sources, epoch, budget)
 		})
 		if err != nil {
 			return nil, err
@@ -196,8 +227,8 @@ pages:
 // summarizeStep saves the thread summary through a message: the model's
 // summary within what the files sections leave of budget, then the files
 // sections, whose call sources join the summary's sources.
-func (e *Engine) summarizeStep(ctx context.Context, session string, through int64, sources []string, epoch int64, budget int, summarize func(sources []string, budget int) (string, error)) (*core.ThreadSummary, error) {
-	files, fileSources, tokens, err := e.summaryFiles(ctx, session, through, budget)
+func (t *Threads) summarizeStep(ctx context.Context, session string, through int64, sources []string, epoch int64, budget int, summarize func(sources []string, budget int) (string, error)) (*core.ThreadSummary, error) {
+	files, fileSources, tokens, err := t.summaryFiles(ctx, session, through, budget)
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +242,8 @@ func (e *Engine) summarizeStep(ctx context.Context, session string, through int6
 	if err != nil {
 		return nil, err
 	}
-	summary := &core.ThreadSummary{SessionID: session, ThroughMessageID: through, Content: content + files, SourceIDs: sources, Epoch: epoch, UpdatedAt: e.cfg.Clock()}
-	if err := e.cfg.Store.SaveThreadSummary(ctx, *summary); err != nil {
+	summary := &core.ThreadSummary{SessionID: session, ThroughMessageID: through, Content: content + files, SourceIDs: sources, Epoch: epoch, UpdatedAt: t.cfg.Clock()}
+	if err := t.cfg.Store.SaveThreadSummary(ctx, *summary); err != nil {
 		return nil, err
 	}
 	return summary, nil
@@ -223,8 +254,8 @@ func (e *Engine) summarizeStep(ctx context.Context, session string, through int6
 // summarized runs that succeeded with a JSON object, and lists those calls'
 // sources. The sections take at most a quarter of budget; past it the least
 // recently touched files are left out first.
-func (e *Engine) summaryFiles(ctx context.Context, session string, through int64, budget int) (string, []string, int, error) {
-	calls, err := e.cfg.Store.ThreadToolCalls(ctx, session, through, fileTools)
+func (t *Threads) summaryFiles(ctx context.Context, session string, through int64, budget int) (string, []string, int, error) {
+	calls, err := t.cfg.Store.ThreadToolCalls(ctx, session, through, fileTools)
 	if err != nil {
 		return "", nil, 0, err
 	}
@@ -240,7 +271,7 @@ func (e *Engine) summaryFiles(ctx context.Context, session string, through int64
 	}
 	for omitted := 0; omitted <= len(touches); omitted++ {
 		text := "\n\n" + touches.sections(omitted)
-		n, err := e.cfg.Count(ctx, text)
+		n, err := t.cfg.Count(ctx, text)
 		if err != nil {
 			return "", nil, 0, err
 		}
@@ -251,58 +282,22 @@ func (e *Engine) summaryFiles(ctx context.Context, session string, through int64
 	return "", nil, 0, fmt.Errorf("thread summary files sections exceed %d tokens", budget/4)
 }
 
-// RefreshRecall revalidates selected records without repeating an external query.
-func (e *Engine) RefreshRecall(ctx context.Context, prior domain.MemoryRecall) (domain.MemoryRecall, error) {
-	out := prior
-	out.Hits = nil
-	out.Sources = nil
-	for _, hit := range prior.Hits {
-		records, err := e.cfg.Store.MemoryRecordsByIDs(ctx, []string{hit.Record.ID}, domain.MemoryQuery{Mode: "current", AsOf: e.cfg.Clock(), Limit: 1})
-		if err != nil {
-			return out, err
-		}
-		if len(records) > 0 {
-			hit.Record = records[0]
-			out.Hits = append(out.Hits, hit)
-		}
-	}
-	for _, source := range prior.Sources {
-		s, err := e.cfg.Store.LoadMemorySource(ctx, source.ID)
-		if err == nil {
-			out.Sources = append(out.Sources, s)
-		} else if !errors.Is(err, core.ErrMemoryExcluded) {
-			return out, err
-		}
-	}
-	epoch, err := e.cfg.Store.MemoryEpoch(ctx)
-	if err != nil {
-		return out, err
-	}
-	out.Epoch = epoch
-	data, err := json.Marshal(out)
-	if err != nil {
-		return out, err
-	}
-	out.Tokens, err = e.cfg.Count(ctx, string(data))
-	return out, err
-}
-
 // summarizeLargeMessage summarizes a message too large for one call in
 // fragments, each updating the summary of the ones before it.
-func (e *Engine) summarizeLargeMessage(ctx context.Context, previous string, m core.SessionMessageRecord, sources []string, epoch int64, budget int) (string, error) {
+func (t *Threads) summarizeLargeMessage(ctx context.Context, runID, previous string, m core.SessionMessageRecord, sources []string, epoch int64, budget int) (string, error) {
 	instruction := threadSummaryInstruction(budget - 64)
 	runes := []rune(m.Content)
 	for offset := 0; offset < len(runes); {
 		header := fmt.Sprintf("%s\nsource=message:%d speaker=%s fragment_at=%d\n", previousSummary(previous), m.ID, m.Role, offset)
-		overhead, err := e.cfg.Count(ctx, instruction+header)
+		overhead, err := t.cfg.Count(ctx, instruction+header)
 		if err != nil {
 			return "", err
 		}
-		chunk, next, err := e.fitPrefix(ctx, runes, offset, BatchTokens-overhead-128)
+		chunk, next, err := FitPrefix(ctx, t.cfg.Count, runes, offset, BatchTokens-overhead-128)
 		if err != nil {
 			return "", err
 		}
-		if previous, err = e.summarizeInput(ctx, header+chunk, sources, epoch, budget); err != nil {
+		if previous, err = t.summarizeInput(ctx, runID, header+chunk, sources, epoch, budget); err != nil {
 			return "", err
 		}
 		offset = next
@@ -319,13 +314,13 @@ func previousSummary(content string) string {
 }
 
 // summarizeInput asks for a thread summary of input that fits budget,
-// recording input's sources against the current run first. A reply that
+// recording input's sources against runID first, when there is one. A reply that
 // misses the summary's sections is asked for again, up to
 // threadSummaryAttempts times.
-func (e *Engine) summarizeInput(ctx context.Context, input string, sources []string, epoch int64, budget int) (string, error) {
-	if scope := scopeFrom(ctx); scope.runID != "" {
+func (t *Threads) summarizeInput(ctx context.Context, runID, input string, sources []string, epoch int64, budget int) (string, error) {
+	if runID != "" {
 		sum := sha256.Sum256([]byte(input))
-		if err := e.cfg.Store.SaveMemorySnapshotRefs(ctx, hex.EncodeToString(sum[:]), scope.runID, sources, nil, epoch); err != nil {
+		if err := t.cfg.Store.SaveMemorySnapshotRefs(ctx, hex.EncodeToString(sum[:]), runID, sources, nil, epoch); err != nil {
 			return "", err
 		}
 	}
@@ -333,7 +328,7 @@ func (e *Engine) summarizeInput(ctx context.Context, input string, sources []str
 	instruction := threadSummaryInstruction(limit)
 	var content string
 	for attempt := 1; content == ""; attempt++ {
-		reply, err := e.generate(ctx, "thread_summary", instruction, input, limit)
+		reply, err := t.cfg.Summarize(ctx, instruction, input, limit)
 		if err != nil {
 			return "", err
 		}
@@ -343,7 +338,7 @@ func (e *Engine) summarizeInput(ctx context.Context, input string, sources []str
 			return "", fmt.Errorf("thread summary: %w", err)
 		}
 	}
-	n, err := e.cfg.Count(ctx, content)
+	n, err := t.cfg.Count(ctx, content)
 	if err != nil {
 		return "", err
 	}
@@ -351,4 +346,38 @@ func (e *Engine) summarizeInput(ctx context.Context, input string, sources []str
 		return "", fmt.Errorf("thread summary exceeds %d-token budget", budget)
 	}
 	return content, nil
+}
+
+// FitPrefix is the longest text of runes from start that count fits within
+// budget tokens, ending at a sentence or line end in its second half when one
+// is there, and the offset after it.
+func FitPrefix(ctx context.Context, count func(context.Context, string) (int, error), runes []rune, start, budget int) (string, int, error) {
+	if budget <= 0 {
+		return "", start, errors.New("memory batch has no space for source text")
+	}
+	low, high := start, len(runes)
+	for low < high {
+		mid := low + (high-low+1)/2
+		n, err := count(ctx, string(runes[start:mid]))
+		if err != nil {
+			return "", start, err
+		}
+		if n <= budget {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	if low == start {
+		return "", start, errors.New("source token exceeds memory batch budget")
+	}
+	if low < len(runes) {
+		for pos := low - 1; pos > start+(low-start)/2; pos-- {
+			if strings.ContainsRune("。！？\n.!?", runes[pos]) {
+				low = pos + 1
+				break
+			}
+		}
+	}
+	return string(runes[start:low]), low, nil
 }

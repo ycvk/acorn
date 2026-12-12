@@ -1,4 +1,4 @@
-package memory
+package history
 
 import (
 	"context"
@@ -7,14 +7,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
 func TestHistoryUsesBudgetAndStableSourceIDs(t *testing.T) {
-	e, db := testEngine(t, &protocolModel{}, 0)
+	e, db := testThreads(t, &summaryModel{})
 	ctx := context.Background()
 	if _, err := db.CreateSession(ctx, "history", "history"); err != nil {
 		t.Fatal(err)
@@ -27,32 +28,18 @@ func TestHistoryUsesBudgetAndStableSourceIDs(t *testing.T) {
 		}
 		last = m.ID
 	}
-	got, err := e.History(ctx, "history", 0, last, 8192)
+	got, err := e.History(ctx, "", "history", 0, last, 8192)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Messages) != 20 || len(got.SourceIDs) != 20 {
 		t.Fatalf("history=%+v", got)
 	}
-	request, err := db.RegisterMemorySource(ctx, core.MemorySource{ID: "forget-history", Kind: "request", ObjectID: "forget-history", Version: "1", Speaker: "owner", Body: "忘记第0条", RecordedAt: e.cfg.Clock()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: got.SourceIDs[:1], RequestSourceID: request.ID, Reason: "owner request", Now: e.cfg.Clock()}); err != nil {
-		t.Fatal(err)
-	}
-	visible, err := e.History(ctx, "history", 0, last, 8192)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(visible.Messages) != 19 || strings.Contains(fmt.Sprint(visible.Messages), "第0条") {
-		t.Fatalf("excluded history=%+v", visible)
-	}
 }
 
 func TestHistoryChunksLongOlderMessageAndKeepsCurrentInput(t *testing.T) {
-	model := &protocolModel{}
-	e, db := testEngine(t, model, 0)
+	model := &summaryModel{}
+	e, db := testThreads(t, model)
 	ctx := context.Background()
 	if _, err := db.CreateSession(ctx, "long-history", "history"); err != nil {
 		t.Fatal(err)
@@ -65,7 +52,7 @@ func TestHistoryChunksLongOlderMessageAndKeepsCurrentInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.History(ctx, "long-history", 0, latest.ID, 3000)
+	got, err := e.History(ctx, "", "long-history", 0, latest.ID, 3000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +70,7 @@ func TestHistoryChunksLongOlderMessageAndKeepsCurrentInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = e.History(ctx, "large-current", 0, msg.ID, 12000)
+	got, err = e.History(ctx, "", "large-current", 0, msg.ID, 12000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +100,8 @@ func TestHistorySummaryUsesScaledBudgetAndRejectsOverflow(t *testing.T) {
 		{name: "over budget", summary: modelSummary(strings.Repeat("摘要", 4100)), overflow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := &protocolModel{summary: tc.summary}
-			e, db := testEngine(t, model, 0)
+			model := &summaryModel{summary: tc.summary}
+			e, db := testThreads(t, model)
 			filesTokens, err := e.cfg.Count(ctx, files)
 			if err != nil {
 				t.Fatal(err)
@@ -129,7 +116,7 @@ func TestHistorySummaryUsesScaledBudgetAndRejectsOverflow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := e.History(ctx, "scaled", 0, latest.ID, 32768)
+			got, err := e.History(ctx, "", "scaled", 0, latest.ID, 32768)
 			if tc.overflow {
 				if want := fmt.Sprintf("thread summary exceeds %d-token budget", 4096-filesTokens); err == nil || !strings.Contains(err.Error(), want) {
 					t.Fatalf("err=%v want %q", err, want)
@@ -150,7 +137,7 @@ func TestHistorySummaryUsesScaledBudgetAndRejectsOverflow(t *testing.T) {
 }
 
 func TestHistoryAfterLeavesOutEarlierMessagesAndTheSummary(t *testing.T) {
-	e, db := testEngine(t, &protocolModel{}, 0)
+	e, db := testThreads(t, &summaryModel{})
 	ctx := context.Background()
 	if _, err := db.CreateSession(ctx, "standalone", "briefings"); err != nil {
 		t.Fatal(err)
@@ -163,7 +150,7 @@ func TestHistoryAfterLeavesOutEarlierMessagesAndTheSummary(t *testing.T) {
 		}
 		last = m.ID
 	}
-	got, err := e.History(ctx, "standalone", last-1, last, 1024)
+	got, err := e.History(ctx, "", "standalone", last-1, last, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +191,8 @@ func TestThreadSummaryKeepsIdsPathsAndFilesAcrossUpdates(t *testing.T) {
 	padding := strings.Repeat("背景材料", 1250)
 	first := modelSummary("- goal #9 runs the digest (message:1, message:2)")
 	second := modelSummary("- goal #9; job_7f3a2c writes ~/.jobs/job_7f3a2c/; follow_up #4 waits for it (message:3, message:4)")
-	model := &protocolModel{summaries: []string{first, second}}
-	e, db := testEngine(t, model, 0)
+	model := &summaryModel{summaries: []string{first, second}}
+	e, db := testThreads(t, model)
 	if _, err := db.CreateSession(ctx, "goal-thread", "goal"); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +224,7 @@ func TestThreadSummaryKeepsIdsPathsAndFilesAcrossUpdates(t *testing.T) {
 		toolCall{"files", `{"action":"edit","path":"notes/feeds.md","edits":[{"old":"weekly","new":"daily"}]}`, `{"path":"/home/agent/notes/feeds.md","bytes":42,"lines":3}`})
 	recordRun(t, db, "goal-thread", "run-3", 3, core.RunStatusRunning,
 		toolCall{"files", `{"action":"write","path":"notes/in-progress.md","content":"x"}`, `{"path":"/home/agent/notes/in-progress.md","bytes":1}`})
-	got, err := e.History(ctx, "goal-thread", 0, ids[4], 3000)
+	got, err := e.History(ctx, "", "goal-thread", 0, ids[4], 3000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,30 +264,11 @@ func TestThreadSummaryKeepsIdsPathsAndFilesAcrossUpdates(t *testing.T) {
 	if slices.Contains(saved.SourceIDs, calls[2].SourceID) {
 		t.Errorf("summary depends on the declined call %s", calls[2].SourceID)
 	}
-
-	// Forgetting a call's result takes its file out of the rebuilt summary.
-	request, err := db.RegisterMemorySource(ctx, core.MemorySource{ID: "forget-epub", Kind: "request", ObjectID: "forget-epub", Version: "1", Speaker: "owner", Body: "忘掉发过的 epub", RecordedAt: e.cfg.Clock()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{calls[3].SourceID}, RequestSourceID: request.ID, Reason: "owner request", Now: e.cfg.Clock()}); err != nil {
-		t.Fatal(err)
-	}
-	if hidden, err := db.LoadThreadSummary(ctx, "goal-thread"); err != nil || hidden != nil {
-		t.Fatalf("summary after forget=%+v err=%v", hidden, err)
-	}
-	rebuilt, err := e.History(ctx, "goal-thread", 0, ids[4], 3000)
-	if err != nil || rebuilt.Summary == nil {
-		t.Fatalf("rebuilt=%+v err=%v", rebuilt, err)
-	}
-	if want := "\n\n## Files read\n- notes/rss-digest.md\n\n## Files changed\n- work/c12/report.md\n- notes/feeds.md"; !strings.HasSuffix(rebuilt.Summary.Content, want) || slices.Contains(rebuilt.Summary.SourceIDs, calls[3].SourceID) {
-		t.Fatalf("rebuilt summary=%+v", rebuilt.Summary)
-	}
 }
 
 func TestThreadSummaryFilesLeaveOutTheOldestPastTheirBudget(t *testing.T) {
 	ctx := context.Background()
-	e, db := testEngine(t, &protocolModel{}, 0)
+	e, db := testThreads(t, &summaryModel{})
 	if _, err := db.CreateSession(ctx, "many-files", "files"); err != nil {
 		t.Fatal(err)
 	}
@@ -337,8 +305,8 @@ func TestThreadSummaryAsksAgainForMissingSections(t *testing.T) {
 		{name: "no reply has them", replies: []string{"只是一段话", strings.Replace(modelSummary("- job_7f3a2c"), "### Blocked\n", "", 1)}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := &protocolModel{summaries: tc.replies}
-			e, db := testEngine(t, model, 0)
+			model := &summaryModel{summaries: tc.replies}
+			e, db := testThreads(t, model)
 			if _, err := db.CreateSession(ctx, "format", "history"); err != nil {
 				t.Fatal(err)
 			}
@@ -349,7 +317,7 @@ func TestThreadSummaryAsksAgainForMissingSections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := e.History(ctx, "format", 0, latest.ID, 3000)
+			got, err := e.History(ctx, "", "format", 0, latest.ID, 3000)
 			if len(model.instructions) != 2 {
 				t.Fatalf("summary attempts=%d", len(model.instructions))
 			}
@@ -368,4 +336,47 @@ func TestThreadSummaryAsksAgainForMissingSections(t *testing.T) {
 			}
 		})
 	}
+}
+
+// summaryModel answers thread summary calls with the next of summaries, then
+// summary, then a summary with every section.
+type summaryModel struct {
+	calls        int
+	seen         []string
+	maxOutputs   []int
+	instructions []string
+	summaries    []string
+	summary      string
+}
+
+func (m *summaryModel) summarize(_ context.Context, instruction, input string, maxOutput int) (string, error) {
+	m.calls++
+	m.seen = append(m.seen, input)
+	m.maxOutputs = append(m.maxOutputs, maxOutput)
+	m.instructions = append(m.instructions, instruction)
+	reply := modelSummary("- (none)")
+	if len(m.summaries) > 0 {
+		reply, m.summaries = m.summaries[0], m.summaries[1:]
+	} else if m.summary != "" {
+		reply = m.summary
+	}
+	return reply, nil
+}
+
+func testThreads(t *testing.T, model *summaryModel) (*Threads, *store.Store) {
+	t.Helper()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	threads, err := New(Config{Store: db, Count: func(_ context.Context, s string) (int, error) { return utf8.RuneCountInString(s)/2 + 1, nil }, Clock: time.Now, Summarize: model.summarize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return threads, db
 }

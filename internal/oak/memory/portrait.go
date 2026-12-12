@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -161,9 +162,9 @@ func (e *Engine) portraitInput(ctx context.Context, owner, today string, lines [
 	}
 	// Item counts add up to slightly less than the joined JSON; the margin
 	// covers the separators.
-	budget := BatchTokens - 256
+	budget := history.BatchTokens - 256
 	if used > budget {
-		return in, nil, fmt.Errorf("portrait lines use %d of the %d memory batch tokens", used, BatchTokens)
+		return in, nil, fmt.Errorf("portrait lines use %d of the %d memory batch tokens", used, history.BatchTokens)
 	}
 	fits := func(item any, limit int) (bool, error) {
 		data, err := json.Marshal(item)

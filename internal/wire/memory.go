@@ -8,6 +8,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/runtime"
@@ -47,8 +48,8 @@ func buildMemory(ctx context.Context, cfg *config.Config, db *store.Store, owner
 		if err != nil {
 			return err
 		}
-		if memory.BatchTokens >= budget {
-			return fmt.Errorf("the model's input budget of %d tokens is too small for a memory batch of %d", budget, memory.BatchTokens)
+		if history.BatchTokens >= budget {
+			return fmt.Errorf("the model's input budget of %d tokens is too small for a memory batch of %d", budget, history.BatchTokens)
 		}
 		return nil
 	}

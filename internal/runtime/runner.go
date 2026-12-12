@@ -170,6 +170,9 @@ func validateRuntimeDeps(deps RuntimeDeps) error {
 	if deps.Memory == nil {
 		return errors.New("runtime memory service is required")
 	}
+	if deps.History == nil {
+		return errors.New("thread history is required")
+	}
 	return nil
 }
 

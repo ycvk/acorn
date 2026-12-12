@@ -10,8 +10,8 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -37,7 +37,7 @@ func TestMemoryVisibilityRebuildsCompactedStateBeforeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem := &runMemory{store: db, history: memory.History{Messages: []core.SessionMessageRecord{*msg}, SourceIDs: []string{"message:1"}, Summary: &core.ThreadSummary{Content: "owner喜欢红色"}}}
+	mem := &runMemory{store: db, history: history.History{Messages: []core.SessionMessageRecord{*msg}, SourceIDs: []string{"message:1"}, Summary: &core.ThreadSummary{Content: "owner喜欢红色"}}}
 	state := &adk.TypedChatModelAgentState[*schema.AgenticMessage]{Messages: []*schema.AgenticMessage{schema.SystemAgenticMessage("compacted: owner喜欢红色"), schema.UserAgenticMessage("old private text")}}
 	mw := &memoryVisibilityMiddleware{TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{}, memory: mem}
 	if _, err = db.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: time.Now()}); err != nil {

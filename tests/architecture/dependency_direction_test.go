@@ -15,7 +15,7 @@ import (
 // lower layer. This prevents architectural drift.
 //
 // Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
-// Layer 2: cron, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
+// Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection)
 // Layer 4: api
 // Layer 5: wire
@@ -26,6 +26,7 @@ var layerRank = map[string]int{
 	"domain":      0,
 	"config":      2,
 	"cron":        2,
+	"history":     2,
 	"store":       2,
 	"redact":      2,
 	"presence":    2,

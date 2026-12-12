@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -167,7 +168,7 @@ func (e *Engine) extract(ctx context.Context, job domain.MemoryJob) error {
 	if err != nil {
 		return err
 	}
-	text, next, err := e.fitPrefix(ctx, runes, job.Cursor, BatchTokens-overhead-512)
+	text, next, err := history.FitPrefix(ctx, e.cfg.Count, runes, job.Cursor, history.BatchTokens-overhead-512)
 	if err != nil {
 		return err
 	}
@@ -217,37 +218,6 @@ type extractionExisting struct {
 	ID      string `json:"id"`
 	Content string `json:"content"`
 	Scope   string `json:"scope,omitempty"`
-}
-
-func (e *Engine) fitPrefix(ctx context.Context, runes []rune, start, budget int) (string, int, error) {
-	if budget <= 0 {
-		return "", start, errors.New("memory batch has no space for source text")
-	}
-	low, high := start, len(runes)
-	for low < high {
-		mid := low + (high-low+1)/2
-		n, err := e.cfg.Count(ctx, string(runes[start:mid]))
-		if err != nil {
-			return "", start, err
-		}
-		if n <= budget {
-			low = mid
-		} else {
-			high = mid - 1
-		}
-	}
-	if low == start {
-		return "", start, errors.New("source token exceeds memory batch budget")
-	}
-	if low < len(runes) {
-		for pos := low - 1; pos > start+(low-start)/2; pos-- {
-			if strings.ContainsRune("。！？\n.!?", runes[pos]) {
-				low = pos + 1
-				break
-			}
-		}
-	}
-	return string(runes[start:low]), low, nil
 }
 
 func decodeMemoryJSON(text string, out any) error {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -40,8 +41,8 @@ func (e *Engine) generate(ctx context.Context, operation, instruction, input str
 	if err != nil {
 		return "", err
 	}
-	if n > BatchTokens {
-		return "", fmt.Errorf("memory %s input uses %d tokens, batch limit is %d", operation, n, BatchTokens)
+	if n > history.BatchTokens {
+		return "", fmt.Errorf("memory %s input uses %d tokens, batch limit is %d", operation, n, history.BatchTokens)
 	}
 	usage, err := e.reserve(ctx, operation, e.cfg.ModelName, n, maxOutput)
 	if err != nil {
@@ -65,6 +66,12 @@ func (e *Engine) generate(ctx context.Context, operation, instruction, input str
 		return "", fmt.Errorf("memory %s: %w", operation, err)
 	}
 	return strings.TrimSpace(result.Text), nil
+}
+
+// SummarizeThread asks the memory model for a thread summary, within the
+// budget of the run in ctx, and records its usage as thread_summary.
+func (e *Engine) SummarizeThread(ctx context.Context, instruction, input string, maxOutput int) (string, error) {
+	return e.generate(ctx, "thread_summary", instruction, input, maxOutput)
 }
 
 func (e *Engine) embed(ctx context.Context, texts []string, inputType string) ([][]float64, error) {

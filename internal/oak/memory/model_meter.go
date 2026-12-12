@@ -8,6 +8,7 @@ import (
 
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/ycvk/acorn/internal/history"
 )
 
 // MeterCompaction accounts for every Eino summarization attempt, including
@@ -30,11 +31,11 @@ func (m *compactionModel) Generate(ctx context.Context, messages []*schema.Agent
 	if err != nil {
 		return nil, err
 	}
-	usage, err := m.engine.reserve(ctx, "context_compaction", m.engine.cfg.ModelName, n, compactionOutputTokens)
+	usage, err := m.engine.reserve(ctx, "context_compaction", m.engine.cfg.ModelName, n, history.CompactionOutputTokens)
 	if err != nil {
 		return nil, err
 	}
-	opts := append(append([]einomodel.Option(nil), options...), einomodel.WithMaxTokens(compactionOutputTokens))
+	opts := append(append([]einomodel.Option(nil), options...), einomodel.WithMaxTokens(history.CompactionOutputTokens))
 	reply, callErr := m.AgenticModel.Generate(ctx, messages, opts...)
 	if callErr == nil && reply != nil {
 		if reply.ResponseMeta != nil && reply.ResponseMeta.TokenUsage != nil {

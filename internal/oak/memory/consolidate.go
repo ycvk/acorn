@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -134,7 +135,7 @@ func (e *Engine) consolidationFits(ctx context.Context, changed, related []domai
 	if err != nil {
 		return false, err
 	}
-	return n <= BatchTokens-128, nil
+	return n <= history.BatchTokens-128, nil
 }
 
 type consolidationInput struct {

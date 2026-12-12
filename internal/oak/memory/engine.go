@@ -38,15 +38,8 @@ type Config struct {
 	Owner OwnerReader
 }
 
-// Token limits of memory work.
-const (
-	// BatchTokens bounds the input of one memory model call.
-	BatchTokens = 8192
-	// ContextTokens bounds one automatic recall.
-	ContextTokens = 8192
-	// HistoryTokens bounds the recent thread text and summaries a run loads.
-	HistoryTokens = 65536
-)
+// ContextTokens bounds one automatic recall.
+const ContextTokens = 8192
 
 // OwnerReader reads what Acorn calls the owner.
 type OwnerReader interface {

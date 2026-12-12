@@ -77,6 +77,7 @@ type RuntimeDeps struct {
 	ToolRegistry    core.ToolRegistry
 	MemoryStore     domain.MemoryStore
 	Memory          MemoryContextService
+	History         ThreadHistory
 	Commitments     domain.CommitmentStore
 	FollowUps       domain.FollowUpStore
 	Goals           domain.GoalStore

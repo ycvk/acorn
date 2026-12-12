@@ -1,4 +1,4 @@
-package memory
+package history
 
 import (
 	"encoding/json"
@@ -69,8 +69,8 @@ Return only these sections, with these headings in this order:
 ` + progressTemplate
 }
 
-// compactionOutputTokens bounds the reply of one in-run compaction call.
-const compactionOutputTokens = 4096
+// CompactionOutputTokens bounds the reply of one in-run compaction call.
+const CompactionOutputTokens = 4096
 
 // CompactionInstruction asks for an in-run compaction summary.
 func CompactionInstruction() string {
@@ -78,7 +78,7 @@ func CompactionInstruction() string {
 
 Summarize the conversation above as a checkpoint this run continues from once its earlier messages are removed. A summary of earlier messages in the conversation is part of what you summarize. ` + filesNote + `
 
-` + summaryRules + fmt.Sprintf("\n- Write at most %d tokens.", compactionOutputTokens) + `
+` + summaryRules + fmt.Sprintf("\n- Write at most %d tokens.", CompactionOutputTokens) + `
 
 Return only these sections, with these headings in this order:
 

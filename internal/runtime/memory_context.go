@@ -17,15 +17,19 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
+// ThreadHistory loads the history of a run's thread through its input;
+// after, when positive, leaves out the messages up to it.
+type ThreadHistory interface {
+	History(ctx context.Context, runID, session string, after, through int64, budget int) (history.History, error)
+}
+
 type MemoryContextService interface {
 	MeterCompaction(einomodel.AgenticModel) einomodel.AgenticModel
-	// History is the thread history through the run's input; after leaves
-	// out the messages up to it.
-	History(ctx context.Context, session string, after, through int64, budget int) (memory.History, error)
 	Recall(context.Context, domain.MemoryQuery) (domain.MemoryRecall, error)
 	RefreshRecall(context.Context, domain.MemoryRecall) (domain.MemoryRecall, error)
 }
@@ -35,7 +39,7 @@ type MemoryContextService interface {
 type runMemory struct {
 	instruction string
 	epoch       atomic.Int64
-	history     memory.History
+	history     history.History
 	images      map[int64][]*schema.UserInputImage
 	owner       ownerFiles
 	recall      domain.MemoryRecall
@@ -96,7 +100,7 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 		}
 	}
 	memoryBudget := min(memory.ContextTokens, max(256, (available-inputTokens-512)/3))
-	historyBudget := min(available-memoryBudget, max(memory.HistoryTokens, inputTokens+128))
+	historyBudget := min(available-memoryBudget, max(history.HistoryTokens, inputTokens+128))
 	if historyBudget < 256 || available <= inputTokens+512 {
 		return nil, fmt.Errorf("run input and tools exceed context budget (%d available)", available)
 	}
@@ -104,11 +108,11 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if req.Standalone {
 		after = through - 1
 	}
-	history, err := deps.Memory.History(ctx, req.SessionID, after, through, historyBudget)
+	thread, err := deps.History.History(ctx, req.RunID, req.SessionID, after, through, historyBudget)
 	if err != nil {
 		return nil, fmt.Errorf("thread history: %w", err)
 	}
-	images, err := ownerFileImages(ctx, deps.Files, req.SessionID, owner, history.Messages)
+	images, err := ownerFileImages(ctx, deps.Files, req.SessionID, owner, thread.Messages)
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +134,11 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if err != nil {
 		return nil, fmt.Errorf("automatic recall: %w", err)
 	}
-	m := &runMemory{instruction: instruction, history: history, images: images, owner: owner, recall: recall, budget: memoryBudget, service: deps.Memory, store: deps.MemoryStore, runID: req.RunID, counter: counter, clock: deps.Clock}
-	if recall.Epoch != history.Epoch {
+	m := &runMemory{instruction: instruction, history: thread, images: images, owner: owner, recall: recall, budget: memoryBudget, service: deps.Memory, store: deps.MemoryStore, runID: req.RunID, counter: counter, clock: deps.Clock}
+	if recall.Epoch != thread.Epoch {
 		return nil, core.ErrMemoryExcluded
 	}
-	m.epoch.Store(history.Epoch)
+	m.epoch.Store(thread.Epoch)
 	if _, err := m.render(ctx); err != nil {
 		return nil, err
 	}
@@ -273,10 +277,10 @@ func (m *memoryVisibilityMiddleware) BeforeModelRewriteState(ctx context.Context
 	if epoch == m.memory.epoch.Load() {
 		return ctx, state, nil
 	}
-	history := m.memory.history
-	history.Summary = nil
-	history.SourceIDs = nil
-	history.Messages = nil
+	thread := m.memory.history
+	thread.Summary = nil
+	thread.SourceIDs = nil
+	thread.Messages = nil
 	for _, msg := range m.memory.history.Messages {
 		id := core.MessageSourceID(msg.ID)
 		source, err := m.memory.store.LoadThreadSource(ctx, id)
@@ -287,11 +291,11 @@ func (m *memoryVisibilityMiddleware) BeforeModelRewriteState(ctx context.Context
 			return ctx, nil, err
 		}
 		msg.Content = source.Content
-		history.Messages = append(history.Messages, msg)
-		history.SourceIDs = append(history.SourceIDs, id)
+		thread.Messages = append(thread.Messages, msg)
+		thread.SourceIDs = append(thread.SourceIDs, id)
 	}
-	history.Epoch = epoch
-	m.memory.history = history
+	thread.Epoch = epoch
+	m.memory.history = thread
 	m.memory.epoch.Store(epoch)
 	clone := *state
 	clone.Messages = m.memory.messages()

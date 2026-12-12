@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -235,7 +236,7 @@ func (e *Engine) rerank(ctx context.Context, query string, hits []domain.MemoryH
 		if err != nil {
 			return nil, err
 		}
-		if n > BatchTokens-128 {
+		if n > history.BatchTokens-128 {
 			break
 		}
 		input = data
@@ -434,4 +435,40 @@ func sourceExcerpt(content string, terms []string, limit int) string {
 	}
 	end := min(len(runes), start+limit)
 	return string(runes[start:end])
+}
+
+// RefreshRecall revalidates selected records without repeating an external query.
+func (e *Engine) RefreshRecall(ctx context.Context, prior domain.MemoryRecall) (domain.MemoryRecall, error) {
+	out := prior
+	out.Hits = nil
+	out.Sources = nil
+	for _, hit := range prior.Hits {
+		records, err := e.cfg.Store.MemoryRecordsByIDs(ctx, []string{hit.Record.ID}, domain.MemoryQuery{Mode: "current", AsOf: e.cfg.Clock(), Limit: 1})
+		if err != nil {
+			return out, err
+		}
+		if len(records) > 0 {
+			hit.Record = records[0]
+			out.Hits = append(out.Hits, hit)
+		}
+	}
+	for _, source := range prior.Sources {
+		s, err := e.cfg.Store.LoadMemorySource(ctx, source.ID)
+		if err == nil {
+			out.Sources = append(out.Sources, s)
+		} else if !errors.Is(err, core.ErrMemoryExcluded) {
+			return out, err
+		}
+	}
+	epoch, err := e.cfg.Store.MemoryEpoch(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Epoch = epoch
+	data, err := json.Marshal(out)
+	if err != nil {
+		return out, err
+	}
+	out.Tokens, err = e.cfg.Count(ctx, string(data))
+	return out, err
 }
