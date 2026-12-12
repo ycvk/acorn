@@ -412,7 +412,8 @@ type RunOnceResult struct {
 // prepare failure) surfaces here as a real error or failed result instead of
 // staying hidden until the first remote-client message.
 //
-// The run starts a new thread, or continues threadID when it is set.
+// The run starts a new thread, or continues threadID when it is set, with
+// input as the owner's next message there.
 func (c *Container) RunOnce(ctx context.Context, threadID, input string) (*RunOnceResult, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
@@ -422,10 +423,19 @@ func (c *Container) RunOnce(ctx context.Context, threadID, input string) (*RunOn
 	if err != nil {
 		return nil, err
 	}
-	result, err := exec.ExecuteMessages(ctx, core.ExecuteRequest{
-		SessionID: threadID,
-		Input:     trimmed,
-	}, nil)
+	req := core.ExecuteRequest{SessionID: threadID, Input: trimmed}
+	if threadID != "" {
+		turn, err := c.store.NextSessionMessageTurnIndex(ctx, threadID)
+		if err != nil {
+			return nil, err
+		}
+		message, err := c.store.AppendSessionMessage(ctx, threadID, turn, core.MessageRoleUser, trimmed, "")
+		if err != nil {
+			return nil, err
+		}
+		req.TurnIndex, req.BoundMessageID = message.TurnIndex, message.ID
+	}
+	result, err := exec.ExecuteMessages(ctx, req, nil)
 	if err != nil {
 		return nil, err
 	}

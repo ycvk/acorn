@@ -159,3 +159,30 @@ func TestCodingThreadsWorkInTheirWorktree(t *testing.T) {
 		t.Fatalf("a checkout thread made a directory: %v then %v", before, after)
 	}
 }
+
+// acorn run --repo opens a coding thread and runs the task there as the
+// owner's first message in it.
+func TestRunOnceRunsInAnOpenedThread(t *testing.T) {
+	ctx := context.Background()
+	repo := newGitRepo(t)
+	provider := &fakeOpenAI{replies: []string{textReply("看过了。")}}
+	server := httptest.NewServer(provider)
+	defer server.Close()
+	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	opened, err := c.coding.OpenThread(ctx, oakapi.OpenThreadRequest{Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := c.RunOnce(ctx, opened.Thread.ID, "看看 README")
+	if err != nil || result.Status != "succeeded" || result.Output != "看过了。" {
+		t.Fatalf("run = %+v, %v", result, err)
+	}
+	messages, err := c.store.ListSessionMessages(ctx, opened.Thread.ID, 10)
+	if err != nil || len(messages) != 2 || messages[0].Content != "看看 README" || messages[0].RunID != result.RunID {
+		t.Fatalf("messages = %+v, %v", messages, err)
+	}
+}
