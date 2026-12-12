@@ -23,7 +23,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

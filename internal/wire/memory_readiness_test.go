@@ -21,7 +21,7 @@ func TestMemoryReadinessKeepsOperatorContainerAvailable(t *testing.T) {
 				expected = "provider"
 			}
 			ctx := context.Background()
-			container, err := NewContainer(ctx, cfg)
+			container, err := NewContainer(ctx, cfg, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

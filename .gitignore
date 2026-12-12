@@ -27,5 +27,7 @@
 /.artifacts/
 /acorn
 /bin/
+/cmd/oak/.mygo/
+/cmd/oak/dist/
 configs/acorn.local.yaml
 coverage.out

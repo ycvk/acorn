@@ -18,7 +18,7 @@ func TestMemoryForgetRebuildsNativeAgentStateBeforeAcknowledgement(t *testing.T)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

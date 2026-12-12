@@ -14,7 +14,7 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 		t.Fatalf("the model call must end with the persona: %v", last)
 	}
 
-	reopened, err := NewContainer(ctx, cfg)
+	reopened, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

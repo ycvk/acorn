@@ -158,7 +158,7 @@ func TestDelegatedWorkReportsBeforeTheRunEnds(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	defer waitOnce.Do(func() { close(waiting) })
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestTheReplyKeepsTheAnswerGivenBeforeAReport(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	defer release()
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestTheReplyKeepsTheAnswerAcrossAnApproval(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	defer release()
-	c, err := NewContainer(context.Background(), writeApprovalTestConfig(t, server.URL))
+	c, err := NewContainer(context.Background(), writeApprovalTestConfig(t, server.URL), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -422,7 +422,7 @@ func TestStoppingTheRunStopsItsSubRuns(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	defer holdOnce.Do(func() { close(hold) })
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -530,7 +530,7 @@ func TestSubRunsReportAfterTheRunsApproval(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	defer gateOnce.Do(func() { close(gated) })
-	c, err := NewContainer(context.Background(), writeApprovalTestConfig(t, server.URL))
+	c, err := NewContainer(context.Background(), writeApprovalTestConfig(t, server.URL), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

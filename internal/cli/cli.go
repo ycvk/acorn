@@ -193,7 +193,7 @@ func withContainer(ctx context.Context, configPath string, fn func(*wire.Contain
 	if err != nil {
 		return err
 	}
-	container, err := wire.NewContainer(ctx, cfg)
+	container, err := wire.NewContainer(ctx, cfg, wire.Options{})
 	if err != nil {
 		return err
 	}

@@ -33,7 +33,7 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	c, err := NewContainer(context.Background(), cfg)
+	c, err := NewContainer(context.Background(), cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

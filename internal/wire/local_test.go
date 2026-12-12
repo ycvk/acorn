@@ -39,7 +39,7 @@ func TestCommandsDoNotSeeTheVariablesTheConfigReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewContainer(t.Context(), loaded)
+	c, err := NewContainer(t.Context(), loaded, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

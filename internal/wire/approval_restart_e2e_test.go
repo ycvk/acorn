@@ -294,7 +294,7 @@ func eventKinds(events []core.EventRecord) string {
 func startApprovalRun(t *testing.T, cfg *config.Config) (runID, actionID string) {
 	t.Helper()
 	ctx := context.Background()
-	first, err := NewContainer(ctx, cfg)
+	first, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("first container: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestApprovalSurvivesRestart(t *testing.T) {
 			runID, actionID := startApprovalRun(t, cfg)
 
 			ctx := context.Background()
-			second, err := NewContainer(ctx, cfg)
+			second, err := NewContainer(ctx, cfg, Options{})
 			if err != nil {
 				t.Fatalf("second container: %v", err)
 			}
@@ -411,7 +411,7 @@ func TestDecidedRunResumesFromSweepAndShowsRunning(t *testing.T) {
 	runID, actionID := startApprovalRun(t, cfg)
 
 	ctx := context.Background()
-	second, err := NewContainer(ctx, cfg)
+	second, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("second container: %v", err)
 	}
@@ -459,7 +459,7 @@ func TestBrokenAssistantStreamFailsRunThroughNormalPath(t *testing.T) {
 	defer server.Close()
 	cfg := writeApprovalTestConfig(t, server.URL)
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -534,7 +534,7 @@ func TestApprovalRulesSavedWhileServingGateTheNextRun(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	ctx := context.Background()
-	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ import (
 // Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, local, coding, views, settings, config, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection), oak/agent (what the product adds to runs)
 // Layer 4: api
-// Layer 5: wire
+// Layer 5: wire, oak/ui (the window, which calls only the services)
 // Layer 6: cli
 
 var layerRank = map[string]int{
@@ -50,6 +50,7 @@ var layerRank = map[string]int{
 	"runtime":   3,
 	"api":       4,
 	"wire":      5,
+	"ui":        5,
 	"cli":       6,
 }
 

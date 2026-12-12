@@ -72,11 +72,18 @@ type buildOptions struct {
 	githubAPI string
 }
 
-func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
+// Options are what the app opening a container gives it.
+type Options struct {
+	// Pusher shows notifications to the owner; without one, notifications
+	// are off and notify_owner is not offered.
+	Pusher notify.Pusher
+}
+
+func NewContainer(ctx context.Context, cfg *config.Config, opts Options) (*Container, error) {
 	if cfg == nil {
 		return nil, errors.New("config is required")
 	}
-	return buildContainer(ctx, cfg, buildOptions{clock: time.Now})
+	return buildContainer(ctx, cfg, buildOptions{clock: time.Now, pusher: opts.Pusher})
 }
 
 func (c *Container) Config() *config.Config {

@@ -40,7 +40,7 @@ func ownerSaid(t *testing.T, c *Container, threadID, runID, said, fact string) d
 func TestDeletingAThreadForgetsIt(t *testing.T) {
 	server := httptest.NewServer(&fakeOpenAI{})
 	defer server.Close()
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

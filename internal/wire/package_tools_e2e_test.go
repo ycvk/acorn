@@ -52,7 +52,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestStartFailsWhenAProviderTakesAPackagesName(t *testing.T) {
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestStartFailsWhenAProviderTakesAPackagesName(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.MCP.Providers = []config.MCPProviderConfig{{Enabled: true, Name: "github", Transport: "stdio", Command: "github-mcp-server"}}
-	if _, err := NewContainer(ctx, cfg); err == nil || !strings.Contains(err.Error(), "mcp.providers") {
+	if _, err := NewContainer(ctx, cfg, Options{}); err == nil || !strings.Contains(err.Error(), "mcp.providers") {
 		t.Fatalf("start with a provider named like a package = %v", err)
 	}
 }

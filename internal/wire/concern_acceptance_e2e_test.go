@@ -290,7 +290,7 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
 	home := localDir(t, cfg)
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

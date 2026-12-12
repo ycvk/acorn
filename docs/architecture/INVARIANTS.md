@@ -325,7 +325,7 @@
   - `internal/oak/agent/goal_tool_test.go`
   - `internal/oak/presence/presence_test.go`
   - `internal/wire/long_work_e2e_test.go`
-- **通知有上限、守免打扰**：`notify_owner` 经 `notify.Sender` 发送；每小时超过 `notify.max_per_hour` 设置时返回错误，计数与入队在同一条语句里，同时发起的通知不会一起越过上限；免打扰时段内的通知排队到时段结束，由 wake 调度器每次 tick 发出（owner 正在等的待决事项除外，见「等待 owner 的操作会通知 owner」）；排队的待决事项通知在发出前读它的 pending action，已不在 pending 的记 dropped 并写明状态，不再投递。每条通知交给通知出口（`notify.Pusher`）一次，成功记 sent，失败记 failed、写明原因并返回错误。没有通知出口时不建 sender，`notify_owner` 以 disabled 注册并给出原因。
+- **通知有上限、守免打扰**：`notify_owner` 经 `notify.Sender` 发送；每小时超过 `notify.max_per_hour` 设置时返回错误，计数与入队在同一条语句里，同时发起的通知不会一起越过上限；免打扰时段内的通知排队到时段结束，由 wake 调度器每次 tick 发出（owner 正在等的待决事项除外，见「等待 owner 的操作会通知 owner」）；排队的待决事项通知在发出前读它的 pending action，已不在 pending 的记 dropped 并写明状态，不再投递。每条通知交给通知出口（`notify.Pusher`）一次，成功记 sent，失败记 failed、写明原因并返回错误。没有通知出口时不建 sender，`notify_owner` 以 disabled 注册并给出原因。通知出口由打开容器的程序经 `wire.Options` 给出：Oak 是打包的程序、系统能显示通知时用 macOS 的通知中心，其余情况不给。
   - `internal/oak/notify/notify_test.go`
   - `internal/oak/store/store_presence_test.go`
   - `internal/wire/wake_acceptance_e2e_test.go`
@@ -465,6 +465,8 @@
   - `internal/config/config_load_test.go`
   - `internal/local/host_test.go`
   - `internal/wire/local_test.go`
+- **Oak 的环境取自 owner 的登录 shell**：Oak 启动时以 `$SHELL -l -i` 运行一次 owner 的 shell，至多 15 秒，把它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）写进进程环境，再读配置文件；`SHELL` 没有设置、shell 失败或超时都让 Oak 报出原因并退出，超时的 shell 连同它启动的进程一起结束。
+  - `internal/local/login_env_test.go`
 - **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
   - `internal/mcp/manager_connection_test.go`
 - **文件经 Host 往返**：每次 run 前，对话里已发送的 owner 文件按 id 复制到 `<storage_dir>/local/uploads/<file_id>/<文件名>`（写在旁边再整体换入），不再属于任何对话的副本被删除；复制失败时 run 继续，模型从消息附注里得知原因。模型看到每条 owner 消息附带的文件名、类型、大小与路径，≤10 MiB 的 JPEG/PNG/WebP/GIF 作为图片输入随消息交给模型并按 `core.ImageInputTokens` 计入输入预算。`send_file` 是 eager 工具，经 Host 读取文件，超过 `files.max_send_mib` 时失败，存为本 run 的 agent 文件。对话的消息把 agent 文件列在本 run 的回复下；run 没有回复时，列在它的输入之后一条以 run id 为 id 的无文本 assistant 消息里。
@@ -480,3 +482,9 @@
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
   - `internal/local/host_test.go`
   - `internal/tools/workstation_tools_test.go`
+
+## Oak 程序
+
+- **MyGo 只在窗口与入口里，窗口只经服务**：非测试代码里只有 `internal/oak/ui` 与 `cmd/oak` 导入 MyGo；`internal/oak/ui` 只经 `internal/api` 与 `internal/oak/api` 的服务读写，不导入 `internal/runtime`、两个 store 与 `internal/wire`。`cmd/oak` 取单实例锁、取登录 shell 的环境、读配置、加载终端的原生库、建容器、续跑被打断的 run、启动唤醒调度、记忆与新闻的后台处理和续跑的定时清扫，再开窗口；任何一步失败都在系统对话框里报出原文并以非零状态退出。退出时先停后台工作，再调用 `Container.Close`。
+  - `tests/architecture/ui_boundary_test.go`
+  - `internal/wire/oak_window_e2e_test.go`

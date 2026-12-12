@@ -64,7 +64,7 @@ func TestCodingThreadsWorkInTheirWorktree(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestRunOnceRunsInAnOpenedThread(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{textReply("看过了。")}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff))
+	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

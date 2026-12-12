@@ -75,7 +75,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "books", "hlm.epub"), book, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewContainer(context.Background(), cfg)
+	c, err := NewContainer(context.Background(), cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(agentHome(t, cfg), "report.txt"), []byte("周报"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewContainer(context.Background(), cfg)
+	c, err := NewContainer(context.Background(), cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

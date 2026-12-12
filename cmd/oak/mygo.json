@@ -1,0 +1,5 @@
+{
+  "name": "Oak",
+  "identifier": "com.ycvk.oak",
+  "macos": { "minimumSystemVersion": "13.0" }
+}

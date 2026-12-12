@@ -16,7 +16,7 @@ func TestTheNextRunKnowsWhatToCallTheOwner(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestTheNextRunKnowsWhatToCallTheOwner(t *testing.T) {
 		t.Fatalf("the next run must know the saved name: %s", body)
 	}
 
-	reopened, err := NewContainer(ctx, cfg)
+	reopened, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

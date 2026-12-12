@@ -46,7 +46,7 @@ func cutWhileInShell(t *testing.T, c *Container, threadID string) {
 // off.
 func reopen(t *testing.T, cfg *config.Config) *Container {
 	t.Helper()
-	c, err := NewContainer(context.Background(), cfg)
+	c, err := NewContainer(context.Background(), cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestARunCutOffAsAcornQuitIsContinued(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
-	first, err := NewContainer(ctx, cfg)
+	first, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCutOffWorkIsContinuedTwiceAtMost(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

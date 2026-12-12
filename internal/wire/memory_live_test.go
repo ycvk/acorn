@@ -45,7 +45,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 	cfg.MCP.Providers = nil
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

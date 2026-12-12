@@ -17,7 +17,7 @@ import (
 func TestRunCatalogContainsEveryBuiltinTool(t *testing.T) {
 	cfg := writeApprovalTestConfig(t, "http://127.0.0.1:1")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestRunCatalogContainsEveryBuiltinTool(t *testing.T) {
 func TestCapabilitySnapshotListsEveryNativeTool(t *testing.T) {
 	cfg := writeApprovalTestConfig(t, "http://127.0.0.1:1")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

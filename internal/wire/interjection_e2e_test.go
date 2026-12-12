@@ -37,7 +37,7 @@ func TestOwnerMessagesReachTheRunningRun(t *testing.T) {
 	defer releaseWork()
 	cfg := writeTestConfig(t, server.URL, "")
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestAMessageSentAgainUnderItsClientIDIsKeptOnce(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{textReply("上海今天晴。")}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""))
+	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}

@@ -53,7 +53,7 @@ func TestCloseFailsActiveRuns(t *testing.T) {
 			cfg := writeTestConfig(t, server.URL, "", briefingOff)
 
 			ctx := context.Background()
-			c, err := NewContainer(ctx, cfg)
+			c, err := NewContainer(ctx, cfg, Options{})
 			if err != nil {
 				t.Fatalf("container: %v", err)
 			}
@@ -119,7 +119,7 @@ func TestStartFailsRunsLeftRunning(t *testing.T) {
 		t.Fatalf("close store: %v", err)
 	}
 
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestResumeRefusedWhileStoppingStaysInterrupted(t *testing.T) {
 	runID, actionID := startApprovalRun(t, cfg)
 
 	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg)
+	c, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestResumeRefusedWhileStoppingStaysInterrupted(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	second, err := NewContainer(ctx, cfg)
+	second, err := NewContainer(ctx, cfg, Options{})
 	if err != nil {
 		t.Fatalf("second container: %v", err)
 	}
