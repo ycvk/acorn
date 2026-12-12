@@ -112,7 +112,7 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 		t.Fatalf("the secret reached the model: %v", err)
 	}
 
-	if _, err := c.skillLibrary.Retire(ctx, "price-watch", skill.Revision, ""); err != nil {
+	if _, err := c.kernel.Skills().Retire(ctx, "price-watch", skill.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "price.txt"), []byte("130"), 0o644); err != nil {

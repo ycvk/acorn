@@ -2,9 +2,7 @@ package wire
 
 import (
 	"context"
-	"errors"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,57 +138,5 @@ func TestStartFailsRunsLeftRunning(t *testing.T) {
 	}
 	if err := c.threads.DeleteThread(ctx, "thread_left"); err != nil {
 		t.Fatalf("delete thread: %v", err)
-	}
-}
-
-// TestResumeRefusedWhileStoppingStaysInterrupted covers a decided run whose
-// resume would start while serve stops: the run is not claimed, stays
-// interrupted, and the next start resumes it.
-func TestResumeRefusedWhileStoppingStaysInterrupted(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{
-		sseChunks(recallCallStream, toolCallsFinish),
-		sseChunks(doneContent, stopFinish),
-	}}
-	server := httptest.NewServer(provider)
-	defer server.Close()
-	cfg := writeApprovalTestConfig(t, server.URL)
-	runID, actionID := startApprovalRun(t, cfg)
-
-	ctx := context.Background()
-	c, err := NewContainer(ctx, cfg, Options{})
-	if err != nil {
-		t.Fatalf("container: %v", err)
-	}
-	if _, err := c.store.DecidePendingAction(ctx, actionID, core.PendingActionStatusApproved, `{"action":"accept"}`); err != nil {
-		t.Fatalf("decide: %v", err)
-	}
-	if err := c.runController.Stop(ctx); err != nil {
-		t.Fatalf("stop runs: %v", err)
-	}
-	if _, err := c.runResume.Resume(ctx, runID); !errors.Is(err, core.ErrShuttingDown) {
-		t.Fatalf("resume while stopping = %v, want ErrShuttingDown", err)
-	}
-	record, err := c.store.LoadRun(ctx, runID)
-	if err != nil {
-		t.Fatalf("load run: %v", err)
-	}
-	if record.Status != core.RunStatusInterrupted {
-		t.Fatalf("run status = %s, want interrupted", record.Status)
-	}
-	if err := c.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-
-	second, err := NewContainer(ctx, cfg, Options{})
-	if err != nil {
-		t.Fatalf("second container: %v", err)
-	}
-	defer func() { _ = second.Close() }()
-	if err := second.ContinueRuns(ctx); err != nil {
-		t.Fatalf("resume ready runs: %v", err)
-	}
-	waitRunStatus(t, second, runID, "completed")
-	if events, err := second.store.LoadEvents(ctx, runID); err != nil || strings.Contains(eventKinds(events), "run.failed") {
-		t.Fatalf("events = %s, %v; want no run.failed", eventKinds(events), err)
 	}
 }

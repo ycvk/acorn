@@ -45,3 +45,17 @@ func buildWatchChecker(cfg *oakconfig.Config, db *oakstore.Store, fetcher *webac
 	}
 	return watch.NewChecker(checkerCfg)
 }
+
+// policyRenderer checks a watch target against the shared URL policy before
+// the host's browser renders it under the same policy.
+type policyRenderer struct {
+	policy   webaccess.URLPolicy
+	renderer *local.Host
+}
+
+func (r policyRenderer) RenderHTML(ctx context.Context, target string) (string, error) {
+	if _, err := r.policy.Validate(ctx, target); err != nil {
+		return "", err
+	}
+	return r.renderer.RenderHTML(ctx, target, r.policy.AllowPrivateNetworks)
+}

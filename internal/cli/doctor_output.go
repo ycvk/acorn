@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ycvk/acorn"
 	"github.com/ycvk/acorn/internal/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -228,7 +229,7 @@ func renderDoctorProviderLine(provider api.SystemMCPProviderCapability) string {
 
 // renderDoctorLocal reports where the agent's commands keep their files,
 // the browser that renders pages for watches and bsk's browsers.
-func renderDoctorLocal(status wire.LocalStatus) string {
+func renderDoctorLocal(status acorn.LocalStatus) string {
 	line := "Local: dir=" + status.Dir
 	if status.Chromium == "" {
 		line += "\n  Chromium: none (runtime.chromium is not set; web_rendered watches cannot render)"
@@ -297,7 +298,7 @@ func renderDoctorRetiredStorage(dirs []wire.RetiredDir) string {
 	return strings.Join(lines, "\n")
 }
 
-func renderDoctorReview(status wire.ReviewStatus) string {
+func renderDoctorReview(status acorn.ReviewStatus) string {
 	switch status.State {
 	case "off":
 		return "Action review: off (review.api_key is not configured; only approval rules gate calls)"
@@ -308,7 +309,7 @@ func renderDoctorReview(status wire.ReviewStatus) string {
 	}
 }
 
-func renderDoctorBrowser(b wire.BrowserStatus) string {
+func renderDoctorBrowser(b acorn.BrowserStatus) string {
 	switch b.State {
 	case "connected":
 		return "Browser: connected " + strings.Join(b.Connected, ", ")

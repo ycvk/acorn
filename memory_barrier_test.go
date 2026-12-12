@@ -1,4 +1,4 @@
-package wire
+package acorn
 
 import (
 	"context"
@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/internal/store"
 )
 
 func TestMemoryBarrierWaitsForForeignRunTermination(t *testing.T) {
-	db, err := oakstore.Open(t.TempDir())
+	db, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

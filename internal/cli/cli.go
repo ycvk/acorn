@@ -10,6 +10,7 @@ import (
 
 	"encoding/json"
 
+	"github.com/ycvk/acorn"
 	"github.com/ycvk/acorn/internal/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -131,10 +132,10 @@ func runDoctor(ctx context.Context, args []string) error {
 				api.SystemCapabilities
 				Thinking        wire.ThinkingStatus           `json:"thinking"`
 				Memory          domain.MemoryProcessingStatus `json:"memory"`
-				Local           wire.LocalStatus              `json:"local"`
+				Local           acorn.LocalStatus             `json:"local"`
 				PackageTools    []skills.ServerReport         `json:"package_tools"`
 				PackageTriggers []skills.TriggerReport        `json:"package_triggers"`
-				Review          wire.ReviewStatus             `json:"review"`
+				Review          acorn.ReviewStatus            `json:"review"`
 				RetiredStorage  []wire.RetiredDir             `json:"retired_storage"`
 			}{snapshot, thinking, memoryStatus, localStatus, packageTools, packageTriggers, reviewStatus, retired})
 		}

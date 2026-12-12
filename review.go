@@ -1,4 +1,4 @@
-package wire
+package acorn
 
 import (
 	"context"
@@ -31,8 +31,8 @@ type ReviewStatus struct {
 }
 
 // ReviewStatus checks the configured reviewer with a minimal request.
-func (c *Container) ReviewStatus(ctx context.Context) ReviewStatus {
-	subq, err := buildReviewer(&c.cfg.Config)
+func (k *Kernel) ReviewStatus(ctx context.Context) ReviewStatus {
+	subq, err := buildReviewer(k.cfg)
 	if err != nil {
 		return ReviewStatus{State: "error", Error: err.Error()}
 	}
@@ -43,7 +43,7 @@ func (c *Container) ReviewStatus(ctx context.Context) ReviewStatus {
 	defer cancel()
 	model, err := subq.Check(ctx)
 	if err != nil {
-		return ReviewStatus{State: "error", Model: c.cfg.Review.Model, Error: err.Error()}
+		return ReviewStatus{State: "error", Model: k.cfg.Review.Model, Error: err.Error()}
 	}
 	return ReviewStatus{State: "on", Model: model}
 }

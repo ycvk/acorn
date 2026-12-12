@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/ycvk/acorn"
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -22,22 +21,17 @@ import (
 	"github.com/ycvk/acorn/internal/oak/settings"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/wake"
-	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/skills"
 )
 
 type Container struct {
+	kernel        *acorn.Kernel
 	memory        *memory.Engine
 	news          *news.Processor
 	clock         func() time.Time
 	cfg           *oakconfig.Config
 	store         *oakstore.Store
-	runnerFactory *runtime.RunnerFactory
-	runController *runtime.RunController
-	runResume     *api.RunResumeService
 	skills        *api.SkillService
-	skillLibrary  *skills.Library
-	packageStatus *skills.Status
 	threads       *api.ThreadService
 	runs          *api.RunService
 	events        *api.EventService
@@ -56,9 +50,6 @@ type Container struct {
 	settings      *settings.Service
 	now           *oakapi.NowService
 	wake          *wake.Scheduler
-	local         *local.Host
-	// closeLocal stops the host's jobs and servers and closes their log.
-	closeLocal func() error
 }
 
 // buildOptions are the process-level dependencies of a container.
@@ -94,7 +85,7 @@ func (c *Container) Config() *oakconfig.Config {
 // decided, then starts a run in every thread whose owner messages wait with
 // none of its runs going.
 func (c *Container) ContinueRuns(ctx context.Context) error {
-	return errors.Join(c.runResume.ResumeReadyRuns(ctx), c.runs.StartQueuedRuns(ctx))
+	return c.kernel.ContinueRuns(ctx)
 }
 
 func (c *Container) Skills() *api.SkillService {
@@ -103,7 +94,18 @@ func (c *Container) Skills() *api.SkillService {
 
 // PackageStatus reads how the packages of the skills in use run.
 func (c *Container) PackageStatus() *skills.Status {
-	return c.packageStatus
+	return c.kernel.PackageStatus()
+}
+
+// LocalStatus reports the host that runs the agent's commands, for acorn
+// doctor.
+func (c *Container) LocalStatus(ctx context.Context) acorn.LocalStatus {
+	return c.kernel.LocalStatus(ctx)
+}
+
+// ReviewStatus checks the configured reviewer, for acorn doctor.
+func (c *Container) ReviewStatus(ctx context.Context) acorn.ReviewStatus {
+	return c.kernel.ReviewStatus(ctx)
 }
 
 func (c *Container) Persona() *oakapi.PersonaService {
@@ -171,34 +173,13 @@ const worktreesDirName = "worktrees"
 // wakeInterval is how often the wake scheduler looks for due commitments.
 const wakeInterval = 30 * time.Second
 
-// runStopTimeout bounds how long Close waits for the runs it cancels to
-// record their end before the store closes. A run still going then is failed
-// by the next start.
-const runStopTimeout = 10 * time.Second
-
-// Close stops the runs this container executes, then closes the runner
-// factory, the host that runs commands and the store.
+// Close stops the runs this container executes, closes the kernel, then the
+// store.
 func (c *Container) Close() error {
-	var errs []error
-	stopCtx, cancel := context.WithTimeout(context.Background(), runStopTimeout)
-	if err := c.runController.Stop(stopCtx); err != nil {
-		errs = append(errs, err)
-	}
-	cancel()
-	if err := c.runnerFactory.Close(); err != nil {
-		errs = append(errs, err)
-	}
-	if err := c.closeLocal(); err != nil {
-		errs = append(errs, err)
-	}
-	if err := c.store.Close(); err != nil {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+	return errors.Join(c.kernel.Close(), c.store.Close())
 }
 
 func buildContainer(ctx context.Context, cfg *oakconfig.Config, options buildOptions) (_ *Container, err error) {
-	runtime.RegisterTypes()
 
 	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
@@ -212,32 +193,25 @@ func buildContainer(ctx context.Context, cfg *oakconfig.Config, options buildOpt
 		}
 	}()
 
-	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
-	if err != nil {
-		return nil, err
-	}
-	if len(abandoned) > 0 {
-		slog.Warn("failed runs whose Acorn process stopped before they ended", "runs", abandoned)
-	}
-
+	// The owner's RSSHub is reached even on a loopback or private address.
 	var trusted []string
 	if base := strings.TrimSpace(cfg.Watch.RSSHubBaseURL); base != "" {
 		trusted = []string{base}
 	}
-	kn, err := openKernel(ctx, &cfg.Config, db.Store, options.clock, trusted)
+	kn, err := acorn.Open(ctx, &cfg.Config, db.Store, acorn.Options{Clock: options.clock, Trusted: trusted})
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, kn.closeLocal())
+			err = errors.Join(err, kn.Close())
 		}
 	}()
 	parts, hooks, err := openAgent(ctx, cfg, kn, db, options)
 	if err != nil {
 		return nil, err
 	}
-	if err = kn.start(&cfg.Config, hooks); err != nil {
+	if err = kn.Start(hooks); err != nil {
 		return nil, err
 	}
 	container, err := assembleContainer(cfg, kn, parts, options.clock)
@@ -251,9 +225,11 @@ func buildContainer(ctx context.Context, cfg *oakconfig.Config, options buildOpt
 
 // assembleContainer builds the agent's services and scheduler on the
 // kernel's services.
-func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clock func() time.Time) (*Container, error) {
+func assembleContainer(cfg *oakconfig.Config, kn *acorn.Kernel, parts *agentParts, clock func() time.Time) (*Container, error) {
 	db := parts.store
+	services := kn.Services()
 	container := &Container{
+		kernel:        kn,
 		cfg:           cfg,
 		clock:         clock,
 		store:         db,
@@ -261,32 +237,25 @@ func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clo
 		memory:        parts.memory,
 		news:          parts.news,
 		vault:         parts.vault,
-		runnerFactory: kn.runnerFactory,
-		runController: kn.runController,
-		runResume:     kn.runResume,
-		skills:        kn.skillService,
-		skillLibrary:  kn.skills,
-		packageStatus: kn.packageStatus,
-		threads:       kn.threads,
-		runs:          kn.runs,
-		events:        kn.events,
-		pendingAction: kn.pendingAction,
-		capabilities:  kn.capabilities,
-		inbox:         kn.inbox,
-		local:         kn.local,
-		closeLocal:    kn.closeLocal,
+		skills:        services.Skills,
+		threads:       services.Threads,
+		runs:          services.Runs,
+		events:        services.Events,
+		pendingAction: services.PendingAction,
+		capabilities:  services.Capabilities,
+		inbox:         services.Inbox,
 	}
 	var err error
-	if container.views, err = oakapi.NewViewService(kn.threads, kn.runs, db); err != nil {
+	if container.views, err = oakapi.NewViewService(services.Threads, services.Runs, db); err != nil {
 		return nil, err
 	}
-	if container.stories, err = oakapi.NewStoryService(kn.runs, db); err != nil {
+	if container.stories, err = oakapi.NewStoryService(services.Runs, db); err != nil {
 		return nil, err
 	}
-	if container.coding, err = oakapi.NewCodingService(kn.threads, db, filepath.Join(cfg.Runtime.StorageDir, worktreesDirName), clock); err != nil {
+	if container.coding, err = oakapi.NewCodingService(services.Threads, db, filepath.Join(cfg.Runtime.StorageDir, worktreesDirName), clock); err != nil {
 		return nil, err
 	}
-	if container.knowledge, err = oakapi.NewKnowledgeService(parts.vault, parts.memory, kn.forgetBarrier); err != nil {
+	if container.knowledge, err = oakapi.NewKnowledgeService(parts.vault, parts.memory, kn.ForgetBarrier()); err != nil {
 		return nil, err
 	}
 	if container.memories, err = oakapi.NewMemoryService(db, parts.memory); err != nil {
@@ -313,7 +282,7 @@ func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clo
 		Knowledge:   &knowledge.MemoryView{Vault: parts.vault, Store: db},
 		RunRecords:  db,
 		Events:      db,
-		Runs:        &wakeRunStarter{runs: kn.runs, stories: container.stories, store: db},
+		Runs:        &wakeRunStarter{runs: services.Runs, stories: container.stories, store: db},
 		Watches:     db,
 		Checker:     parts.watchChecker,
 		News:        db,
@@ -322,7 +291,7 @@ func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clo
 		Triggers:    db,
 		FollowUps:   db,
 		Goals:       db,
-		Workstation: kn.local,
+		Workstation: kn.Local(),
 		Clock:       clock,
 		Settings:    parts.settings,
 		Backups:     backupStatus(cfg),
@@ -334,7 +303,7 @@ func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clo
 	if parts.notifier != nil {
 		container.wake = container.wake.WithNotifications(parts.notifier)
 	}
-	container.wake = container.wake.WithTriggers(kn.triggers, parts.panels)
+	container.wake = container.wake.WithTriggers(kn.Triggers(), parts.panels)
 	return container, nil
 }
 
@@ -430,7 +399,7 @@ func (c *Container) RunOnce(ctx context.Context, threadID, input string) (*RunOn
 	if trimmed == "" {
 		return nil, errors.New("run input is required")
 	}
-	exec, err := runtime.NewExecutorWithRunRuntimeAndController(c.store, c.runnerFactory, c.runController)
+	exec, err := c.kernel.Executor()
 	if err != nil {
 		return nil, err
 	}

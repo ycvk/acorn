@@ -1,4 +1,4 @@
-package wire
+package acorn
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/webaccess"
 )
 
 // localDirName is the directory under storage_dir where the host keeps its
@@ -41,21 +40,6 @@ func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 	return host, log, nil
 }
 
-// threadWorkDir returns the directory the current thread's relative paths
-// resolve in: the thread's own, or the agent's when it has none.
-func threadWorkDir(sessions core.SessionStore, bridge core.ToolCallContextBridge, host *local.Host) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		session, err := sessions.LoadSession(ctx, bridge.CurrentSessionID(ctx))
-		if err != nil {
-			return "", fmt.Errorf("the current thread: %w", err)
-		}
-		if session.WorkDir != "" {
-			return session.WorkDir, nil
-		}
-		return host.Home(), nil
-	}
-}
-
 // buildWorkstationTools connects the shell, job, files and send_file tools to
 // the host; send_file keeps the files it sends in files.
 func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.WorkstationToolsConfig {
@@ -67,20 +51,6 @@ func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.Thre
 		MaxOutputBytes: local.CommandOutputBytes,
 		MaxSendBytes:   cfg.Files.MaxSendBytes(),
 	}
-}
-
-// policyRenderer checks a watch target against the shared URL policy before
-// the host's browser renders it under the same policy.
-type policyRenderer struct {
-	policy   webaccess.URLPolicy
-	renderer *local.Host
-}
-
-func (r policyRenderer) RenderHTML(ctx context.Context, target string) (string, error) {
-	if _, err := r.policy.Validate(ctx, target); err != nil {
-		return "", err
-	}
-	return r.renderer.RenderHTML(ctx, target, r.policy.AllowPrivateNetworks)
 }
 
 // LocalStatus is what acorn doctor reports about running the agent's
@@ -117,12 +87,12 @@ func parseBrowserStatus(out string) BrowserStatus {
 }
 
 // LocalStatus reports the host and asks bsk for its browsers.
-func (c *Container) LocalStatus(ctx context.Context) LocalStatus {
-	result := LocalStatus{Dir: c.local.Dir(), Chromium: c.cfg.Runtime.Chromium}
+func (k *Kernel) LocalStatus(ctx context.Context) LocalStatus {
+	result := LocalStatus{Dir: k.local.Dir(), Chromium: k.cfg.Runtime.Chromium}
 	// bsk status waits several seconds while no browser is connected.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	browser, err := c.local.Exec(ctx, local.ExecRequest{Command: "bsk status --json", TimeoutSeconds: 25, MaxOutputBytes: 16384})
+	browser, err := k.local.Exec(ctx, local.ExecRequest{Command: "bsk status --json", TimeoutSeconds: 25, MaxOutputBytes: 16384})
 	if err != nil {
 		result.Browser = &BrowserStatus{State: "error", Error: err.Error()}
 		return result

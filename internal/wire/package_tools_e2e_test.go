@@ -158,7 +158,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 		t.Fatalf("skill page while it serves = %+v", page)
 	}
 
-	if _, err := c.skillLibrary.Retire(ctx, "fixture", skill.Revision, ""); err != nil {
+	if _, err := c.kernel.Skills().Retire(ctx, "fixture", skill.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
 	third, err := startOwnerRun(ctx, c, thread.ID, "还在吗")
@@ -171,7 +171,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		running, err := c.local.MCPServers(ctx)
+		running, err := c.kernel.Local().MCPServers(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

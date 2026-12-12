@@ -18,11 +18,11 @@ import (
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
-// localDir is the directory the container's host keeps its files in, made
+// localDir is <storage_dir>/local, where the kernel's host keeps its files, made
 // so a test can put files there before the container opens.
 func localDir(t *testing.T, cfg *oakconfig.Config) string {
 	t.Helper()
-	dir := filepath.Join(cfg.Runtime.StorageDir, localDirName)
+	dir := filepath.Join(cfg.Runtime.StorageDir, "local")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

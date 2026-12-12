@@ -33,7 +33,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 	if _, err := c.Skills().Import(ctx, []core.SkillFile{{Path: skills.SkillFileName, Content: []byte("---\nname: orders\ndescription: Check the owner's orders.\n---\n" + original + "\n")}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.skillLibrary.Write(ctx, skills.WriteRequest{Markdown: "---\nname: orders\ndescription: Check the owner's orders.\n---\n" + changed + "\n", BaseRevision: 1}); err != nil {
+	if _, err := c.kernel.Skills().Write(ctx, skills.WriteRequest{Markdown: "---\nname: orders\ndescription: Check the owner's orders.\n---\n" + changed + "\n", BaseRevision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	thread, err := c.threads.CreateThread(ctx, "订单", "")

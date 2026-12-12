@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn"
 	"github.com/ycvk/acorn/internal/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -200,7 +201,7 @@ func TestRenderDoctorWatches(t *testing.T) {
 }
 
 func TestRenderDoctorReview(t *testing.T) {
-	for status, want := range map[wire.ReviewStatus]string{
+	for status, want := range map[acorn.ReviewStatus]string{
 		{State: "off"}:                        "Action review: off (review.api_key is not configured; only approval rules gate calls)",
 		{State: "on", Model: "subq-snap-1.1"}: "Action review: on subq-snap-1.1",
 		{State: "error", Model: "subq-snap-1.1", Error: "review: HTTP 401"}: "Action review: error subq-snap-1.1: review: HTTP 401",
@@ -221,12 +222,12 @@ func TestRenderDoctorRetiredStorage(t *testing.T) {
 
 func TestRenderDoctorLocal(t *testing.T) {
 	for _, tc := range []struct {
-		status wire.LocalStatus
+		status acorn.LocalStatus
 		want   string
 	}{
-		{wire.LocalStatus{Dir: "/Users/o/.acorn/local", Browser: &wire.BrowserStatus{State: "error", Error: "start command: bsk: command not found"}},
+		{acorn.LocalStatus{Dir: "/Users/o/.acorn/local", Browser: &acorn.BrowserStatus{State: "error", Error: "start command: bsk: command not found"}},
 			"Local: dir=/Users/o/.acorn/local\n  Chromium: none (runtime.chromium is not set; web_rendered watches cannot render)\n  Browser: error: start command: bsk: command not found"},
-		{wire.LocalStatus{Dir: "/Users/o/.acorn/local", Chromium: "/Applications/Chromium.app/Contents/MacOS/Chromium", Browser: &wire.BrowserStatus{State: "connected", Connected: []string{"afc17aef"}}},
+		{acorn.LocalStatus{Dir: "/Users/o/.acorn/local", Chromium: "/Applications/Chromium.app/Contents/MacOS/Chromium", Browser: &acorn.BrowserStatus{State: "connected", Connected: []string{"afc17aef"}}},
 			"Local: dir=/Users/o/.acorn/local\n  Chromium: /Applications/Chromium.app/Contents/MacOS/Chromium\n  Browser: connected afc17aef"},
 	} {
 		if got := renderDoctorLocal(tc.status); got != tc.want {

@@ -25,7 +25,7 @@ make test-architecture             # 架构边界守卫
 
 - 两层加一个组合层。内核是 `internal/` 下除 `oak/`、`wire`、`cli` 以外的包：run 的执行与续跑、审批与审查、子 run、工具、技能、MCP、网页抓取、线程与 run 的存储，以及开线程、发起 run 这一层服务(`internal/api`)。产品是 `internal/oak/` 下的个人代理：记忆、关切、约定、追踪项、新闻、知识库、视图、通知、设置和它们的服务(`internal/oak/api`)。依赖方向是 `cmd/acorn → cli → wire → 产品 → 内核`,`cmd/oak` 与 `cli` 同层;内核不导入产品，测试也一样。
 - 产品只经内核给出的扩展点进入：run 的 `runtime.Extension`、工具注册、store 打开时给的 `store.Extension`(线程清理、来源被排除后的清理、产品来源种类的读取)和旧库的升级函数。
-- `internal/wire.Container` 是唯一的组合根，具体实现只在这里实例化;装配内核的函数只接收内核的类型，个人代理经 `kernelHooks` 交给内核。`internal/store` 只由 wire 与 `internal/oak/store` 导入,`internal/oak/store` 只由 wire 导入。
+- `internal/wire.Container` 是唯一的组合根，具体实现只在这里实例化。内核由根包 `acorn` 装配：`acorn.Open` 接收内核的配置与 store,个人代理经 `acorn.Hooks` 在 `Start` 时交给内核。`internal/store` 只由根包、wire 与 `internal/oak/store` 导入,`internal/oak/store` 只由 wire 导入。
 - `internal/core` 放内核的类型与 consumer-owned 接口,`internal/oak/domain` 放产品的类型;两者只依赖外部 SDK,domain 另外只导入 core。业务包只依赖这两处的接口。
 - SQLite(modernc.org/sqlite)是运行时、记忆、设置和索引的唯一真相，写入经单连接串行执行。`internal/store` 管内核的表：线程、run、事件、技能，以及记忆所依据的来源、排除与版本号;`internal/oak/store` 建在它上面，用同一条写连接和只读池，管产品的表。产品的 SQL 可以读写内核的表，内核的 SQL 不碰产品的表。owner 的偏好与预算是 `internal/oak/settings` 定义的设置，用到时读当前值，不在进程里缓存。
 - 界面只接收投影过的 RunEvent:内核的投影在 `internal/api/projection.go`,产品在 `internal/oak/api/projection.go` 补上视图事件;投影与 DTO 不导入 `internal/runtime`。

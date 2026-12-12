@@ -24,7 +24,7 @@ func waitInShell(t *testing.T, c *Container, threadID string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		jobs, err := c.local.Jobs(context.Background(), threadID)
+		jobs, err := c.kernel.Local().Jobs(context.Background(), threadID)
 		if err != nil {
 			t.Fatal(err)
 		}

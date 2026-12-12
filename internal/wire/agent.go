@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/ycvk/acorn"
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/agent"
@@ -50,85 +51,85 @@ func buildNotifier(db *oakstore.Store, owner domain.SettingsReader, options buil
 
 // openAgent builds the personal agent on the kernel's shared parts and
 // returns what it adds to the kernel's runs and services.
-func openAgent(ctx context.Context, cfg *oakconfig.Config, kn *kernel, db *oakstore.Store, options buildOptions) (*agentParts, kernelHooks, error) {
+func openAgent(ctx context.Context, cfg *oakconfig.Config, kn *acorn.Kernel, db *oakstore.Store, options buildOptions) (*agentParts, acorn.Hooks, error) {
 	if err := presence.SeedPersona(ctx, db, options.clock()); err != nil {
-		return nil, kernelHooks{}, fmt.Errorf("default persona: %w", err)
+		return nil, acorn.Hooks{}, fmt.Errorf("default persona: %w", err)
 	}
 	ownerSettings, err := settings.NewService(db, db, options.clock)
 	if err != nil {
-		return nil, kernelHooks{}, err
+		return nil, acorn.Hooks{}, err
 	}
 	notifier, notifyDisabled, err := buildNotifier(db, ownerSettings, options)
 	if err != nil {
-		return nil, kernelHooks{}, fmt.Errorf("notifications: %w", err)
+		return nil, acorn.Hooks{}, fmt.Errorf("notifications: %w", err)
 	}
-	notifyDeps := agent.NotifyToolDeps{Context: kn.bridge, Settings: ownerSettings, DisabledReason: notifyDisabled}
+	notifyDeps := agent.NotifyToolDeps{Context: kn.Context(), Settings: ownerSettings, DisabledReason: notifyDisabled}
 	if notifier != nil {
 		notifyDeps.Notifier = notifier
 	}
 	vault, err := knowledge.NewVault(knowledge.VaultConfig{Store: db, Clock: options.clock})
 	if err != nil {
-		return nil, kernelHooks{}, fmt.Errorf("knowledge base: %w", err)
+		return nil, acorn.Hooks{}, fmt.Errorf("knowledge base: %w", err)
 	}
 	memoryEngine, err := buildMemory(ctx, cfg, db, ownerSettings, options.clock, false)
 	if err != nil {
-		return nil, kernelHooks{}, fmt.Errorf("memory: %w", err)
+		return nil, acorn.Hooks{}, fmt.Errorf("memory: %w", err)
 	}
-	watchChecker, err := buildWatchChecker(cfg, db, kn.fetcher, kn.policy, kn.local, options)
+	watchChecker, err := buildWatchChecker(cfg, db, kn.Fetcher(), kn.URLPolicy(), kn.Local(), options)
 	if err != nil {
-		return nil, kernelHooks{}, err
+		return nil, acorn.Hooks{}, err
 	}
-	newsProcessor, err := buildNews(cfg, db, ownerSettings, kn.fetcher, options.clock)
+	newsProcessor, err := buildNews(cfg, db, ownerSettings, kn.Fetcher(), options.clock)
 	if err != nil {
-		return nil, kernelHooks{}, fmt.Errorf("news: %w", err)
+		return nil, acorn.Hooks{}, fmt.Errorf("news: %w", err)
 	}
 	viewSources := views.Sources{Files: db, Links: webaccess.URLPolicy{AllowPrivateNetworks: cfg.WebAccess.AllowPrivateNetworks}}
 	panels, err := views.NewFeeder(db, viewSources)
 	if err != nil {
-		return nil, kernelHooks{}, err
+		return nil, acorn.Hooks{}, err
 	}
 	toolDeps := agent.ToolDeps{
 		Presence: agent.PresenceToolDeps{
 			Store:         db,
 			Memory:        memoryEngine,
-			ForgetBarrier: kn.forgetBarrier,
-			Context:       kn.bridge,
+			ForgetBarrier: kn.ForgetBarrier(),
+			Context:       kn.Context(),
 			Clock:         options.clock,
 			Settings:      ownerSettings,
 		},
-		Goals:  agent.GoalToolDeps{Store: db, Context: kn.bridge, Clock: options.clock},
+		Goals:  agent.GoalToolDeps{Store: db, Context: kn.Context(), Clock: options.clock},
 		Notify: notifyDeps,
 		Knowledge: agent.KnowledgeToolDeps{
 			Vault:    &knowledge.MemoryView{Vault: vault, Store: db},
-			Context:  kn.bridge,
+			Context:  kn.Context(),
 			Settings: ownerSettings,
 		},
 		Watch: agent.WatchToolDeps{
 			Store:    db,
 			News:     db,
-			Feeds:    kn.fetcher,
+			Feeds:    kn.Fetcher(),
 			RSSHub:   strings.TrimSpace(cfg.Watch.RSSHubBaseURL),
-			Triggers: kn.skills,
+			Triggers: kn.Skills(),
 			Checker:  watchChecker,
-			Context:  kn.bridge,
+			Context:  kn.Context(),
 			Clock:    options.clock,
 			Settings: ownerSettings,
 		},
 		Views: agent.ViewToolDeps{
 			Store:    db,
 			Sources:  viewSources,
-			Triggers: kn.skills,
-			Context:  kn.bridge,
+			Triggers: kn.Skills(),
+			Context:  kn.Context(),
 		},
 	}
-	followUp := agent.FollowUpToolDeps{Jobs: kn.local, WorkDir: threadWorkDir(db, kn.bridge, kn.local), FollowUps: db, Context: kn.bridge, Settings: ownerSettings, Clock: options.clock}
-	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: kn.local, FollowUp: followUp, Clock: options.clock})
+	followUp := agent.FollowUpToolDeps{Jobs: kn.Local(), WorkDir: kn.ThreadWorkDir, FollowUps: db, Context: kn.Context(), Settings: ownerSettings, Clock: options.clock}
+	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: kn.Local(), FollowUp: followUp, Clock: options.clock})
 	if err != nil {
-		return nil, kernelHooks{}, err
+		return nil, acorn.Hooks{}, err
 	}
 	announce, err := pendingActionAnnouncement(db, notifier)
 	if err != nil {
-		return nil, kernelHooks{}, err
+		return nil, acorn.Hooks{}, err
 	}
 	parts := &agentParts{
 		store:        db,
@@ -140,7 +141,7 @@ func openAgent(ctx context.Context, cfg *oakconfig.Config, kn *kernel, db *oakst
 		news:         newsProcessor,
 		panels:       panels,
 	}
-	hooks := kernelHooks{
+	hooks := acorn.Hooks{
 		Sessions:      db,
 		Sources:       db,
 		Settings:      ownerSettings,

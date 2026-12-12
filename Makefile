@@ -51,12 +51,12 @@ format:
 ifndef GOIMPORTS
 	$(error goimports not found — install: go install golang.org/x/tools/cmd/goimports@latest)
 endif
-	gofmt -w ./cmd ./internal ./tests
-	goimports -w ./cmd ./internal ./tests
+	gofmt -w .
+	goimports -w .
 
 format-check:
-	@[ -z "$$(gofmt -l ./cmd ./internal ./tests)" ] || (gofmt -l ./cmd ./internal ./tests && false)
+	@[ -z "$$(gofmt -l .)" ] || (gofmt -l . && false)
 ifndef GOIMPORTS
 	$(error goimports not found — install: go install golang.org/x/tools/cmd/goimports@latest)
 endif
-	@[ -z "$$(goimports -l ./cmd ./internal ./tests)" ] || (goimports -l ./cmd ./internal ./tests && false)
+	@[ -z "$$(goimports -l .)" ] || (goimports -l . && false)
