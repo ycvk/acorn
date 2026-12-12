@@ -14,7 +14,7 @@ import (
 //go:embed acorn.init.yaml
 var initConfigTemplate string
 
-// runInit writes a minimal working self-hosted starter config to the resolved
+// runInit writes a minimal working starter config to the resolved
 // config path so a freshly built binary has a runnable config.
 // It refuses to clobber an existing config unless --force, and supports --print to
 // emit the template to stdout (for `acorn init --print > path` style headless setup).

@@ -5,8 +5,8 @@ import "fmt"
 // maxFileMiB bounds both file caps.
 const maxFileMiB = 1024
 
-// FilesConfig caps the files of conversations: one the owner sends the agent
-// from the app, and one the agent sends the owner from its workstation.
+// FilesConfig caps the files of conversations: one the owner sends the agent,
+// and one the agent sends the owner from its workstation.
 type FilesConfig struct {
 	MaxUploadMiB int `yaml:"max_upload_mib"`
 	MaxSendMiB   int `yaml:"max_send_mib"`

@@ -72,7 +72,7 @@ func TestInitWritesConfigAndRefusesClobber(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read written config: %v", err)
 	}
-	if !strings.Contains(string(body), "Acorn self-hosted starter config") {
+	if !strings.Contains(string(body), "Acorn starter config") {
 		t.Fatalf("written config missing starter header:\n%s", string(body))
 	}
 

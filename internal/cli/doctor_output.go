@@ -35,7 +35,7 @@ func doctorRemediationLines(reason, configPath string) []string {
 	}
 	switch {
 	case strings.Contains(reason, "api_key"):
-		lines = append(lines, "         api_key fields read env vars (e.g. OPENAI_API_KEY; systemd installs read ~/.acorn/acorn.env — restart with 'sudo systemctl restart acorn').")
+		lines = append(lines, "         api_key fields read env vars (e.g. OPENAI_API_KEY).")
 	}
 	return lines
 }
@@ -281,7 +281,7 @@ func renderDoctorPackageTriggers(items []skills.TriggerReport, loc *time.Locatio
 		case "missing_secrets":
 			line += fmt.Sprintf("does not run until its secrets %s are set with acorn skills secret set", strings.Join(item.MissingSecrets, ", "))
 		case "unscheduled":
-			line += "serve schedules it on its next tick"
+			line += "the wake scheduler schedules it on its next tick"
 		case "off":
 			line += "off (workstation.url is not configured)"
 		}

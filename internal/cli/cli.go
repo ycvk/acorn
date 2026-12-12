@@ -61,7 +61,7 @@ func usageError() error {
 }
 
 func usageText() string {
-	return strings.TrimSpace(`acorn - self-hosted Go + Eino agent backend
+	return strings.TrimSpace(`acorn - Go + Eino agent kernel
 
 Usage:
   acorn init [-c path] [--force] [--print]

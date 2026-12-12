@@ -268,6 +268,6 @@ func TestRenderDoctorPackageTriggersSaysWhenEachFires(t *testing.T) {
 		`- price-watch/price ("*/30 * * * *", immediate, scripts/check.sh): next at 2026-10-17 10:30`,
 		`- price-watch/feed ("0 * * * *", digest, scripts/feed.sh): failing after 5 failures in a row, next try at 2026-10-17 10:30: the command exited with status 1`,
 		`- issues/weekly ("0 9 * * 1", digest, scripts/weekly.py): does not run until its secrets GITHUB_TOKEN are set with acorn skills secret set`,
-		`- news/daily ("0 7 * * *", digest, scripts/news.py): serve schedules it on its next tick`,
+		`- news/daily ("0 7 * * *", digest, scripts/news.py): the wake scheduler schedules it on its next tick`,
 	})
 }

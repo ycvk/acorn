@@ -27,6 +27,5 @@
 /.artifacts/
 /acorn
 /bin/
-/dist/
 configs/acorn.local.yaml
 coverage.out
