@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/notify"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -67,7 +67,7 @@ func newPushHarness(start time.Time) *pushHarness {
 	return &pushHarness{clock: clock, pusher: pusher, opts: buildOptions{clock: clock.Now, pusher: pusher}}
 }
 
-func (h *pushHarness) open(t *testing.T, cfg *config.Config) *Container {
+func (h *pushHarness) open(t *testing.T, cfg *oakconfig.Config) *Container {
 	t.Helper()
 	c, err := buildContainer(context.Background(), cfg, h.opts)
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
@@ -184,8 +184,8 @@ func addConfigFlag(fs *flag.FlagSet) *string {
 	return fs.String("c", defaultConfigPath, "config file path")
 }
 
-func loadConfig(configPath string) (*config.Config, error) {
-	return config.Load(configPath)
+func loadConfig(configPath string) (*oakconfig.Config, error) {
+	return oakconfig.Load(configPath)
 }
 
 func withContainer(ctx context.Context, configPath string, fn func(*wire.Container) error) (err error) {

@@ -2,38 +2,16 @@ package wire
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/local"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 
 const defaultGitHubAPI = "https://api.github.com"
-
-// buildWebFetcher fetches under the configured outbound policy, for watches,
-// feed discovery and the pages of news issues. The owner's RSSHub is reached
-// even on a loopback or private address.
-func buildWebFetcher(cfg *config.Config) (*webaccess.FetchService, webaccess.URLPolicy, error) {
-	webCfg := cfg.WebAccess
-	policy := webaccess.URLPolicy{AllowPrivateNetworks: webCfg.AllowPrivateNetworks}
-	if base := strings.TrimSpace(cfg.Watch.RSSHubBaseURL); base != "" {
-		policy.Trusted = []string{base}
-	}
-	fetcher, err := webaccess.NewFetchService(webaccess.FetchConfig{
-		UserAgent:        webaccess.UserAgent,
-		Timeout:          webaccess.FetchTimeout,
-		MaxResponseBytes: webaccess.MaxResponseBytes,
-		Policy:           policy,
-	})
-	if err != nil {
-		return nil, policy, fmt.Errorf("watch fetcher: %w", err)
-	}
-	return fetcher, policy, nil
-}
 
 // newsPages reads the page of a news issue as Markdown.
 type newsPages struct{ fetcher *webaccess.FetchService }
@@ -49,7 +27,7 @@ func (p newsPages) ReadPage(ctx context.Context, url string) (string, error) {
 // buildWatchChecker builds the checker the scheduler and the watch tools
 // share. The host's browser renders web_rendered watches when
 // runtime.chromium is set.
-func buildWatchChecker(cfg *config.Config, db *oakstore.Store, fetcher *webaccess.FetchService, policy webaccess.URLPolicy, host *local.Host, options buildOptions) (*watch.Checker, error) {
+func buildWatchChecker(cfg *oakconfig.Config, db *oakstore.Store, fetcher *webaccess.FetchService, policy webaccess.URLPolicy, host *local.Host, options buildOptions) (*watch.Checker, error) {
 	githubAPI := defaultGitHubAPI
 	if options.githubAPI != "" {
 		githubAPI = options.githubAPI

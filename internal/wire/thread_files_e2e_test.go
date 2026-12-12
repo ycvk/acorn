@@ -14,13 +14,13 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 // localDir is the directory the container's host keeps its files in, made
 // so a test can put files there before the container opens.
-func localDir(t *testing.T, cfg *config.Config) string {
+func localDir(t *testing.T, cfg *oakconfig.Config) string {
 	t.Helper()
 	dir := filepath.Join(cfg.Runtime.StorageDir, localDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -31,7 +31,7 @@ func localDir(t *testing.T, cfg *config.Config) string {
 
 // agentHome is the agent's own directory, where its relative paths resolve,
 // made so a test can put files there before the container opens.
-func agentHome(t *testing.T, cfg *config.Config) string {
+func agentHome(t *testing.T, cfg *oakconfig.Config) string {
 	t.Helper()
 	dir := filepath.Join(localDir(t, cfg), "home")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

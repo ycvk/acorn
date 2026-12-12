@@ -1,16 +1,14 @@
 package config
 
-// Config is what is set once at deployment: addresses, keys and limits the
-// host's other services share. The owner's schedule, budgets and approval
-// rules are settings in the database.
+// Config is the kernel's part of what is set once at deployment: addresses,
+// keys and limits the host's other services share. The owner's schedule,
+// budgets and approval rules are settings in the database. A product embeds
+// it inline in its own config and adds its sections.
 type Config struct {
 	Providers []ProviderConfig `yaml:"providers"`
 	Runtime   RuntimeConfig    `yaml:"runtime"`
 	WebAccess WebAccessConfig  `yaml:"web_access"`
 	MCP       MCPConfig        `yaml:"mcp"`
-	Memory    MemoryConfig     `yaml:"memory"`
-	Watch     WatchConfig      `yaml:"watch"`
-	Backup    BackupConfig     `yaml:"backup"`
 	Files     FilesConfig      `yaml:"files"`
 	Review    ReviewConfig     `yaml:"review"`
 
@@ -19,13 +17,6 @@ type Config struct {
 	// SecretEnv names the environment variables the secret fields refer
 	// to with ${NAME}; commands the agent runs do not inherit them.
 	SecretEnv []string `yaml:"-"`
-}
-
-// BackupConfig is where acorn backup writes snapshots and how many it keeps.
-// An empty Dir turns backups off.
-type BackupConfig struct {
-	Dir  string `yaml:"dir"`
-	Keep int    `yaml:"keep"`
 }
 
 type ProviderConfig struct {
@@ -46,9 +37,9 @@ type ProviderConfig struct {
 	Enabled             bool           `yaml:"enabled"`
 }
 
-// RuntimeConfig is where Acorn keeps its data and the browser that renders
-// pages for web_rendered watches; an empty Chromium leaves those watches
-// without a browser.
+// RuntimeConfig is where the kernel keeps its data and the browser the host
+// renders pages with; an empty Chromium leaves the host without one. The
+// kernel has no default StorageDir: the product gives it.
 type RuntimeConfig struct {
 	StorageDir string `yaml:"storage_dir"`
 	Chromium   string `yaml:"chromium"`

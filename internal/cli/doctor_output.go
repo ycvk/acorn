@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -319,7 +319,7 @@ func renderDoctorBrowser(b wire.BrowserStatus) string {
 	}
 }
 
-func renderDoctorWatches(cfg *config.Config, owner settings.Values, watches []domain.Watch) string {
+func renderDoctorWatches(cfg *oakconfig.Config, owner settings.Values, watches []domain.Watch) string {
 	counts := map[domain.WatchStatus]int{}
 	for _, w := range watches {
 		counts[w.Status]++

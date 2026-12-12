@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,10 +43,10 @@ func TestResolveDirExpandsHome(t *testing.T) {
 		t.Skip("cannot determine home directory")
 	}
 
-	got, err := resolveDir("/any/config/dir", "~/.acorn")
+	got, err := ResolveDir("/any/config/dir", "~/.acorn")
 	want := filepath.Join(home, ".acorn")
 	if err != nil || got != want {
-		t.Errorf("resolveDir(_, ~/.acorn) = %q, want %q", got, want)
+		t.Errorf("ResolveDir(_, ~/.acorn) = %q, want %q", got, want)
 	}
 }
 
@@ -66,6 +67,8 @@ func TestLoadExpandsHomeConfigPath(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
+runtime:
+  storage_dir: state
 mcp:
   providers: []
 `
@@ -95,6 +98,8 @@ func TestLoadExpandsProviderAPIKeyEnvironment(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
+runtime:
+  storage_dir: state
 mcp:
   providers: []
 `
@@ -121,16 +126,13 @@ func TestLoadRecordsTheVariablesSecretsReferTo(t *testing.T) {
     base_url: https://example.invalid/v1
     api_key: ${MODEL_KEY}
     enabled: true
-memory:
-  embedding:
-    api_key: $EMBED_KEY
-watch:
-  github_token: ${GITHUB_TOKEN}
+runtime:
+  storage_dir: state
 review:
-  api_key: ""
+  api_key: $REVIEW_KEY
 web_access:
   search:
-    api_key: ""
+    api_key: ${SEARCH_KEY}
 mcp:
   providers:
     - name: files
@@ -148,7 +150,7 @@ mcp:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"EMBED_KEY", "FILES_TOKEN", "GITHUB_TOKEN", "MODEL_KEY"}; !slices.Equal(cfg.SecretEnv, want) {
+	if want := []string{"FILES_TOKEN", "MODEL_KEY", "REVIEW_KEY", "SEARCH_KEY"}; !slices.Equal(cfg.SecretEnv, want) {
 		t.Fatalf("secret env = %v, want %v", cfg.SecretEnv, want)
 	}
 }
@@ -179,9 +181,6 @@ briefing:
   at: "09:00"
 approval:
   require: ["mcp__*"]
-memory:
-  daily_tokens: 100000
-  history_tokens: 65536
 context:
   window_tokens: 500000
 `
@@ -192,7 +191,7 @@ context:
 	if err == nil {
 		t.Fatal("a config with moved settings must be rejected")
 	}
-	for _, field := range []string{"owner", "briefing", "approval", "daily_tokens", "history_tokens", "context"} {
+	for _, field := range []string{"owner", "briefing", "approval", "context"} {
 		if !strings.Contains(err.Error(), "field "+field+" not found") {
 			t.Fatalf("error should name %s: %v", field, err)
 		}
@@ -222,7 +221,7 @@ func TestLoadResolvesTheChromiumPath(t *testing.T) {
 		"./bin/chromium":         filepath.Join(dir, "bin", "chromium"),
 		"/Applications/Chromium": "/Applications/Chromium",
 	} {
-		if err := os.WriteFile(path, []byte(fmt.Sprintf("runtime:\n  chromium: %q\n", value)), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf("runtime:\n  storage_dir: state\n  chromium: %q\n", value)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Load(path)
@@ -232,38 +231,37 @@ func TestLoadResolvesTheChromiumPath(t *testing.T) {
 	}
 }
 
-func TestLoadDefaultsToHomeAcorn(t *testing.T) {
+// The product's sections are not the kernel's: a kernel config that holds
+// them is rejected at each.
+func TestLoadRejectsTheProductSections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acorn.yaml")
+	body := "runtime:\n  storage_dir: state\nmemory:\n  embedding:\n    model: voyage-4\nwatch:\n  github_token: x\nbackup:\n  keep: 3\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	for _, want := range []string{"line 3: field memory not found", "line 6: field watch not found", "line 8: field backup not found"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Load = %v, want it to say %q", err, want)
+		}
+	}
+}
+
+// The kernel has no storage directory of its own; a missing file is
+// reported with its path and names no command.
+func TestLoadNeedsTheStorageDirAndAnExistingFile(t *testing.T) {
 	dir := t.TempDir()
-	configPath := filepath.Join(dir, "acorn.yaml")
-	configBody := `providers:
-  - name: default
-    model: test
-    base_url: https://example.invalid/v1
-    api_key: test
-    temperature: 0.3
-    max_output_tokens: 100
-    timeout_seconds: 30
-    enabled: true
-mcp:
-  providers: []
-`
-	if err := os.WriteFile(configPath, []byte(configBody), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
+	path := filepath.Join(dir, "acorn.yaml")
+	if err := os.WriteFile(path, []byte("providers: []\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-
-	cfg, err := Load(configPath)
-	if err != nil {
-		t.Fatalf("load config: %v", err)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "runtime.storage_dir is required") {
+		t.Fatalf("Load = %v", err)
 	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("cannot determine home directory")
-	}
-
-	want := filepath.Join(home, ".acorn")
-	if cfg.Runtime.StorageDir != want {
-		t.Errorf("storage_dir = %q, want %q", cfg.Runtime.StorageDir, want)
+	missing := filepath.Join(dir, "missing.yaml")
+	_, err := Load(missing)
+	if !errors.Is(err, os.ErrNotExist) || err.Error() != "config file not found at "+missing+": open "+missing+": no such file or directory" {
+		t.Fatalf("Load(missing) = %v", err)
 	}
 }
 
@@ -318,6 +316,8 @@ func TestLoadExpandsMCPProviderEnvironment(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
+runtime:
+  storage_dir: state
 mcp:
   providers:
     - name: files

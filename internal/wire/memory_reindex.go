@@ -4,13 +4,13 @@ import (
 	"context"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
-func ReindexMemory(ctx context.Context, cfg *config.Config) (domain.MemoryIndex, error) {
+func ReindexMemory(ctx context.Context, cfg *oakconfig.Config) (domain.MemoryIndex, error) {
 	if err := cfg.ValidateExecutionReady(); err != nil {
 		return domain.MemoryIndex{}, err
 	}

@@ -37,7 +37,7 @@ func TestModernModelContracts(t *testing.T) {
 }
 
 func TestInputBudgetReservesOutputAndPresence(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := testConfig()
 	n, err := cfg.InputTokenBudget()
 	if err != nil || n != 886000 {
 		t.Fatalf("default input budget = %d, %v", n, err)
@@ -58,7 +58,7 @@ func TestInputBudgetReservesOutputAndPresence(t *testing.T) {
 }
 
 func TestModernDefaultsLeaveSamplingAndDeadlinesOptional(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := testConfig()
 	p := cfg.Providers[0]
 	if p.Temperature != nil || p.TimeoutSeconds != 0 {
 		t.Fatalf("unexpected defaults: provider=%+v", p)
@@ -67,7 +67,6 @@ func TestModernDefaultsLeaveSamplingAndDeadlinesOptional(t *testing.T) {
 		t.Fatal("expected idle deadline")
 	}
 	cfg.Providers[0].APIKey = "test"
-	cfg.Memory.Embedding.APIKey = "voyage-test"
 	if err := cfg.ValidateExecutionReady(); err != nil {
 		t.Fatal(err)
 	}

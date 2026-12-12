@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/local"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 func TestParseBrowserStatus(t *testing.T) {
@@ -23,19 +23,23 @@ func TestParseBrowserStatus(t *testing.T) {
 	}
 }
 
-// The model's key reaches Acorn through the config; the agent's commands do
-// not see it.
+// The keys reach Acorn through the config, the kernel's sections and the
+// agent's alike; the agent's commands see none of them.
 func TestCommandsDoNotSeeTheVariablesTheConfigReads(t *testing.T) {
 	t.Setenv("ACORN_TEST_MODEL_KEY", "sk-test-secret")
-	path := writeTestConfig(t, "http://127.0.0.1:1", "").ConfigPath
+	t.Setenv("ACORN_TEST_EMBED_KEY", "voyage-test-secret")
+	t.Setenv("ACORN_TEST_GITHUB_TOKEN", "ghp-test-secret")
+	path := writeTestConfig(t, "http://127.0.0.1:1", "watch:\n  github_token: ${ACORN_TEST_GITHUB_TOKEN}\n").ConfigPath
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(strings.Replace(string(data), "api_key: test", "api_key: ${ACORN_TEST_MODEL_KEY}", 1)), 0o600); err != nil {
+	body := strings.Replace(string(data), "api_key: test", "api_key: ${ACORN_TEST_MODEL_KEY}", 1)
+	body = strings.Replace(body, "api_key: fixture", "api_key: ${ACORN_TEST_EMBED_KEY}", 1)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := config.Load(path)
+	loaded, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +48,11 @@ func TestCommandsDoNotSeeTheVariablesTheConfigReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if loaded.Providers[0].APIKey != "sk-test-secret" {
-		t.Fatalf("api key = %q", loaded.Providers[0].APIKey)
+	if loaded.Providers[0].APIKey != "sk-test-secret" || loaded.Memory.Embedding.APIKey != "voyage-test-secret" || loaded.Watch.GitHubToken != "ghp-test-secret" {
+		t.Fatalf("keys = %q, %q, %q", loaded.Providers[0].APIKey, loaded.Memory.Embedding.APIKey, loaded.Watch.GitHubToken)
 	}
-	ran, err := c.local.Exec(t.Context(), local.ExecRequest{Command: `printf '%s' "${ACORN_TEST_MODEL_KEY-unset}"`, TimeoutSeconds: 10, MaxOutputBytes: 100})
-	if err != nil || ran.Stdout != "unset" {
+	ran, err := c.local.Exec(t.Context(), local.ExecRequest{Command: `printf '%s %s %s' "${ACORN_TEST_MODEL_KEY-unset}" "${ACORN_TEST_EMBED_KEY-unset}" "${ACORN_TEST_GITHUB_TOKEN-unset}"`, TimeoutSeconds: 10, MaxOutputBytes: 100})
+	if err != nil || ran.Stdout != "unset unset unset" {
 		t.Fatalf("exec = %+v, %v", ran, err)
 	}
 }

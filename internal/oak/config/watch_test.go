@@ -8,7 +8,7 @@ import (
 )
 
 func TestValidateBaseChecksTheRSSHubAddress(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := DefaultConfig()
 	cfg.Watch.RSSHubBaseURL = "rsshub.local"
 	if err := cfg.ValidateBase(); err == nil || !strings.Contains(err.Error(), "watch.rsshub_base_url") {
 		t.Fatalf("ValidateBase() = %v", err)
@@ -22,7 +22,7 @@ func TestValidateBaseChecksTheRSSHubAddress(t *testing.T) {
 func TestGitHubTokenExpandsEnv(t *testing.T) {
 	t.Setenv("ACORN_TEST_GITHUB_TOKEN", "ghp_from_env")
 	path := filepath.Join(t.TempDir(), "acorn.yaml")
-	if err := os.WriteFile(path, []byte("watch:\n  github_token: ${ACORN_TEST_GITHUB_TOKEN}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("runtime:\n  storage_dir: state\nwatch:\n  github_token: ${ACORN_TEST_GITHUB_TOKEN}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)

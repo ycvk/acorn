@@ -5,13 +5,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/config"
+	"github.com/ycvk/acorn/internal/api"
+
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 func TestMemoryReadinessKeepsOperatorContainerAvailable(t *testing.T) {
 	for _, name := range []string{"missing embedding key", "unconfigured provider"} {
 		t.Run(name, func(t *testing.T) {
-			cfg := config.DefaultConfig()
+			cfg := oakconfig.DefaultConfig()
 			cfg.Runtime.StorageDir = t.TempDir()
 			cfg.Providers[0].APIKey = "model-test"
 			cfg.Memory.Embedding.APIKey = ""
@@ -28,6 +30,9 @@ func TestMemoryReadinessKeepsOperatorContainerAvailable(t *testing.T) {
 			defer container.Close()
 			if err := cfg.ValidateExecutionReady(); err == nil || !strings.Contains(err.Error(), expected) {
 				t.Fatalf("readiness %v", err)
+			}
+			if readiness := container.Capabilities().Snapshot(ctx, api.CapabilitySnapshotOptions{}).RuntimeReadiness; readiness.Status != api.RuntimeReadinessBlocked || !strings.Contains(readiness.Reason, expected) {
+				t.Fatalf("runtime readiness = %+v", readiness)
 			}
 			if _, err := container.MemoryStatus(ctx); err != nil {
 				t.Fatal(err)

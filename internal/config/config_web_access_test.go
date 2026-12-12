@@ -8,17 +8,16 @@ import (
 )
 
 func TestValidateExecutionReadyDoesNotRequireWebSearchKey(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := testConfig()
 	cfg.Providers[0].APIKey = "sk-chat"
 	cfg.WebAccess.Search.APIKey = ""
-	cfg.Memory.Embedding.APIKey = "voyage-test"
 	if err := cfg.ValidateExecutionReady(); err != nil {
 		t.Fatalf("ValidateExecutionReady: %v", err)
 	}
 }
 
 func TestValidateBaseRejectsAnotherSearchProvider(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := testConfig()
 	cfg.WebAccess.Search.Provider = "google"
 	if err := cfg.ValidateBase(); err == nil || !strings.Contains(err.Error(), "web_access.search.provider must be exa") {
 		t.Fatalf("ValidateBase error = %v", err)
@@ -38,6 +37,8 @@ func TestLoadExpandsWebSearchKey(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
+runtime:
+  storage_dir: state
 web_access:
   search:
     api_key: ${ACORN_TEST_EXA_KEY}

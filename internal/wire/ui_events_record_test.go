@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 // uiRecordingDir holds the runs the window's tests replay.
@@ -121,7 +121,7 @@ var uiScenarios = []struct {
 		return recordThread(t, c, thread, run.ID)
 	}},
 	{"approval", func(t *testing.T) uiRecording {
-		c, _, thread := openScenarioWith(t, func(t *testing.T, url string) *config.Config { return writeApprovalTestConfig(t, url) },
+		c, _, thread := openScenarioWith(t, func(t *testing.T, url string) *oakconfig.Config { return writeApprovalTestConfig(t, url) },
 			sseChunks(recallCallStream, toolCallsFinish), textReply("查过了。"))
 		ctx := context.Background()
 		run, err := startOwnerRun(ctx, c, thread, "查一下 probe")
@@ -278,10 +278,10 @@ var uiScenarios = []struct {
 // openScenario opens a container on the scripted replies with a thread.
 func openScenario(t *testing.T, replies ...string) (*Container, *fakeOpenAI, string) {
 	t.Helper()
-	return openScenarioWith(t, func(t *testing.T, url string) *config.Config { return writeTestConfig(t, url, "", briefingOff) }, replies...)
+	return openScenarioWith(t, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) }, replies...)
 }
 
-func openScenarioWith(t *testing.T, configure func(*testing.T, string) *config.Config, replies ...string) (*Container, *fakeOpenAI, string) {
+func openScenarioWith(t *testing.T, configure func(*testing.T, string) *oakconfig.Config, replies ...string) (*Container, *fakeOpenAI, string) {
 	t.Helper()
 	provider := &fakeOpenAI{replies: replies}
 	server := httptest.NewServer(provider)

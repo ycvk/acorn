@@ -32,7 +32,7 @@ type ReviewStatus struct {
 
 // ReviewStatus checks the configured reviewer with a minimal request.
 func (c *Container) ReviewStatus(ctx context.Context) ReviewStatus {
-	subq, err := buildReviewer(c.cfg)
+	subq, err := buildReviewer(&c.cfg.Config)
 	if err != nil {
 		return ReviewStatus{State: "error", Error: err.Error()}
 	}

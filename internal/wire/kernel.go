@@ -76,12 +76,14 @@ type kernelHooks struct {
 	// AfterRun runs after every execution and resumption.
 	AfterRun func(context.Context, *runtime.Result)
 	Events   api.RunEventProjection
+	// Ready reports why runs cannot execute, or nil when they can.
+	Ready func() error
 }
 
 // openKernel builds what the kernel's runs share before the agent joins: the
 // skills, the host that runs commands, web access and the run controller.
 // The caller closes the kernel's host once it is built.
-func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock func() time.Time) (*kernel, error) {
+func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock func() time.Time, trusted []string) (*kernel, error) {
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
 		return nil, err
@@ -100,7 +102,7 @@ func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock f
 	if err != nil {
 		return nil, err
 	}
-	fetcher, policy, err := buildWebFetcher(cfg)
+	fetcher, policy, err := buildWebFetcher(cfg, trusted)
 	if err != nil {
 		return nil, err
 	}
@@ -219,11 +221,28 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 	kn.runResume.WithContinue(kn.runs.ContinueRun)
 	kn.events = api.NewEventService(kn.store, kn.store, hooks.Events)
 	kn.pendingAction = api.NewPendingActionService(kn.store).WithSkillPackages(kn.store).WithSkillChanges(kn.skills).WithToolDetails(hooks.ToolDetails).WithResumer(kn.runResume)
-	if kn.capabilities, err = api.NewCapabilitiesService(cfg, kn.skillService.Snapshot, func(ctx context.Context, cfgs []core.ProviderConfig) []core.ProviderInfo {
+	if kn.capabilities, err = api.NewCapabilitiesService(cfg, hooks.Ready, kn.skillService.Snapshot, func(ctx context.Context, cfgs []core.ProviderConfig) []core.ProviderInfo {
 		return mcpprovider.Doctor(ctx, cfgs, kn.store)
 	}, kn.runnerFactory.BuildCapabilitySpecs); err != nil {
 		return err
 	}
 	kn.inbox = api.NewInboxService(kn.store, kn.capabilities)
 	return nil
+}
+
+// buildWebFetcher fetches under the configured outbound policy, for watches,
+// feed discovery and the pages of news issues. The trusted addresses are
+// reached even on a loopback or private address.
+func buildWebFetcher(cfg *config.Config, trusted []string) (*webaccess.FetchService, webaccess.URLPolicy, error) {
+	policy := webaccess.URLPolicy{AllowPrivateNetworks: cfg.WebAccess.AllowPrivateNetworks, Trusted: trusted}
+	fetcher, err := webaccess.NewFetchService(webaccess.FetchConfig{
+		UserAgent:        webaccess.UserAgent,
+		Timeout:          webaccess.FetchTimeout,
+		MaxResponseBytes: webaccess.MaxResponseBytes,
+		Policy:           policy,
+	})
+	if err != nil {
+		return nil, policy, fmt.Errorf("watch fetcher: %w", err)
+	}
+	return fetcher, policy, nil
 }

@@ -20,7 +20,7 @@ func TestWatchFetcherReachesTheOwnersRSSHubOnLoopbackOnly(t *testing.T) {
 	other := serve("secret")
 	defer other.Close()
 	cfg := writeTestConfig(t, "http://provider.test", "watch:\n  rsshub_base_url: "+rsshub.URL+"\n")
-	fetcher, _, err := buildWebFetcher(cfg)
+	fetcher, _, err := buildWebFetcher(&cfg.Config, []string{cfg.Watch.RSSHubBaseURL})
 	if err != nil {
 		t.Fatal(err)
 	}

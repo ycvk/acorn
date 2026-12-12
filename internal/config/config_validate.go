@@ -10,19 +10,9 @@ func (c *Config) ValidateBase() error {
 	if strings.TrimSpace(c.Runtime.StorageDir) == "" {
 		return errors.New("runtime.storage_dir is required")
 	}
-	if c.Backup.Dir != "" && c.Backup.Keep < 1 {
-		return errors.New("backup.keep must be >= 1")
-	}
 	if err := c.validateWebAccessBase(); err != nil {
 		return err
 	}
-	if err := c.validateMemory(); err != nil {
-		return err
-	}
-	if err := c.validateWatch(); err != nil {
-		return err
-	}
-
 	if err := c.validateFiles(); err != nil {
 		return err
 	}
@@ -39,13 +29,8 @@ func (c *Config) ValidateExecutionReady() error {
 	if err := c.validateProviders(); err != nil {
 		return err
 	}
-	if _, err := c.InputTokenBudget(); err != nil {
-		return err
-	}
-	if strings.TrimSpace(c.Memory.Embedding.APIKey) == "" || strings.Contains(c.Memory.Embedding.APIKey, "${") {
-		return errors.New("memory.embedding.api_key is required; set VOYAGE_API_KEY")
-	}
-	return nil
+	_, err := c.InputTokenBudget()
+	return err
 }
 
 func (c *Config) validateWebAccessBase() error {

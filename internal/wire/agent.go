@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/agent"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/memory"
@@ -50,7 +50,7 @@ func buildNotifier(db *oakstore.Store, owner domain.SettingsReader, options buil
 
 // openAgent builds the personal agent on the kernel's shared parts and
 // returns what it adds to the kernel's runs and services.
-func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore.Store, options buildOptions) (*agentParts, kernelHooks, error) {
+func openAgent(ctx context.Context, cfg *oakconfig.Config, kn *kernel, db *oakstore.Store, options buildOptions) (*agentParts, kernelHooks, error) {
 	if err := presence.SeedPersona(ctx, db, options.clock()); err != nil {
 		return nil, kernelHooks{}, fmt.Errorf("default persona: %w", err)
 	}
@@ -159,6 +159,7 @@ func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore
 		Forgetter: memoryEngine,
 		AfterRun:  announce,
 		Events:    oakapi.Events{},
+		Ready:     cfg.ValidateExecutionReady,
 	}
 	return parts, hooks, nil
 }

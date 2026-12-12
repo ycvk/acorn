@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/components/embedding"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -98,7 +98,7 @@ func TestMemoryLiveEvaluation(t *testing.T) {
 			}
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestMemoryLiveEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := memory.NewModel(cfg, runtime.NewChatModel)
+	model, err := memory.NewModel(&cfg.Config, runtime.NewChatModel)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 )
@@ -32,7 +32,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 			}
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}

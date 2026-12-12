@@ -16,14 +16,14 @@ func TestValidateBaseRejectsFileCapsOutOfRange(t *testing.T) {
 		{"send zero", func(c *Config) { c.Files.MaxSendMiB = 0 }, "files.max_send_mib"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := defaultConfig()
+			cfg := testConfig()
 			tc.mutate(cfg)
 			if err := cfg.ValidateBase(); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("ValidateBase() = %v, want %q", err, tc.want)
 			}
 		})
 	}
-	cfg := defaultConfig()
+	cfg := testConfig()
 	if cfg.Files.MaxUploadBytes() != 50<<20 || cfg.Files.MaxSendBytes() != 100<<20 {
 		t.Fatalf("default caps = %d, %d bytes", cfg.Files.MaxUploadBytes(), cfg.Files.MaxSendBytes())
 	}

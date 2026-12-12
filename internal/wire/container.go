@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/local"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/memory"
@@ -30,7 +30,7 @@ type Container struct {
 	memory        *memory.Engine
 	news          *news.Processor
 	clock         func() time.Time
-	cfg           *config.Config
+	cfg           *oakconfig.Config
 	store         *oakstore.Store
 	runnerFactory *runtime.RunnerFactory
 	runController *runtime.RunController
@@ -79,14 +79,14 @@ type Options struct {
 	Pusher notify.Pusher
 }
 
-func NewContainer(ctx context.Context, cfg *config.Config, opts Options) (*Container, error) {
+func NewContainer(ctx context.Context, cfg *oakconfig.Config, opts Options) (*Container, error) {
 	if cfg == nil {
 		return nil, errors.New("config is required")
 	}
 	return buildContainer(ctx, cfg, buildOptions{clock: time.Now, pusher: opts.Pusher})
 }
 
-func (c *Container) Config() *config.Config {
+func (c *Container) Config() *oakconfig.Config {
 	return c.cfg
 }
 
@@ -197,7 +197,7 @@ func (c *Container) Close() error {
 	return errors.Join(errs...)
 }
 
-func buildContainer(ctx context.Context, cfg *config.Config, options buildOptions) (_ *Container, err error) {
+func buildContainer(ctx context.Context, cfg *oakconfig.Config, options buildOptions) (_ *Container, err error) {
 	runtime.RegisterTypes()
 
 	db, err := oakstore.Open(cfg.Runtime.StorageDir)
@@ -220,7 +220,11 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 		slog.Warn("failed runs whose Acorn process stopped before they ended", "runs", abandoned)
 	}
 
-	kn, err := openKernel(ctx, cfg, db.Store, options.clock)
+	var trusted []string
+	if base := strings.TrimSpace(cfg.Watch.RSSHubBaseURL); base != "" {
+		trusted = []string{base}
+	}
+	kn, err := openKernel(ctx, &cfg.Config, db.Store, options.clock, trusted)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +237,7 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 	if err != nil {
 		return nil, err
 	}
-	if err = kn.start(cfg, hooks); err != nil {
+	if err = kn.start(&cfg.Config, hooks); err != nil {
 		return nil, err
 	}
 	container, err := assembleContainer(cfg, kn, parts, options.clock)
@@ -247,7 +251,7 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 
 // assembleContainer builds the agent's services and scheduler on the
 // kernel's services.
-func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock func() time.Time) (*Container, error) {
+func assembleContainer(cfg *oakconfig.Config, kn *kernel, parts *agentParts, clock func() time.Time) (*Container, error) {
 	db := parts.store
 	container := &Container{
 		cfg:           cfg,

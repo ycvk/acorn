@@ -19,8 +19,8 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/local"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -112,7 +112,7 @@ func (o *oak) open(args []string) error {
 			return fmt.Errorf("set %s from the login shell: %w", name, err)
 		}
 	}
-	cfg, err := config.Load(*configPath)
+	cfg, err := oakconfig.Load(*configPath)
 	if err != nil {
 		return err
 	}

@@ -4,8 +4,16 @@ import (
 	"testing"
 )
 
+// testConfig is the kernel's defaults with a storage directory, which the
+// kernel leaves to the product.
+func testConfig() *Config {
+	cfg := DefaultConfig()
+	cfg.Runtime.StorageDir = "/srv/acorn"
+	return cfg
+}
+
 func TestDefaultConfigValues(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := DefaultConfig()
 
 	tests := []struct {
 		name string
@@ -14,8 +22,7 @@ func TestDefaultConfigValues(t *testing.T) {
 	}{
 		{"web_access.allow_private_networks", cfg.WebAccess.AllowPrivateNetworks, false},
 		{"web_access.search.provider", cfg.WebAccess.Search.Provider, "exa"},
-		{"runtime.storage_dir", cfg.Runtime.StorageDir, "~/.acorn"},
-		{"backup.keep", cfg.Backup.Keep, 14},
+		{"runtime.storage_dir", cfg.Runtime.StorageDir, ""},
 		{"files.max_upload_mib", cfg.Files.MaxUploadMiB, 50},
 	}
 

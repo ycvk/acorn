@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/config"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 // TestInitTemplateIsValidAndExecutionReady guards the most important property of
@@ -19,7 +19,7 @@ func TestInitTemplateIsValidAndExecutionReady(t *testing.T) {
 	if err := os.WriteFile(path, []byte(initConfigTemplate), 0o600); err != nil {
 		t.Fatalf("write template: %v", err)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatalf("init template must load: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestInitStorageDirPlacesInstallerLayout(t *testing.T) {
 	if err := runInit(t.Context(), []string{"-c", path, "--storage-dir", storage, "--backup-dir", backups}); err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatalf("installer config must load: %v", err)
 	}

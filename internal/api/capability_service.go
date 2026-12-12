@@ -99,18 +99,21 @@ type SystemMCPProviderCapability struct {
 type providerStatusDoctor func(ctx context.Context, cfgs []core.ProviderConfig) []core.ProviderInfo
 
 type CapabilitiesService struct {
-	cfg            *config.Config
+	cfg *config.Config
+	// ready reports why runs cannot execute, or nil when they can.
+	ready          func() error
 	skills         func(ctx context.Context) (*skills.Snapshot, error)
 	probeProviders providerStatusDoctor
 	toolSpecs      func(ctx context.Context) ([]core.ToolSpec, error)
 }
 
-func NewCapabilitiesService(cfg *config.Config, skills func(ctx context.Context) (*skills.Snapshot, error), probeProviders providerStatusDoctor, toolSpecs func(ctx context.Context) ([]core.ToolSpec, error)) (*CapabilitiesService, error) {
-	if cfg == nil || skills == nil || probeProviders == nil || toolSpecs == nil {
-		return nil, errors.New("capabilities service: cfg, skills, probeProviders and toolSpecs are required")
+func NewCapabilitiesService(cfg *config.Config, ready func() error, skills func(ctx context.Context) (*skills.Snapshot, error), probeProviders providerStatusDoctor, toolSpecs func(ctx context.Context) ([]core.ToolSpec, error)) (*CapabilitiesService, error) {
+	if cfg == nil || ready == nil || skills == nil || probeProviders == nil || toolSpecs == nil {
+		return nil, errors.New("capabilities service: cfg, ready, skills, probeProviders and toolSpecs are required")
 	}
 	return &CapabilitiesService{
 		cfg:            cfg,
+		ready:          ready,
 		skills:         skills,
 		probeProviders: probeProviders,
 		toolSpecs:      toolSpecs,
@@ -118,7 +121,7 @@ func NewCapabilitiesService(cfg *config.Config, skills func(ctx context.Context)
 }
 
 func (s *CapabilitiesService) Snapshot(ctx context.Context, opts CapabilitySnapshotOptions) SystemCapabilities {
-	executionErr := s.cfg.ValidateExecutionReady()
+	executionErr := s.ready()
 	skillsCap := s.snapshotSkills(ctx)
 	providers := s.snapshotMCPProviders(ctx, opts)
 	tools, catalogErr := s.snapshotTools(ctx, providers)

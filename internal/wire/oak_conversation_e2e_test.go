@@ -9,14 +9,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 )
 
 // conversationWindow opens a container on the scripted provider and a
 // window on one thread of it, chosen.
-func conversationWindow(t *testing.T, provider *fakeOpenAI, configure func(*testing.T, string) *config.Config) (*Container, *ui.Tester, string) {
+func conversationWindow(t *testing.T, provider *fakeOpenAI, configure func(*testing.T, string) *oakconfig.Config) (*Container, *ui.Tester, string) {
 	t.Helper()
 	server := httptest.NewServer(provider)
 	t.Cleanup(server.Close)
@@ -77,7 +77,7 @@ func TestTheConversationShowsRepliesAndSteps(t *testing.T) {
 		toolCallChunk("look", "shell", map[string]any{"command": "printf ok"}),
 		textReply("看完了。"),
 	}}
-	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *config.Config { return writeTestConfig(t, url, "", briefingOff) })
+	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "看看登录页")
 	waitText(t, tt, "看看登录页", "我先看看登录页。")
 	say(t, tt, "跑一下")
@@ -93,7 +93,7 @@ func TestTheConversationShowsRepliesAndSteps(t *testing.T) {
 // run go on to its end.
 func TestTheConversationAsksForApproval(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{sseChunks(recallCallStream, toolCallsFinish), textReply("查过了。")}}
-	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *config.Config { return writeApprovalTestConfig(t, url) })
+	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeApprovalTestConfig(t, url) })
 	say(t, tt, "查一下 probe")
 	waitText(t, tt, "recall 等你批准", "等你决定")
 	waitExactText(t, tt, "批准")
@@ -115,7 +115,7 @@ func TestTheConversationTakesMessagesWhileARunGoes(t *testing.T) {
 		replies: []string{toolCallChunk("look", "shell", map[string]any{"command": "true"}), textReply("好，颜色也改了。")},
 		gates:   map[int]chan struct{}{0: gate},
 	}
-	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *config.Config { return writeTestConfig(t, url, "", briefingOff) })
+	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	// Released before the server closes, which waits for the request held.
 	t.Cleanup(release)
 	say(t, tt, "改按钮")
@@ -135,7 +135,7 @@ func TestTheConversationTakesMessagesWhileARunGoes(t *testing.T) {
 // conversation with what it did once the owner writes again.
 func TestTheConversationStopsARun(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{sleepCall("build")}}
-	c, tt, thread := conversationWindow(t, provider, func(t *testing.T, url string) *config.Config { return writeTestConfig(t, url, "", briefingOff) })
+	c, tt, thread := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "跑一个很久的任务")
 	waitExactText(t, tt, "停止")
 	waitInShell(t, c, thread)
@@ -161,7 +161,7 @@ func TestTheConversationStopsARun(t *testing.T) {
 // Retry sends the owner's message again.
 func TestTheConversationRetriesAFailedRun(t *testing.T) {
 	provider := &fakeOpenAI{}
-	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *config.Config { return writeTestConfig(t, url, "", briefingOff) })
+	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "看看登录页")
 	waitTextWithin(t, tt, 60*time.Second, "失败：[NodeRunError] exceeds max retries", "完整的错误")
 	waitExactText(t, tt, "重试")

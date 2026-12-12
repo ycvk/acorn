@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/local"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 
 // sleepCall is a model reply calling shell with a command that keeps the run
@@ -50,7 +50,7 @@ func cutWhileInShell(t *testing.T, c *Container, threadID string) {
 
 // reopen opens a container on cfg and continues the runs the last one cut
 // off.
-func reopen(t *testing.T, cfg *config.Config) *Container {
+func reopen(t *testing.T, cfg *oakconfig.Config) *Container {
 	t.Helper()
 	c, err := NewContainer(context.Background(), cfg, Options{})
 	if err != nil {

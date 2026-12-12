@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
@@ -145,7 +145,7 @@ const (
 	stopFinish       = `{"id":"c2","object":"chat.completion.chunk","created":2,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`
 )
 
-func writeApprovalTestConfig(t *testing.T, providerURL string) *config.Config {
+func writeApprovalTestConfig(t *testing.T, providerURL string) *oakconfig.Config {
 	t.Helper()
 	return writeTestConfig(t, providerURL, "", ownerSettings{settings.KeyApprovalRequire: `["recall"]`})
 }
@@ -156,7 +156,7 @@ type ownerSettings map[string]string
 
 // writeTestConfig writes a config for the fake provider plus extra top-level
 // YAML, and saves the owner's settings; later ones win.
-func writeTestConfig(t *testing.T, providerURL, extra string, owner ...ownerSettings) *config.Config {
+func writeTestConfig(t *testing.T, providerURL, extra string, owner ...ownerSettings) *oakconfig.Config {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -181,7 +181,7 @@ memory:
 	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -194,7 +194,7 @@ memory:
 	return cfg
 }
 
-func saveOwnerSettings(t *testing.T, cfg *config.Config, owner ...ownerSettings) {
+func saveOwnerSettings(t *testing.T, cfg *oakconfig.Config, owner ...ownerSettings) {
 	t.Helper()
 	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
@@ -291,7 +291,7 @@ func eventKinds(events []core.EventRecord) string {
 
 // startApprovalRun drives a run to the tool_approval interrupt with the first
 // container, closes it, and returns the run id and pending action id.
-func startApprovalRun(t *testing.T, cfg *config.Config) (runID, actionID string) {
+func startApprovalRun(t *testing.T, cfg *oakconfig.Config) (runID, actionID string) {
 	t.Helper()
 	ctx := context.Background()
 	first, err := NewContainer(ctx, cfg, Options{})

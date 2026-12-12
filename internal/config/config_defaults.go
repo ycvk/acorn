@@ -1,11 +1,8 @@
 package config
 
-// DefaultConfig returns a Config with sensible defaults for testing.
+// DefaultConfig returns the kernel's defaults. StorageDir is empty: the
+// product that embeds the config gives it.
 func DefaultConfig() *Config {
-	return defaultConfig()
-}
-
-func defaultConfig() *Config {
 	return &Config{
 		Providers: []ProviderConfig{
 			{
@@ -18,15 +15,12 @@ func defaultConfig() *Config {
 				Enabled:        true,
 			},
 		},
-		Memory: MemoryConfig{Embedding: MemoryEmbeddingConfig{BaseURL: "https://api.voyageai.com/v1", APIKey: "${VOYAGE_API_KEY}", Model: "voyage-4", Dimensions: 1024}},
-		Backup: BackupConfig{Keep: 14},
 		Review: ReviewConfig{
 			APIKey:         "${SUBQ_API_KEY}",
 			Model:          "subq-snap-1.1",
 			TimeoutSeconds: 20,
 		},
-		Files:   FilesConfig{MaxUploadMiB: 50, MaxSendMiB: 100},
-		Runtime: RuntimeConfig{StorageDir: "~/.acorn"},
+		Files: FilesConfig{MaxUploadMiB: 50, MaxSendMiB: 100},
 		WebAccess: WebAccessConfig{
 			AllowPrivateNetworks: false,
 			Search:               WebSearchConfig{Provider: "exa", APIKey: "${EXA_API_KEY}"},

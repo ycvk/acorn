@@ -129,6 +129,7 @@
   - `internal/runtime/agent_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
   - `internal/config/config_load_test.go`
+  - `internal/oak/config/config_test.go`
 - **Instruction = 称呼 + 内置规则 + 技能说明，人格在每次模型调用的最后**：有称呼时 Instruction 先用一句话说明 owner 是谁；内置 operating rules 说明工作记忆、约定、知识库、审批和工具发现的用法；Eino skill middleware 追加技能说明并提供 `skill` 工具，工具描述列出本 run 可用（eligible）的技能，按名加载正文。人格是 run 开始时的当前人格，每次模型调用都把它作为最后一条消息放在 `<presence>` 之后，不写回 agent state，所以不管前面有多少工具输出和历史，模型动笔前最后读到的都是人格。这些都不参与总结。context 快照记录 skill middleware 追加之后的 Instruction、`<presence>` 与人格。
   - `internal/oak/agent/instruction_test.go`
   - `internal/runtime/run_context_test.go`
@@ -468,6 +469,7 @@
   - `internal/tools/workstation_tools_test.go`
 - **命令在 owner 的账户与环境里执行，看不到配置里的密钥**：Host 用 `bash -c` 以 Acorn 进程的用户执行命令，环境是进程的环境去掉配置文件在密钥字段（模型、embedding、搜索、审查的 key，GitHub token，MCP provider 的 `env`）里用 `${NAME}` 引用过的变量，不覆盖 `HOME`，也不改 `PATH`；技能包的 MCP 服务器与触发器同样如此，另加该包的密钥。`~` 是 owner 的主目录，相对路径从 `<storage_dir>/local/home/` 解析。
   - `internal/config/config_load_test.go`
+  - `internal/oak/config/config_test.go`
   - `internal/local/host_test.go`
   - `internal/wire/local_test.go`
 - **Oak 的环境取自 owner 的登录 shell**：Oak 启动时以 `$SHELL -l -i` 运行一次 owner 的 shell，至多 15 秒，把它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）写进进程环境，再读配置文件；`SHELL` 没有设置、shell 失败或超时都让 Oak 报出原因并退出，超时的 shell 连同它启动的进程一起结束。

@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
-func backupTestConfig(t *testing.T) *config.Config {
+func backupTestConfig(t *testing.T) *oakconfig.Config {
 	t.Helper()
-	cfg := config.DefaultConfig()
+	cfg := oakconfig.DefaultConfig()
 	cfg.Runtime.StorageDir = t.TempDir()
 	return cfg
 }

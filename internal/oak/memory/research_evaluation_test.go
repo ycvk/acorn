@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -182,7 +182,7 @@ func (a *researchAcorn) diagnostics() (any, error) {
 	return map[string]any{"records": records, "insight_history": insights, "processing_retries": a.retries, "memory_tokens": usage}, err
 }
 
-func researchConfig(t *testing.T) *config.Config {
+func researchConfig(t *testing.T) *oakconfig.Config {
 	t.Helper()
 	path := os.Getenv("ACORN_MEMORY_EVAL_CONFIG")
 	if path == "" {
@@ -199,7 +199,7 @@ func researchConfig(t *testing.T) *config.Config {
 			}
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := oakconfig.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestMemoryLongitudinalResearch(t *testing.T) {
 		t.Fatal("ACORN_MEMORY_RESEARCH_SPLIT must name a frozen fixture split")
 	}
 	ctx := context.Background()
-	inner, err := memory.NewModel(cfg, runtime.NewChatModel)
+	inner, err := memory.NewModel(&cfg.Config, runtime.NewChatModel)
 	if err != nil {
 		t.Fatal(err)
 	}

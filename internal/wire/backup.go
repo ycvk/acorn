@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/store"
 )
@@ -40,7 +40,7 @@ type RetiredDir struct {
 
 // RetiredStorage lists the retired directories still under the storage
 // directory.
-func RetiredStorage(cfg *config.Config) ([]RetiredDir, error) {
+func RetiredStorage(cfg *oakconfig.Config) ([]RetiredDir, error) {
 	var found []RetiredDir
 	for _, dir := range retiredDirs {
 		dir.Path = filepath.Join(cfg.Runtime.StorageDir, dir.Name)
@@ -67,7 +67,7 @@ type BackupReport struct {
 // Backup snapshots the database into backup.dir, mirrors artifacts and
 // thread files, and keeps the newest backup.keep snapshots. A running Acorn
 // keeps working meanwhile.
-func Backup(ctx context.Context, cfg *config.Config, now time.Time) (_ BackupReport, err error) {
+func Backup(ctx context.Context, cfg *oakconfig.Config, now time.Time) (_ BackupReport, err error) {
 	dir, keep := cfg.Backup.Dir, cfg.Backup.Keep
 	if dir == "" {
 		return BackupReport{}, errors.New("backup.dir is not set; backups are off")
@@ -132,7 +132,7 @@ type RestoreReport struct {
 // Restore puts a snapshot's database back into the storage
 // directory and copies mirrored files that are missing there. Acorn must be
 // stopped.
-func Restore(ctx context.Context, cfg *config.Config, snapshot string) (RestoreReport, error) {
+func Restore(ctx context.Context, cfg *oakconfig.Config, snapshot string) (RestoreReport, error) {
 	snapshot, err := filepath.Abs(snapshot)
 	if err != nil {
 		return RestoreReport{}, err
@@ -227,7 +227,7 @@ func copyFileAtomic(from, to string) (err error) {
 
 // backupStatus reads the newest snapshot for the briefing's health check; it
 // is nil when backups are off.
-func backupStatus(cfg *config.Config) func() (time.Time, error) {
+func backupStatus(cfg *oakconfig.Config) func() (time.Time, error) {
 	if cfg.Backup.Dir == "" {
 		return nil
 	}
