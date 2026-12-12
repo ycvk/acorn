@@ -2,7 +2,6 @@ package wire
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/views"
 )
 
 // TestViewActionsComeBackAsTheOwnersMessage has the agent offer a button and
@@ -38,30 +38,34 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 	ctx := context.Background()
 	thread, err := c.threads.CreateThread(ctx, "长文")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var first api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "读一下这篇长文"}, http.StatusCreated, &first)
+	first := sendMessage(t, c, thread.ID, "读一下这篇长文", sendStarted)
 	waitRunStatus(t, c, first.Run.ID, "completed")
-	views, err := c.store.ThreadViews(ctx, thread.ID)
-	if err != nil || len(views) != 1 {
-		t.Fatalf("views = %+v, %v", views, err)
+	shownViews, err := c.store.ThreadViews(ctx, thread.ID)
+	if err != nil || len(shownViews) != 1 {
+		t.Fatalf("views = %+v, %v", shownViews, err)
 	}
-	viewID := views[0].ID
+	viewID := shownViews[0].ID
 	// The run the button starts updates the view the first run showed.
 	provider.add(
 		toolCallChunk("mark", "update_view", map[string]any{"view_id": viewID, "title": "读完之后（已整理）"}),
 		textReply("整理好了"),
 	)
-	actions := "/v1/threads/" + thread.ID + "/views/" + viewID + "/actions"
+	runs := c.Services().Runs
+	press := func(viewID string, req views.ActionRequest) error {
+		_, err := runs.SendViewAction(ctx, thread.ID, viewID, req)
+		return err
+	}
 
-	var sent api.ViewActionResponse
-	client.postJSON(t, actions, map[string]any{"component_id": "note"}, http.StatusCreated, &sent)
+	sent, err := runs.SendViewAction(ctx, thread.ID, viewID, views.ActionRequest{ComponentID: "note"})
+	if err != nil {
+		t.Fatalf("send view action: %v", err)
+	}
 	if sent.Text != "整理成笔记" || sent.Run.ID == "" || len(sent.View.Actions) != 1 || sent.View.Actions[0].ComponentID != "note" {
 		t.Fatalf("sent = %+v", sent)
 	}
@@ -75,14 +79,13 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		}
 	}
 
-	client.postJSON(t, actions, map[string]any{"component_id": "note"}, http.StatusConflict, nil)
-	client.postJSON(t, actions, map[string]any{"component_id": "delete_everything"}, http.StatusBadRequest, nil)
-	client.postJSON(t, actions, map[string]any{"component_id": "pick", "selected": []string{"z"}}, http.StatusBadRequest, nil)
-	client.postJSON(t, actions, map[string]any{"component_id": "pick", "selected": []string{"a", "b"}}, http.StatusBadRequest, nil)
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/views/view_00000000000000000000000000000000/actions", map[string]any{"component_id": "note"}, http.StatusNotFound, nil)
+	wantErr(t, "press the button again", press(viewID, views.ActionRequest{ComponentID: "note"}), core.ErrViewActionTaken)
+	wantErr(t, "press a component that is not there", press(viewID, views.ActionRequest{ComponentID: "delete_everything"}), views.ErrInvalidAction)
+	wantErr(t, "choose an option that is not there", press(viewID, views.ActionRequest{ComponentID: "pick", Selected: []string{"z"}}), views.ErrInvalidAction)
+	wantErr(t, "choose two options of a single choice", press(viewID, views.ActionRequest{ComponentID: "pick", Selected: []string{"a", "b"}}), views.ErrInvalidAction)
+	wantErr(t, "press a button of an unknown view", press("view_00000000000000000000000000000000", views.ActionRequest{ComponentID: "note"}), core.ErrThreadViewNotFound)
 
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	roles := make([]string, len(listed.Items))
 	for i, item := range listed.Items {
 		roles[i] = item.Role + ":" + item.Content.Text
@@ -95,8 +98,7 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		t.Fatalf("the view as listed = %+v", shown)
 	}
 
-	var detail api.RunDetailDTO
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/runs/"+sent.Run.ID+"/detail", nil), http.StatusOK, &detail)
+	detail := runDetail(t, c, sent.Run.ID)
 	if !slices.ContainsFunc(detail.Events, func(e api.RunEvent) bool { return e.Type == "view.updated" }) {
 		t.Fatalf("the action's run has no view.updated event: %+v", detail.Events)
 	}

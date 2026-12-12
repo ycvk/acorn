@@ -42,7 +42,7 @@ func (s *Server) handleDeleteKnowledgeNote(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) respondKnowledgeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, knowledge.ErrInvalidPath):
+	case errors.Is(err, knowledge.ErrInvalidPath), errors.Is(err, ErrInvalidRequest):
 		s.respondBadRequest(w, r, err.Error())
 	case errors.Is(err, core.ErrKnowledgeNoteNotFound):
 		s.respondNotFound(w, r, "knowledge_note_not_found", err.Error())

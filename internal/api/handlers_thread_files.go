@@ -39,7 +39,7 @@ func (s *Server) handleUploadThreadFile(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = part.Close() }()
-	file, err := s.threads.UploadFile(r.Context(), chi.URLParam(r, "thread_id"), part.FileName(), part, limit)
+	file, err := s.threads.UploadFile(r.Context(), chi.URLParam(r, "thread_id"), part.FileName(), part)
 	if err != nil {
 		s.respondThreadFileError(w, r, err)
 		return

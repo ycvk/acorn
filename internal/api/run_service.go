@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,20 @@ import (
 )
 
 var ErrClientProjectionFailed = errors.New("client projection failed")
+
+// ErrInvalidRequest is an owner request a service refuses as given, such as a
+// message with neither text nor files.
+var ErrInvalidRequest = errors.New("invalid request")
+
+// clientIDPattern is the form of the id a client gives a message it sends.
+var clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func validClientID(clientID string) error {
+	if !clientIDPattern.MatchString(clientID) {
+		return fmt.Errorf("%w: client_id must be 1 to 64 letters, digits, '-' or '_'", ErrInvalidRequest)
+	}
+	return nil
+}
 
 // projectionError wraps a format string into ErrClientProjectionFailed.
 func projectionError(format string, args ...any) error {
@@ -89,24 +104,6 @@ func (s *RunService) GetRun(ctx context.Context, runID string) (*Run, error) {
 	return &run, nil
 }
 
-// RunIsTerminal reports whether a run produces no further events. An
-// interrupted run is waiting for the owner's decision and the server resumes
-// it afterwards, so it is not terminal.
-func (s *RunService) RunIsTerminal(ctx context.Context, runID string) (bool, error) {
-	record, err := s.store.LoadRun(ctx, runID)
-	if err != nil {
-		return false, err
-	}
-	switch record.Status {
-	case core.RunStatusRunning, core.RunStatusInterrupted:
-		return false, nil
-	case core.RunStatusSucceeded, core.RunStatusFailed:
-		return true, nil
-	default:
-		return false, projectionError("unknown run status %q", record.Status)
-	}
-}
-
 func (s *RunService) InterruptRun(ctx context.Context, runID string) error {
 	return s.controller.Interrupt(runID)
 }
@@ -132,6 +129,12 @@ type SentMessage struct {
 func (s *RunService) SendMessage(ctx context.Context, threadID, input string, fileIDs []string, clientID string) (*SentMessage, error) {
 	threadID = strings.TrimSpace(threadID)
 	input = strings.TrimSpace(input)
+	if input == "" && len(fileIDs) == 0 {
+		return nil, fmt.Errorf("%w: input or file_ids is required", ErrInvalidRequest)
+	}
+	if err := validClientID(clientID); err != nil {
+		return nil, err
+	}
 	if len(fileIDs) > 0 {
 		sent, err := s.store.OwnerMessageSent(ctx, threadID, clientID)
 		if err != nil {
@@ -265,6 +268,9 @@ type ViewActionResult struct {
 // Asked again under clientID, the ask writes nothing: it answers the run its
 // message went to (Repeat), or starts the run that never started on it.
 func (s *RunService) SendStoryMessage(ctx context.Context, storyID int64, intent core.StoryIntent, clientID string) (*StoryMessageResult, error) {
+	if err := validClientID(clientID); err != nil {
+		return nil, err
+	}
 	story, title, err := s.storyOnCard(ctx, storyID)
 	if err != nil {
 		return nil, err

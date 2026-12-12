@@ -121,7 +121,7 @@ func TestDecidePendingActionHandlerRejectsInvalidRequests(t *testing.T) {
 		wantMessage string
 	}{
 		{name: "missing body", body: "", wantMessage: "request body is required"},
-		{name: "missing decision", body: `{}`, wantMessage: "decision is required"},
+		{name: "missing decision", body: `{}`, wantMessage: "pending action decision invalid: decision is required"},
 	}
 
 	for _, tt := range tests {

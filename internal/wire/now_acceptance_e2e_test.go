@@ -3,9 +3,7 @@ package wire
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -25,7 +23,6 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer func() { _ = c.Close() }()
-	client := newPairedClient(t, c)
 
 	if err := c.store.ClaimRoutine(ctx, "briefing", "2026-10-11", start); err != nil {
 		t.Fatalf("claim briefing: %v", err)
@@ -71,7 +68,7 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 		t.Fatalf("add follow-up: %v", err)
 	}
 
-	now := loadNow(t, client)
+	now := loadNow(t, c)
 	if len(now.Goals) != 1 || now.Goals[0].ID != goal.ID || now.Goals[0].ThreadTitle != "goals" || now.Goals[0].MaxRuns != 5 {
 		t.Fatalf("goals = %+v", now.Goals)
 	}
@@ -91,36 +88,39 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 		t.Fatalf("watches = %+v", now.Watches)
 	}
 
-	cancel := "/v1/commitments/" + strconv.FormatInt(commitment.ID, 10) + ":cancel"
-	client.do(t, httptest.NewRequest(http.MethodPost, cancel, nil), http.StatusNoContent, nil)
-	client.do(t, httptest.NewRequest(http.MethodPost, cancel, nil), http.StatusConflict, nil)
+	nowService := c.Services().Now
+	ok := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	ok("cancel commitment", nowService.CancelCommitment(ctx, commitment.ID))
+	wantErr(t, "cancel the commitment again", nowService.CancelCommitment(ctx, commitment.ID), core.ErrCommitmentEnded)
 	if stored, err := c.store.LoadCommitment(ctx, commitment.ID); err != nil || stored.State != "cancelled" {
 		t.Fatalf("stored commitment = %+v err=%v", stored, err)
 	}
 
-	watchPath := "/v1/watches/" + strconv.FormatInt(watch.ID, 10)
-	client.do(t, httptest.NewRequest(http.MethodPost, watchPath+":pause", nil), http.StatusNoContent, nil)
+	ok("pause watch", nowService.PauseWatch(ctx, watch.ID))
 	clock.Set(start.Add(time.Minute))
 	if due, err := c.store.ListDueWatches(ctx, start.Add(2*time.Hour), 10); err != nil || len(due) != 0 {
 		t.Fatalf("paused watch is due: %+v err=%v", due, err)
 	}
-	client.do(t, httptest.NewRequest(http.MethodPost, watchPath+":resume", nil), http.StatusNoContent, nil)
+	ok("resume watch", nowService.ResumeWatch(ctx, watch.ID))
 
-	stop := "/v1/goals/" + strconv.FormatInt(goal.ID, 10) + ":stop"
-	client.do(t, httptest.NewRequest(http.MethodPost, stop, nil), http.StatusNoContent, nil)
-	client.do(t, httptest.NewRequest(http.MethodPost, stop, nil), http.StatusConflict, nil)
-	client.do(t, httptest.NewRequest(http.MethodPost, "/v1/goals/999:stop", nil), http.StatusNotFound, nil)
+	ok("stop goal", nowService.StopGoal(ctx, goal.ID))
+	wantErr(t, "stop the goal again", nowService.StopGoal(ctx, goal.ID), core.ErrGoalEnded)
+	wantErr(t, "stop an unknown goal", nowService.StopGoal(ctx, 999), core.ErrGoalNotFound)
 	if _, err := c.store.ActiveGoal(ctx, "thread_goals"); !errors.Is(err, core.ErrGoalNotFound) {
 		t.Fatalf("stopped goal still active: %v", err)
 	}
 	if pending, err := c.store.UnannouncedGoals(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("a goal the owner stopped is never announced: %+v, %v", pending, err)
 	}
-	cancelFollowUp := "/v1/follow-ups/" + strconv.FormatInt(followUp.ID, 10) + ":cancel"
-	client.do(t, httptest.NewRequest(http.MethodPost, cancelFollowUp, nil), http.StatusNoContent, nil)
-	client.do(t, httptest.NewRequest(http.MethodPost, cancelFollowUp, nil), http.StatusConflict, nil)
+	ok("cancel follow-up", nowService.CancelFollowUp(ctx, followUp.ID))
+	wantErr(t, "cancel the follow-up again", nowService.CancelFollowUp(ctx, followUp.ID), core.ErrFollowUpNotWaiting)
 
-	now = loadNow(t, client)
+	now = loadNow(t, c)
 	if len(now.Commitments) != 0 || now.Watches[0].Status != "active" || !now.Watches[0].NextCheckAt.Equal(clock.Now()) {
 		t.Fatalf("after changes: commitments %+v watches %+v", now.Commitments, now.Watches)
 	}
@@ -129,10 +129,12 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 	}
 }
 
-func loadNow(t *testing.T, client pairedClient) api.NowResponse {
+func loadNow(t *testing.T, c *Container) api.NowResponse {
 	t.Helper()
-	var now api.NowResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/now", nil), http.StatusOK, &now)
+	now, err := c.Services().Now.Load(context.Background())
+	if err != nil {
+		t.Fatalf("now page: %v", err)
+	}
 	return now
 }
 

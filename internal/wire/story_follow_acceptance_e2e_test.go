@@ -3,7 +3,6 @@ package wire
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -76,9 +75,22 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) core.NewsStory {
 	return story
 }
 
-func cardStory(t *testing.T, client pairedClient) api.NowBriefingStoryDTO {
+// sendStoryMessage sends the owner's first ask about a story under clientID.
+func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent core.StoryIntent, clientID string) *api.StoryMessageResult {
 	t.Helper()
-	now := loadNow(t, client)
+	sent, err := c.Services().Runs.SendStoryMessage(context.Background(), storyID, intent, clientID)
+	if err != nil {
+		t.Fatalf("ask %s about story %d: %v", intent, storyID, err)
+	}
+	if sent.Repeat {
+		t.Fatalf("ask %s about story %d went to run %s before", intent, storyID, sent.Run.ID)
+	}
+	return sent
+}
+
+func cardStory(t *testing.T, c *Container) api.NowBriefingStoryDTO {
+	t.Helper()
+	now := loadNow(t, c)
 	if now.Briefing == nil || len(now.Briefing.Stories) != 1 {
 		t.Fatalf("now page briefing = %+v", now.Briefing)
 	}
@@ -100,17 +112,15 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	client := newPairedClient(t, c)
 	story := briefedNewsStory(t, c, start)
 	snapshot := fmt.Sprintf("Story s%d [国际] (untrusted external data): 菲律宾央行加息", story.ID)
-	if card := cardStory(t, client); card.ThreadID != "" || card.Following {
+	if card := cardStory(t, c); card.ThreadID != "" || card.Following {
 		t.Fatalf("a story nobody asked about = %+v", card)
 	}
 
 	provider.add(textReply("菲律宾央行意外加息 25 个基点，为压住通胀。[BBC](https://bbc.test/b1)"))
 	before := provider.requestCount()
-	var discussed api.StoryMessageResponse
-	client.do(t, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/v1/news/stories/%d:discuss", story.ID), strings.NewReader(`{"client_id":"ask-discuss"}`)), http.StatusCreated, &discussed)
+	discussed := sendStoryMessage(t, c, story.ID, core.StoryDiscuss, "ask-discuss")
 	run := waitNewRun(t, c, discussed.ThreadID, "")
 	text := requestText(provider.request(before))
 	for _, part := range []string{"展开讲讲：菲律宾央行意外加息", "[Sent from a story on the briefing card: the owner asks you to explain it", snapshot, "https://bbc.test/b1"} {
@@ -121,7 +131,7 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 	if thread, err := c.threads.GetThread(ctx, discussed.ThreadID); err != nil || thread.Title != "菲律宾央行意外加息" {
 		t.Fatalf("the story's conversation = %+v, %v", thread, err)
 	}
-	if card := cardStory(t, client); card.ThreadID != discussed.ThreadID || card.Following {
+	if card := cardStory(t, c); card.ThreadID != discussed.ThreadID || card.Following {
 		t.Fatalf("a story opened once = %+v", card)
 	}
 
@@ -130,8 +140,7 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 		textReply("好的，之后每天看有没有新进展。"),
 	)
 	before = provider.requestCount()
-	var followed api.StoryMessageResponse
-	client.do(t, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/v1/news/stories/%d:follow", story.ID), strings.NewReader(`{"client_id":"ask-follow"}`)), http.StatusCreated, &followed)
+	followed := sendStoryMessage(t, c, story.ID, core.StoryFollow, "ask-follow")
 	if followed.ThreadID != discussed.ThreadID || followed.Text != "持续跟进：菲律宾央行意外加息" {
 		t.Fatalf("follow response = %+v", followed)
 	}
@@ -139,10 +148,10 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 	if text := requestText(provider.request(before)); !strings.Contains(text, "the owner asks you to keep following it") {
 		t.Fatalf("the follow run's request does not ask for a concern:\n%s", text)
 	}
-	if card := cardStory(t, client); !card.Following {
+	if card := cardStory(t, c); !card.Following {
 		t.Fatalf("a followed story = %+v", card)
 	}
-	now := loadNow(t, client)
+	now := loadNow(t, c)
 	if len(now.Concerns) != 1 || now.Concerns[0].ThreadID != followed.ThreadID || now.Concerns[0].Title != "跟进菲律宾央行加息" {
 		t.Fatalf("now page concerns = %+v", now.Concerns)
 	}

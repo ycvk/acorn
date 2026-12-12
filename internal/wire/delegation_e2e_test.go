@@ -162,17 +162,14 @@ func TestDelegatedWorkReportsBeforeTheRunEnds(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "读文章")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "读一下 A 再找人复核"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "读一下 A 再找人复核", sendStarted)
 	waitRunStatusWithin(t, c, started.Run.ID, "completed", 30*time.Second)
 
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if got := messageLines(listed); len(got) != 2 || got[0] != "user:读一下 A 再找人复核" {
 		t.Fatalf("messages = %v", got)
 	}
@@ -331,12 +328,11 @@ func answerBeforeReportModel(approval bool) (*routedOpenAI, func()) {
 
 // assertReplyKeepsTheAnswer checks the run's output, its completion and the
 // conversation's message all hold the answer and then the addendum.
-func assertReplyKeepsTheAnswer(t *testing.T, c *Container, client pairedClient, threadID, runID, input string) {
+func assertReplyKeepsTheAnswer(t *testing.T, c *Container, threadID, runID, input string) {
 	t.Helper()
 	ctx := context.Background()
 	want := answerBeforeReport + "\n\n" + addendumAfterCheck
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+threadID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, threadID)
 	if got := messageLines(listed); !slices.Equal(got, []string{"user:" + input, "assistant:" + want}) {
 		t.Fatalf("messages = %q", got)
 	}
@@ -367,15 +363,13 @@ func TestTheReplyKeepsTheAnswerGivenBeforeAReport(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(context.Background(), "计划验收")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "验收顺序任务"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "验收顺序任务", sendStarted)
 	waitRunStatusWithin(t, c, started.Run.ID, "completed", 30*time.Second)
-	assertReplyKeepsTheAnswer(t, c, client, thread.ID, started.Run.ID, "验收顺序任务")
+	assertReplyKeepsTheAnswer(t, c, thread.ID, started.Run.ID, "验收顺序任务")
 }
 
 // The answer given before the report survives the approval the run waits for
@@ -391,21 +385,19 @@ func TestTheReplyKeepsTheAnswerAcrossAnApproval(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "计划验收")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "验收顺序任务"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "验收顺序任务", sendStarted)
 	waitRunStatus(t, c, started.Run.ID, "interrupted")
 	actions, err := c.pendingAction.List(ctx, 10)
 	if err != nil || len(actions) != 1 || actions[0].RunID != started.Run.ID {
 		t.Fatalf("pending actions = %+v, %v", actions, err)
 	}
-	decideOverHTTP(t, c, actions[0].ActionID, "accept")
+	decide(t, c, actions[0].ActionID, "accept")
 	waitRunStatus(t, c, started.Run.ID, "completed")
-	assertReplyKeepsTheAnswer(t, c, client, thread.ID, started.Run.ID, "验收顺序任务")
+	assertReplyKeepsTheAnswer(t, c, thread.ID, started.Run.ID, "验收顺序任务")
 }
 
 // Stopping a run that waits for its sub-runs stops them too.
@@ -434,13 +426,11 @@ func TestStoppingTheRunStopsItsSubRuns(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "读文章")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "读 A"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "读 A", sendStarted)
 	select {
 	case <-asked:
 	case <-time.After(15 * time.Second):
@@ -544,13 +534,11 @@ func TestSubRunsReportAfterTheRunsApproval(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "读文章")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "读 A，顺便查查上次读到哪"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "读 A，顺便查查上次读到哪", sendStarted)
 	waitRunStatus(t, c, started.Run.ID, "interrupted")
 	waitFor(t, "the sub-run reports while the run waits for approval", func() bool {
 		attempts, err := c.store.SubRuns(ctx, started.Run.ID)
@@ -563,14 +551,13 @@ func TestSubRunsReportAfterTheRunsApproval(t *testing.T) {
 	if err != nil || len(actions) != 1 || actions[0].RunID != started.Run.ID {
 		t.Fatalf("pending actions = %+v, %v", actions, err)
 	}
-	decideOverHTTP(t, c, actions[0].ActionID, "accept")
+	decide(t, c, actions[0].ActionID, "accept")
 	waitRunStatus(t, c, started.Run.ID, "completed")
 	attempts, err := c.store.SubRuns(ctx, started.Run.ID)
 	if err != nil || len(attempts) != 1 || attempts[0].Verdict != core.SubRunAccepted || !attempts[0].Delivered {
 		t.Fatalf("sub-runs = %+v, %v", attempts, err)
 	}
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if got := messageLines(listed); !slices.Equal(got, []string{"user:读 A，顺便查查上次读到哪", "assistant:A 读完了。"}) {
 		t.Fatalf("messages = %v", got)
 	}

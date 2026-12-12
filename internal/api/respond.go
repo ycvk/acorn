@@ -190,7 +190,7 @@ func (s *Server) respondClientKnownError(w http.ResponseWriter, r *http.Request,
 		s.respondBadRequest(w, r, err.Error())
 	case errors.Is(err, core.ErrViewActionTaken):
 		s.respondConflict(w, r, "view_action_taken", err.Error())
-	case errors.Is(err, ErrPendingActionDecisionInvalid):
+	case errors.Is(err, ErrPendingActionDecisionInvalid), errors.Is(err, ErrInvalidRequest):
 		s.respondBadRequest(w, r, err.Error())
 	case errors.Is(err, ErrClientProjectionFailed):
 		s.logInternalError(r, "client_projection_failed", err, slog.Int("status", http.StatusInternalServerError))

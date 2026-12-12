@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -31,7 +30,6 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	client := newPairedClient(t, c)
 
 	threads, latest := map[string]string{}, map[string]string{}
 	for _, matter := range []struct{ key, title string }{{"a", "跟进 A 项目的发布"}, {"b", "跟进 B 项目的发布"}} {
@@ -101,8 +99,8 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 		t.Fatalf("A's conversation carries B's progress:\n%s", text)
 	}
 
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/"+threads["b"], nil), http.StatusNoContent, nil)
-	now := loadNow(t, client)
+	deleteThread(t, c, threads["b"])
+	now := loadNow(t, c)
 	if len(now.Concerns) != 1 || now.Concerns[0].ID != a.ID {
 		t.Fatalf("now page concerns after deleting B's conversation = %+v", now.Concerns)
 	}
@@ -142,7 +140,6 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	cfg := writeTestConfig(t, server.URL, extra+fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	client := newPairedClient(t, c)
 	registerPushInstallation(t, c, "fid_phone")
 
 	thread, err := c.threads.CreateThread(ctx, "X 的版本变化")
@@ -225,7 +222,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	for len(h.fcm.sent()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	decideOverHTTP(t, c, actions[0].ActionID, "accept")
+	decide(t, c, actions[0].ActionID, "accept")
 	waitRunStatus(t, c, advance.RunID, "completed")
 
 	if written, err := os.ReadFile(filepath.Join(dir, "changes.md")); err != nil || !strings.Contains(string(written), "## v1.4") || !strings.Contains(string(written), "## v1.5") {
@@ -238,9 +235,8 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	if item.Revision != 3 || item.State != "waiting" || item.Outcome != outcome {
 		t.Fatalf("concern after delivery = %+v", item)
 	}
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
-	var delivered []api.ThreadFileDTO
+	listed := listMessages(t, c, thread.ID)
+	var delivered []api.ThreadFileInfo
 	for _, msg := range listed.Items {
 		if msg.RunID == advance.RunID {
 			delivered = append(delivered, msg.Files...)
@@ -316,7 +312,6 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 
 	threads, concerns, latest := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, matter := range []struct{ key, title string }{{"a", "整理 A 的版本变化"}, {"b", "整理 B 的版本变化"}} {
@@ -357,7 +352,7 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 		}
 	}
 
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/"+threads["b"], nil), http.StatusNoContent, nil)
+	deleteThread(t, c, threads["b"])
 	provider.add(textReply("在。"))
 	if _, err := startOwnerRun(ctx, c, threads["a"], "在吗"); err != nil {
 		t.Fatal(err)

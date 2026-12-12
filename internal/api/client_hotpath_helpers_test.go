@@ -89,7 +89,7 @@ func (noSubRuns) SubRunsOf(context.Context, []string) (map[string][]core.SubRun,
 
 func newClientHotPathServices(stub *clientHandlerStub) (*ThreadService, *RunService, *EventService) {
 	store := &clientHandlerStore{stub: stub}
-	threads, err := NewThreadService(store, noThreadFiles{}, noThreadViews{}, noStories{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier)
+	threads, err := NewThreadService(store, noThreadFiles{}, noThreadViews{}, noStories{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20)
 	if err != nil {
 		panic(err)
 	}

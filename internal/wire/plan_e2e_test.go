@@ -3,7 +3,6 @@ package wire
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -40,13 +39,11 @@ func TestThePlanOfARunReachesTheApp(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "读文章")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var started api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "读一下 A 和 B 再汇总"}, http.StatusCreated, &started)
+	started := sendMessage(t, c, thread.ID, "读一下 A 和 B 再汇总", sendStarted)
 	waitRunStatusWithin(t, c, started.Run.ID, "completed", 30*time.Second)
 
 	for _, request := range provider.recorded() {
@@ -73,8 +70,7 @@ func TestThePlanOfARunReachesTheApp(t *testing.T) {
 		t.Fatalf("live plans = %q, want %q", plans, want)
 	}
 
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if got := messageLines(listed); !slices.Equal(got, []string{"user:读一下 A 和 B 再汇总", "assistant:A 和 B 讲了三件事。"}) {
 		t.Fatalf("messages = %v", got)
 	}

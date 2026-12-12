@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -17,12 +16,7 @@ func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
 		s.respondBadRequest(w, r, err.Error())
 		return
 	}
-	kind := query.Get("kind")
-	if kind != "" && kind != "fact" && kind != "insight" && kind != "thought" {
-		s.respondBadRequest(w, r, "kind must be fact, insight or thought")
-		return
-	}
-	memories, err := s.memories.List(r.Context(), kind, query.Get("q"), limit)
+	memories, err := s.memories.List(r.Context(), query.Get("kind"), query.Get("q"), limit)
 	if err != nil {
 		s.respondMemoryError(w, r, err)
 		return
@@ -58,10 +52,6 @@ func (s *Server) handleCorrectMemory(w http.ResponseWriter, r *http.Request) {
 		s.respondBadRequest(w, r, "revision must be a positive integer")
 		return
 	}
-	if strings.TrimSpace(req.Content) == "" {
-		s.respondBadRequest(w, r, "content is required")
-		return
-	}
 	memory, err := s.memories.Correct(r.Context(), chi.URLParam(r, "memory_id"), req)
 	if err != nil {
 		s.respondMemoryError(w, r, err)
@@ -76,7 +66,7 @@ func (s *Server) respondMemoryError(w http.ResponseWriter, r *http.Request, err 
 		s.respondNotFound(w, r, "memory_not_found", err.Error())
 	case errors.Is(err, core.ErrMemoryConflict):
 		s.respondConflict(w, r, "memory_changed", "the memory changed since it was read; reload it and try again")
-	case errors.Is(err, core.ErrMemoryNotFact):
+	case errors.Is(err, core.ErrMemoryNotFact), errors.Is(err, ErrInvalidRequest):
 		s.respondBadRequest(w, r, err.Error())
 	default:
 		s.respondKnownError(w, r, err)

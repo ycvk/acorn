@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/skills"
@@ -101,18 +99,21 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 		t.Fatalf("a skill missing its secret reached the model: %v", requestToolNames(provider.request(0)))
 	}
 
-	// The owner sets the secret from the App: the response names the
-	// secrets that are set and never holds a value.
-	phone := newPairedClient(t, c)
-	var page api.SkillEnvelope
-	phone.do(t, httptest.NewRequest(http.MethodGet, "/v1/skills/fixture", nil), http.StatusOK, &page)
-	if pkg := page.Item.Package; pkg == nil || pkg.MCP == nil || pkg.MCP.State != "missing_secrets" || len(pkg.Secrets) != 1 || pkg.Secrets[0].Set || page.Item.Eligible {
-		t.Fatalf("skill page before the secret = %+v", page.Item)
+	// The owner sets the secret: the answer names the secrets that are set
+	// and never holds a value.
+	skillService := c.Services().Skills
+	page, err := skillService.Page(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
 	}
-	setSecret := httptest.NewRequest(http.MethodPut, "/v1/skills/fixture/secrets/FIXTURE_TOKEN", strings.NewReader(`{"value":"`+packageSecret+`"}`))
-	var secrets api.SkillSecretListResponse
-	phone.do(t, setSecret, http.StatusOK, &secrets)
-	if len(secrets.Secrets) != 1 || secrets.Secrets[0].Name != "FIXTURE_TOKEN" || !secrets.Secrets[0].Set {
+	if pkg := page.Package; pkg == nil || pkg.Server == nil || pkg.Server.State != "missing_secrets" || len(pkg.Secrets) != 1 || pkg.Secrets[0].Set || page.Overview.Eligible {
+		t.Fatalf("skill page before the secret = %+v", page)
+	}
+	secrets, err := skillService.SetSecret(ctx, "fixture", "FIXTURE_TOKEN", packageSecret)
+	if err != nil {
+		t.Fatalf("set secret: %v", err)
+	}
+	if len(secrets) != 1 || secrets[0].Name != "FIXTURE_TOKEN" || !secrets[0].Set {
 		t.Fatalf("secrets after setting one = %+v", secrets)
 	}
 	second, err := startOwnerRun(ctx, c, thread.ID, "再试一次")
@@ -137,7 +138,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if data, err := json.Marshal(detail); err != nil || strings.Contains(string(data), packageSecret) {
 		t.Fatalf("the secret reached the approval: %s", data)
 	}
-	decideOverHTTP(t, c, actions[0].ActionID, "accept")
+	decide(t, c, actions[0].ActionID, "accept")
 	waitRunStatus(t, c, second.ID, "completed")
 	if content, ok := toolMessageFor(provider.request(2), "call_echo"); !ok || !strings.Contains(content, "echo: 你好") {
 		t.Fatalf("tool result = %q", content)
@@ -145,18 +146,26 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if status, err := c.PackageStatus().Servers(ctx); err != nil || status[0].State != "ready" {
 		t.Fatalf("doctor while it serves = %+v, %v", status, err)
 	}
-	for _, path := range []string{"/v1/skills", "/v1/skills/fixture", "/v1/skills/fixture/revisions", "/v1/skills/fixture/revisions/1"} {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Header.Set("Authorization", "Bearer "+phone.token)
-		phone.handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), packageSecret) {
-			t.Fatalf("GET %s = %d, holds the secret: %v", path, rec.Code, strings.Contains(rec.Body.String(), packageSecret))
+	readSkills := map[string]func() (any, error){
+		"overview":   func() (any, error) { return skillService.Overview(ctx) },
+		"page":       func() (any, error) { return skillService.Page(ctx, "fixture") },
+		"revisions":  func() (any, error) { return skillService.Revisions(ctx, "fixture") },
+		"revision 1": func() (any, error) { return skillService.Revision(ctx, "fixture", 1) },
+	}
+	for what, read := range readSkills {
+		got, err := read()
+		if err != nil {
+			t.Fatalf("read skill %s: %v", what, err)
+		}
+		if body, err := json.Marshal(got); err != nil || strings.Contains(string(body), packageSecret) {
+			t.Fatalf("skill %s holds the secret: %v", what, err)
 		}
 	}
-	phone.do(t, httptest.NewRequest(http.MethodGet, "/v1/skills/fixture", nil), http.StatusOK, &page)
-	if pkg := page.Item.Package; pkg.MCP.State != "ready" || !pkg.Secrets[0].Set || !page.Item.Eligible {
-		t.Fatalf("skill page while it serves = %+v", page.Item)
+	if page, err = skillService.Page(ctx, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if pkg := page.Package; pkg.Server.State != "ready" || !pkg.Secrets[0].Set || !page.Overview.Eligible {
+		t.Fatalf("skill page while it serves = %+v", page)
 	}
 
 	if _, err := c.skillLibrary.Retire(ctx, "fixture", skill.Revision, ""); err != nil {

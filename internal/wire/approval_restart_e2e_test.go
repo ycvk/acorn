@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,31 +216,12 @@ func saveOwnerSettings(t *testing.T, cfg *config.Config, owner ...ownerSettings)
 	}
 }
 
-// decideOverHTTP decides a pending action through the /v1 handler the way the
-// mobile app does, so the action ID has to survive the :decide route.
-func decideOverHTTP(t *testing.T, c *Container, actionID, decision string) {
+// decide decides a pending action the way the owner does.
+func decide(t *testing.T, c *Container, actionID, decision string) {
 	t.Helper()
-	ctx := context.Background()
-	handler, err := c.Handler(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatalf("api handler: %v", err)
-	}
-	code, err := c.DeviceAuth().CreatePairingCode(ctx, time.Minute)
-	if err != nil {
-		t.Fatalf("pairing code: %v", err)
-	}
-	paired, err := c.DeviceAuth().PairDevice(ctx, api.PairDeviceInput{PairingCode: code.Code, DeviceName: "test", Platform: "android"})
-	if err != nil {
-		t.Fatalf("pair device: %v", err)
-	}
-	body := fmt.Sprintf(`{"decision":%q,"selected_option_id":%q}`, decision, decision)
-	req := httptest.NewRequest(http.MethodPost, "/v1/pending-actions/"+url.PathEscape(actionID)+":decide", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+paired.AccessToken)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("decide %s over HTTP: status %d body %s", actionID, rec.Code, rec.Body.String())
+	input := api.PendingActionDecisionInput{Decision: decision, SelectedOptionID: decision}
+	if _, err := c.Services().PendingAction.Decide(context.Background(), actionID, input); err != nil {
+		t.Fatalf("decide %s: %v", actionID, err)
 	}
 }
 
@@ -378,7 +357,7 @@ func TestApprovalSurvivesRestart(t *testing.T) {
 				t.Fatalf("second container: %v", err)
 			}
 			defer func() { _ = second.Close() }()
-			decideOverHTTP(t, second, actionID, tc.decision)
+			decide(t, second, actionID, tc.decision)
 			waitRunStatus(t, second, runID, "completed")
 
 			resumed := provider.request(1)

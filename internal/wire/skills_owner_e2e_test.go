@@ -2,12 +2,10 @@ package wire
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/skills"
 )
@@ -52,22 +50,22 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 		t.Fatalf("the agent's revision was not loaded: %q", loaded)
 	}
 
-	phone := newPairedClient(t, c)
-	var history api.SkillRevisionListResponse
-	phone.do(t, httptest.NewRequest(http.MethodGet, "/v1/skills/orders/revisions", nil), http.StatusOK, &history)
-	if len(history.Revisions) != 2 || history.Revisions[0].Author != "agent" {
-		t.Fatalf("history = %+v", history)
+	skillService := c.Services().Skills
+	history, err := skillService.Revisions(ctx, "orders")
+	if err != nil || len(history) != 2 || history[0].Author != core.SkillAuthorAgent {
+		t.Fatalf("history = %+v, %v", history, err)
 	}
-	var diff api.SkillDiffDTO
-	phone.do(t, httptest.NewRequest(http.MethodGet, "/v1/skills/orders/diff?from=2&to=1", nil), http.StatusOK, &diff)
-	if len(diff.Files) != 1 || diff.Files[0].Path != skills.SkillFileName {
-		t.Fatalf("diff = %+v", diff)
+	diff, err := skillService.Diff(ctx, "orders", 2, 1)
+	if err != nil || len(diff) != 1 || diff[0].Path != skills.SkillFileName {
+		t.Fatalf("diff = %+v, %v", diff, err)
 	}
-	stale := httptest.NewRequest(http.MethodPost, "/v1/skills/orders:rollback", strings.NewReader(`{"revision":1,"base_revision":1}`))
-	phone.do(t, stale, http.StatusConflict, nil)
-	var rolled api.SkillSummaryDTO
-	phone.do(t, httptest.NewRequest(http.MethodPost, "/v1/skills/orders:rollback", strings.NewReader(`{"revision":1,"base_revision":2}`)), http.StatusOK, &rolled)
-	if rolled.Revision != 3 || rolled.Author != "owner" || !rolled.Eligible {
+	_, err = skillService.Rollback(ctx, "orders", 1, 1)
+	wantErr(t, "roll back on a stale revision", err, core.ErrSkillConflict)
+	rolled, err := skillService.Rollback(ctx, "orders", 1, 2)
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if rolled.Entry.Skill.Revision != 3 || rolled.Entry.Skill.Author != core.SkillAuthorOwner || !rolled.Eligible {
 		t.Fatalf("rollback = %+v", rolled)
 	}
 

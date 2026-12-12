@@ -2,13 +2,11 @@ package wire
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/knowledge"
 )
@@ -21,7 +19,7 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
+	knowledgeService := c.Services().Knowledge
 	ctx := context.Background()
 
 	// Written outside a run, the note is an external source a fact may cite.
@@ -41,11 +39,16 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 	}
 	derived := records[0]
 
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/knowledge/note?path=inbox/tokio.md", nil), http.StatusNoContent, nil)
+	if err := knowledgeService.DeleteNote(ctx, "inbox/tokio.md"); err != nil {
+		t.Fatalf("delete note: %v", err)
+	}
 
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/knowledge/note?path=inbox/tokio.md", nil), http.StatusNotFound, nil)
-	var kept api.KnowledgeNoteDTO
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/knowledge/note?path=inbox/smol.md", nil), http.StatusOK, &kept)
+	_, err = knowledgeService.GetNote(ctx, "inbox/tokio.md")
+	wantErr(t, "read the deleted note", err, core.ErrKnowledgeNoteNotFound)
+	kept, err := knowledgeService.GetNote(ctx, "inbox/smol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if kept.Title != "smol" {
 		t.Fatalf("kept note = %+v", kept)
 	}
@@ -56,6 +59,6 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 	if !slices.Contains(exclusion.RecordIDs, derived.ID) {
 		t.Fatalf("excluded records = %v, want the fact drawn from the deleted note", exclusion.RecordIDs)
 	}
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/memories/"+derived.ID, nil), http.StatusNotFound, nil)
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/knowledge/note?path=inbox/tokio.md", nil), http.StatusNotFound, nil)
+	wantMemoryGone(t, c, derived.ID)
+	wantErr(t, "delete the note again", knowledgeService.DeleteNote(ctx, "inbox/tokio.md"), core.ErrKnowledgeNoteNotFound)
 }

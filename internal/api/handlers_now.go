@@ -77,12 +77,7 @@ func (s *Server) handleReactToStory(w http.ResponseWriter, r *http.Request) {
 		s.respondBadRequest(w, r, err.Error())
 		return
 	}
-	reaction := core.NewsReaction(req.Reaction)
-	if !reaction.Valid() {
-		s.respondBadRequest(w, r, "reaction must be more or less")
-		return
-	}
-	s.respondNowChange(w, r, s.now.ReactToStory(r.Context(), id, reaction, device.Device.DeviceID))
+	s.respondNowChange(w, r, s.now.ReactToStory(r.Context(), id, core.NewsReaction(req.Reaction), device.Device.DeviceID))
 }
 
 func (s *Server) handleClearStoryReaction(w http.ResponseWriter, r *http.Request) {
@@ -128,10 +123,6 @@ func (s *Server) respondStoryMessage(w http.ResponseWriter, r *http.Request, int
 		s.respondBadRequest(w, r, err.Error())
 		return
 	}
-	if !clientIDPattern.MatchString(req.ClientID) {
-		s.respondBadRequest(w, r, "client_id must be 1 to 64 letters, digits, '-' or '_'")
-		return
-	}
 	result, err := s.runs.SendStoryMessage(r.Context(), id, intent, req.ClientID)
 	if err != nil {
 		s.respondClientKnownError(w, r, err)
@@ -174,6 +165,8 @@ func (s *Server) respondNowChange(w http.ResponseWriter, r *http.Request, err er
 		s.respondNotFound(w, r, "watch_not_found", err.Error())
 	case errors.Is(err, core.ErrNewsStoryNotFound):
 		s.respondNotFound(w, r, "story_not_found", err.Error())
+	case errors.Is(err, ErrInvalidRequest):
+		s.respondBadRequest(w, r, err.Error())
 	default:
 		s.respondInternalError(w, r, err)
 	}

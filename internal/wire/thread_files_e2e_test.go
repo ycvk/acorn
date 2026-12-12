@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -23,40 +20,18 @@ import (
 
 const fileTestToken = "0123456789abcdef0123456789abcdef"
 
-func (p pairedClient) upload(t *testing.T, threadID, name string, content []byte, wantStatus int) api.ThreadFileDTO {
-	t.Helper()
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := part.Write(content); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+threadID+"/files", &body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	var file api.ThreadFileDTO
-	if wantStatus != http.StatusCreated {
-		p.do(t, req, wantStatus, nil)
-		return file
-	}
-	p.do(t, req, wantStatus, &file)
-	return file
+// upload sends a file to a thread the way the owner does.
+func upload(c *Container, threadID, name string, content []byte) (api.ThreadFileInfo, error) {
+	return c.Services().Threads.UploadFile(context.Background(), threadID, name, bytes.NewReader(content))
 }
 
-func (p pairedClient) postJSON(t *testing.T, path string, in any, wantStatus int, out any) {
+func mustUpload(t *testing.T, c *Container, threadID, name string, content []byte) api.ThreadFileInfo {
 	t.Helper()
-	data, err := json.Marshal(in)
+	file, err := upload(c, threadID, name, content)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("upload %s: %v", name, err)
 	}
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(data))
-	req.Header.Set("Content-Type", "application/json")
-	p.do(t, req, wantStatus, out)
+	return file
 }
 
 // TestFilesTravelBetweenOwnerAndAgent sends the agent an image and a text
@@ -91,7 +66,6 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 	ctx := context.Background()
 	thread, err := c.threads.CreateThread(ctx, "书")
 	if err != nil {
@@ -100,16 +74,17 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR fake image")
 	notes := []byte("第一回 甄士隐梦幻识通灵")
-	photo := client.upload(t, thread.ID, "photo.png", png, http.StatusCreated)
-	text := client.upload(t, thread.ID, "读书笔记.txt", notes, http.StatusCreated)
+	photo := mustUpload(t, c, thread.ID, "photo.png", png)
+	text := mustUpload(t, c, thread.ID, "读书笔记.txt", notes)
 	if photo.MIMEType != "image/png" || text.Name != "读书笔记.txt" || text.MIMEType != "text/plain" || text.Origin != "owner" {
 		t.Fatalf("uploaded = %+v %+v", photo, text)
 	}
-	client.upload(t, thread.ID, "big.bin", bytes.Repeat([]byte{1}, 1<<20+1), http.StatusRequestEntityTooLarge)
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "x", "file_ids": []string{"file_00000000000000000000000000000000"}}, http.StatusBadRequest, nil)
+	_, err = upload(c, thread.ID, "big.bin", bytes.Repeat([]byte{1}, 1<<20+1))
+	wantErr(t, "upload a file over the limit", err, core.ErrThreadFileTooLarge)
+	_, err = c.Services().Runs.SendMessage(ctx, thread.ID, "x", []string{"file_00000000000000000000000000000000"}, core.NewActionID())
+	wantErr(t, "send a file the thread does not have", err, core.ErrInvalidThreadFile)
 
-	var run api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "找一本红楼梦给我，顺便看看这两个", "file_ids": []string{photo.ID, text.ID}}, http.StatusCreated, &run)
+	sendMessageAs(t, c, thread.ID, core.NewActionID(), "找一本红楼梦给我，顺便看看这两个", []string{photo.ID, text.ID}, sendStarted)
 	first := waitNewRun(t, c, thread.ID, "")
 
 	// The model sees the photo and where both files are on the workstation.
@@ -127,8 +102,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	}
 
 	// The thread shows the owner's files on their message and the book under the reply.
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if len(listed.Items) != 2 || len(listed.Items[0].Files) != 2 || len(listed.Items[1].Files) != 1 {
 		t.Fatalf("messages = %+v", listed.Items)
 	}
@@ -136,18 +110,21 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	if sent.Name != "红楼梦.epub" || sent.MIMEType != "application/epub+zip" || sent.Origin != "agent" || listed.Items[1].RunID != first.RunID {
 		t.Fatalf("sent file = %+v", sent)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/files/"+sent.ID, nil)
-	req.Header.Set("Authorization", "Bearer "+client.token)
-	rec := httptest.NewRecorder()
-	client.handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), book) || rec.Header().Get("Content-Disposition") != "attachment; filename*=utf-8''%E7%BA%A2%E6%A5%BC%E6%A2%A6.epub" {
-		t.Fatalf("download: status %d disposition %q", rec.Code, rec.Header().Get("Content-Disposition"))
+	stored, content, err := c.Services().Threads.OpenFile(ctx, thread.ID, sent.ID)
+	if err != nil {
+		t.Fatalf("open the sent file: %v", err)
 	}
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/other/files/"+sent.ID, nil), http.StatusNotFound, nil)
+	downloaded, err := io.ReadAll(content)
+	_ = content.Close()
+	if err != nil || !bytes.Equal(downloaded, book) || stored.Name != "红楼梦.epub" {
+		t.Fatalf("download: %q (%d bytes), %v", stored.Name, len(downloaded), err)
+	}
+	_, _, err = c.Services().Threads.OpenFile(ctx, "other", sent.ID)
+	wantErr(t, "open the file in another thread", err, core.ErrThreadFileNotFound)
 
 	// A message can send files without text, and the photo stays in view on later turns.
-	again := client.upload(t, thread.ID, "page.txt", []byte("第二回"), http.StatusCreated)
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "file_ids": []string{again.ID}}, http.StatusCreated, &run)
+	again := mustUpload(t, c, thread.ID, "page.txt", []byte("第二回"))
+	sendMessageAs(t, c, thread.ID, core.NewActionID(), "", []string{again.ID}, sendStarted)
 	waitNewRun(t, c, thread.ID, first.RunID)
 	if input := lastOwnerInput(provider.request(provider.requestCount() - 1)); !strings.HasPrefix(input, "[Files the owner sent with this message]\n- page.txt") {
 		t.Fatalf("files-only input = %q", input)
@@ -157,7 +134,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	}
 
 	// Deleting the thread deletes its files; the next run anywhere removes their workstation copies.
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/"+thread.ID, nil), http.StatusNoContent, nil)
+	deleteThread(t, c, thread.ID)
 	if entries, err := os.ReadDir(filepath.Join(cfg.Runtime.StorageDir, "files")); err != nil || len(entries) != 0 {
 		t.Fatalf("stored files after delete = %v, %v", entries, err)
 	}
@@ -203,18 +180,15 @@ func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(context.Background(), "周报")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var run api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "把周报发我"}, http.StatusCreated, &run)
+	run := sendMessage(t, c, thread.ID, "把周报发我", sendStarted)
 	waitRunStatus(t, c, run.Run.ID, "failed")
 
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if len(listed.Items) != 2 || listed.Items[0].Role != "user" {
 		t.Fatalf("messages = %+v", listed.Items)
 	}

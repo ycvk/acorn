@@ -1,8 +1,9 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -131,37 +132,8 @@ func (s *Server) handleRunEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) followRunEvents(r *http.Request, writer *clientSSEWriter, runID string, lastSeq int64) {
-	ticker := time.NewTicker(eventPollInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-			// The status is read before the events: a run records its last
-			// event before it finishes, so a run seen finished has nothing
-			// left once a batch after that comes back empty.
-			terminal, err := s.runs.RunIsTerminal(r.Context(), runID)
-			if err != nil {
-				s.logInternalError(r, "client_sse_follow_status_failed", err)
-				return
-			}
-			batch, err := s.events.LoadRunEventsAfter(r.Context(), runID, lastSeq)
-			if err != nil {
-				s.logInternalError(r, "client_sse_follow_load_failed", err)
-				return
-			}
-			lastSeq = batch.CursorSeq
-			for _, item := range batch.Events {
-				if err := writer.Sink(item); err != nil {
-					s.logInternalError(r, "client_sse_follow_write_failed", err)
-					return
-				}
-			}
-			if terminal && len(batch.Events) == 0 {
-				return
-			}
-		}
+	err := s.events.Follow(r.Context(), runID, lastSeq, writer.Sink)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		s.logInternalError(r, "client_sse_follow_failed", err)
 	}
 }

@@ -258,8 +258,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
-	client := newPairedClient(t, c)
-	storyThread := loadNow(t, client).Briefing.Stories[0].ThreadID
+	storyThread := loadNow(t, c).Briefing.Stories[0].ThreadID
 	if storyThread == "" || storyThread == briefingThread {
 		t.Fatalf("the focus story's conversation = %q", storyThread)
 	}
@@ -279,7 +278,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 			t.Fatalf("piece input lacks %q:\n%s", want, pieceInput)
 		}
 	}
-	now := loadNow(t, client)
+	now := loadNow(t, c)
 	if now.Briefing == nil || len(now.Briefing.Stories) != 1 {
 		t.Fatalf("briefing = %+v", now.Briefing)
 	}
@@ -295,10 +294,12 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	}
 	// A conversation with only a piece is listed once the owner writes in it.
 	listed := func() []string {
-		var threads api.ThreadListResponse
-		client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads", nil), http.StatusOK, &threads)
+		threads, err := c.Services().Threads.ListThreads(ctx, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var ids []string
-		for _, thread := range threads.Items {
+		for _, thread := range threads {
 			ids = append(ids, thread.ID)
 		}
 		return ids
@@ -312,10 +313,10 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if ids := listed(); !slices.Contains(ids, storyThread) {
 		t.Fatalf("threads listed after the owner wrote in the story's = %v", ids)
 	}
-	react := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/v1/news/stories/%d/reaction", picked.StoryID), strings.NewReader(`{"reaction":"less"}`))
-	react.Header.Set("Content-Type", "application/json")
-	client.do(t, react, http.StatusNoContent, nil)
-	if now := loadNow(t, client); now.Briefing.Stories[0].Reaction != "less" {
+	if err := c.Services().Now.ReactToStory(ctx, picked.StoryID, core.NewsReactionLess, ""); err != nil {
+		t.Fatalf("react to story: %v", err)
+	}
+	if now := loadNow(t, c); now.Briefing.Stories[0].Reaction != "less" {
 		t.Fatalf("story after the reaction = %+v", now.Briefing.Stories[0])
 	}
 	stats, err := c.store.NewsSourceStats(ctx, start)

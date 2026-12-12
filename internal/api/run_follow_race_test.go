@@ -1,15 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
-	"net/http"
-	"strings"
+	"slices"
 	"testing"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 
 	"github.com/ycvk/acorn/internal/core"
 )
@@ -52,20 +47,15 @@ func (s *finishingRunStore) LoadEventsAfter(_ context.Context, runID string, aft
 
 func TestFollowSendsTheTerminalEventOfARunThatFinishesBetweenPolls(t *testing.T) {
 	store := &finishingRunStore{}
-	server := &Server{
-		events:     NewEventService(store, nil),
-		runs:       NewRunService(store, nil, nil, nil),
-		deviceAuth: newDeviceAuthTestService(&deviceAuthHandlerStub{}),
-		logger:     slog.New(slog.NewTextHandler(bytes.NewBuffer(nil), nil)),
+	var kinds []string
+	err := NewEventService(store, nil).Follow(context.Background(), "run_1", 0, func(event RunEvent) error {
+		kinds = append(kinds, event.Type)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("follow: %v", err)
 	}
-	router := chi.NewRouter()
-	server.registerRoutes(router)
-
-	rec := performClientRequest(router, http.MethodGet, "/v1/runs/run_1/events?after_seq=0&follow=true", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if body := rec.Body.String(); !strings.Contains(body, "event: run.completed\n") {
-		t.Fatalf("the stream ended without run.completed:\n%s", body)
+	if !slices.Equal(kinds, []string{"run.started", "run.completed"}) {
+		t.Fatalf("followed events = %v, want run.started then run.completed", kinds)
 	}
 }

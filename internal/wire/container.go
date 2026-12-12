@@ -249,7 +249,7 @@ func buildContainerAppServices(cfg *config.Config, db *store.Store, deps *contai
 	}
 	container.skills, container.skillLibrary, container.packageStatus = skillService, deps.skills, deps.packageStatus
 	forgetBarrier := memoryForgetBarrier(deps.runController, db)
-	threads, err := api.NewThreadService(db, db, db, db, db, deps.memory, forgetBarrier)
+	threads, err := api.NewThreadService(db, db, db, db, db, deps.memory, forgetBarrier, cfg.Files.MaxUploadBytes())
 	if err != nil {
 		return nil, err
 	}

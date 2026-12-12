@@ -29,6 +29,8 @@ type ThreadService struct {
 	subRuns   threadSubRunStore
 	forgetter threadForgetter
 	barrier   func(context.Context, core.MemoryExclusion, string) error
+	// maxUploadBytes is the largest file the owner can send.
+	maxUploadBytes int64
 }
 
 // threadSubRunStore reads the tasks the runs of a thread delegated.
@@ -59,19 +61,24 @@ type threadStoryStore interface {
 // NewThreadService constructs a ThreadService backed by the given store and
 // the files, views, story messages and delegated tasks of its threads.
 // Deleting a thread forgets it through forgetter, then waits at barrier for
-// the executions that saw it to stop.
-func NewThreadService(store core.SessionStore, files core.ThreadFiles, views threadViewStore, stories threadStoryStore, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error) (*ThreadService, error) {
+// the executions that saw it to stop. The owner sends files of at most
+// maxUploadBytes.
+func NewThreadService(store core.SessionStore, files core.ThreadFiles, views threadViewStore, stories threadStoryStore, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64) (*ThreadService, error) {
 	if store == nil || files == nil || views == nil || stories == nil || subRuns == nil || forgetter == nil || barrier == nil {
 		return nil, errors.New("thread service: store, files, views, stories, sub-runs, forgetter and barrier are required")
 	}
+	if maxUploadBytes < 1 {
+		return nil, errors.New("thread service: maxUploadBytes must be positive")
+	}
 	return &ThreadService{
-		store:     store,
-		files:     files,
-		views:     views,
-		stories:   stories,
-		subRuns:   subRuns,
-		forgetter: forgetter,
-		barrier:   barrier,
+		store:          store,
+		files:          files,
+		views:          views,
+		stories:        stories,
+		subRuns:        subRuns,
+		forgetter:      forgetter,
+		barrier:        barrier,
+		maxUploadBytes: maxUploadBytes,
 	}, nil
 }
 
@@ -152,7 +159,7 @@ func (s *ThreadService) GetThread(ctx context.Context, threadID string) (*Thread
 }
 
 func (s *ThreadService) UpdateThread(ctx context.Context, threadID, title string) (*Thread, error) {
-	if err := s.store.UpdateSessionTitle(ctx, threadID, title); err != nil {
+	if err := s.store.UpdateSessionTitle(ctx, threadID, strings.TrimSpace(title)); err != nil {
 		return nil, err
 	}
 	return s.GetThread(ctx, threadID)
@@ -370,10 +377,11 @@ func threadFileInfo(file core.ThreadFile) ThreadFileInfo {
 	return ThreadFileInfo{ID: file.ID, Name: file.Name, MIMEType: file.MIME, SizeBytes: file.Size, Origin: file.Origin, CreatedAt: file.CreatedAt}
 }
 
-// UploadFile stores a file the owner sends in a thread; a run sends it with
-// the owner's message.
-func (s *ThreadService) UploadFile(ctx context.Context, threadID, name string, content io.Reader, maxBytes int64) (ThreadFileInfo, error) {
-	file, err := s.files.SaveThreadFile(ctx, core.ThreadFileWrite{SessionID: threadID, Origin: core.ThreadFileFromOwner, Name: name, Content: content, MaxBytes: maxBytes})
+// UploadFile stores a file the owner sends in a thread as it reads content; a
+// run sends it with the owner's message. A file larger than the upload limit
+// fails with core.ErrThreadFileTooLarge.
+func (s *ThreadService) UploadFile(ctx context.Context, threadID, name string, content io.Reader) (ThreadFileInfo, error) {
+	file, err := s.files.SaveThreadFile(ctx, core.ThreadFileWrite{SessionID: threadID, Origin: core.ThreadFileFromOwner, Name: name, Content: content, MaxBytes: s.maxUploadBytes})
 	if err != nil {
 		return ThreadFileInfo{}, err
 	}

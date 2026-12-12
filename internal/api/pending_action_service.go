@@ -205,6 +205,12 @@ func (s *PendingActionService) Decide(ctx context.Context, actionID string, inpu
 	if actionID == "" {
 		return nil, errors.New("pending action id is required")
 	}
+	input.Decision = strings.TrimSpace(input.Decision)
+	input.SelectedOptionID = strings.TrimSpace(input.SelectedOptionID)
+	input.Answer = strings.TrimSpace(input.Answer)
+	if input.Decision == "" {
+		return nil, fmt.Errorf("%w: decision is required", ErrPendingActionDecisionInvalid)
+	}
 
 	record, err := s.store.LoadPendingAction(ctx, actionID)
 	if err != nil {

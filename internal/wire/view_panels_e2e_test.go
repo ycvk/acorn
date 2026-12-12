@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -80,24 +79,20 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "仓库版本")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var run api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "把 eino 的最新版本做成一个视图"}, http.StatusCreated, &run)
+	run := sendMessage(t, c, thread.ID, "把 eino 的最新版本做成一个视图", sendStarted)
 	waitRunStatus(t, c, run.Run.ID, "completed")
 	shown, err := c.store.ThreadViews(ctx, thread.ID)
 	if err != nil || len(shown) != 1 || shown[0].Source != "repo-releases/check" {
 		t.Fatalf("views = %+v, %v", shown, err)
 	}
-	viewPath := "/v1/threads/" + thread.ID + "/views/" + shown[0].ID
+	threads := c.Services().Threads
 	now := func() api.NowResponse {
 		t.Helper()
-		var page api.NowResponse
-		client.do(t, httptest.NewRequest(http.MethodGet, "/v1/now", nil), http.StatusOK, &page)
-		return page
+		return loadNow(t, c)
 	}
 
 	// Until it is pinned, the trigger's data does not touch the view.
@@ -108,8 +103,10 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if page := now(); len(page.Panels) != 0 {
 		t.Fatalf("panels before pinning = %+v", page.Panels)
 	}
-	var pinned core.ViewData
-	client.postJSON(t, viewPath+":pin", nil, http.StatusOK, &pinned)
+	pinned, err := threads.PinView(ctx, thread.ID, shown[0].ID)
+	if err != nil {
+		t.Fatalf("pin view: %v", err)
+	}
 	if pinned.PinnedAt == nil || !strings.Contains(string(pinned.Data), "v0.9.21") {
 		t.Fatalf("pinned = %+v", pinned)
 	}
@@ -117,8 +114,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if len(page.Panels) != 1 || page.Panels[0].ThreadID != thread.ID || page.Panels[0].ThreadTitle != "仓库版本" || page.Panels[0].View.ID != shown[0].ID {
 		t.Fatalf("panels = %+v", page.Panels)
 	}
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if last := listed.Items[len(listed.Items)-1]; len(last.Views) != 1 || last.Views[0].PinnedAt == nil || last.Views[0].Source != "repo-releases/check" {
 		t.Fatalf("the reply's view as listed = %+v", last.Views)
 	}
@@ -149,8 +145,10 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatalf("rejected data reached the panel: %s", panel.View.Data)
 	}
 
-	var unpinned core.ViewData
-	client.postJSON(t, viewPath+":unpin", nil, http.StatusOK, &unpinned)
+	unpinned, err := threads.UnpinView(ctx, thread.ID, shown[0].ID)
+	if err != nil {
+		t.Fatalf("unpin view: %v", err)
+	}
 	release("v0.9.24")
 	if err := tick(12, 0); err != nil {
 		t.Fatal(err)
@@ -164,7 +162,8 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if view, err := c.store.ThreadView(ctx, thread.ID, shown[0].ID); err != nil || !strings.Contains(string(view.Data), "v0.9.22") {
 		t.Fatalf("an unpinned view was fed: %s, %v", view.Data, err)
 	}
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/views/view_00000000000000000000000000000000:pin", nil, http.StatusNotFound, nil)
+	_, err = threads.PinView(ctx, thread.ID, "view_00000000000000000000000000000000")
+	wantErr(t, "pin an unknown view", err, core.ErrThreadViewNotFound)
 	if n := provider.requestCount(); n != calls {
 		t.Fatalf("the trigger called the model %d times", n-calls)
 	}

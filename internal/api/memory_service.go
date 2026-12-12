@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -104,6 +105,12 @@ type CorrectMemoryRequest struct {
 // List searches with query, or lists memories by last change; kind narrows
 // either to fact, insight or thought.
 func (s *MemoryService) List(ctx context.Context, kind, query string, limit int) (MemoryListResponse, error) {
+	if limit < 1 || limit > maxMemoryListLimit {
+		return MemoryListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRequest, maxMemoryListLimit)
+	}
+	if kind != "" && kind != "fact" && kind != "insight" && kind != "thought" {
+		return MemoryListResponse{}, fmt.Errorf("%w: kind must be fact, insight or thought", ErrInvalidRequest)
+	}
 	q := core.MemoryQuery{Kind: kind, Query: strings.TrimSpace(query), Limit: limit + 1}
 	var (
 		records []core.MemoryRecord
@@ -192,6 +199,9 @@ func (s *MemoryService) Forget(ctx context.Context, id string) (MemoryForgetResp
 
 // Correct replaces a fact with the owner's wording and returns the new fact.
 func (s *MemoryService) Correct(ctx context.Context, id string, req CorrectMemoryRequest) (MemorySummaryDTO, error) {
+	if strings.TrimSpace(req.Content) == "" {
+		return MemorySummaryDTO{}, fmt.Errorf("%w: content is required", ErrInvalidRequest)
+	}
 	record, err := s.owner.CorrectForOwner(ctx, id, req.Revision, req.Content)
 	if err != nil {
 		return MemorySummaryDTO{}, err

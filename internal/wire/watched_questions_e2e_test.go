@@ -2,13 +2,11 @@ package wire
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/settings"
 )
@@ -29,7 +27,6 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	c := h.open(t, cfg)
 	defer c.Close()
 	registerPushInstallation(t, c, "fid_phone")
-	client := newPairedClient(t, c)
 	thread, err := c.threads.CreateThread(ctx, "Qwen")
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +52,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	if !question.Question || question.State != "active" || question.ThreadID != thread.ID || question.Title != "Qwen 4 发布了吗" {
 		t.Fatalf("watched question = %+v", question)
 	}
-	var now api.NowResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/now", nil), http.StatusOK, &now)
+	now := loadNow(t, c)
 	if len(now.Concerns) != 1 || now.Concerns[0].Title != "Qwen 4 发布了吗" {
 		t.Fatalf("now page concerns = %+v", now.Concerns)
 	}
@@ -115,9 +111,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 			t.Fatalf("the wake lacks %q:\n%s", want, wake)
 		}
 	}
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
-	lines := messageLines(listed)
+	lines := messageLines(listMessages(t, c, thread.ID))
 	if len(lines) < 3 || lines[0] != "user:Qwen 4 还没出吗？" || lines[1] != "assistant:还没有。这件事我会留意，有变化告诉你。" || lines[len(lines)-1] != "assistant:Qwen 4 今天发布了：https://example.com/qwen4" {
 		t.Fatalf("messages = %v", lines)
 	}

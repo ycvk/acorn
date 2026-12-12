@@ -3,14 +3,10 @@ package wire
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
 )
 
 // TestViewsShowUnderTheReply has the agent get a view rejected with what to
@@ -38,15 +34,13 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
 	ctx := context.Background()
 	thread, err := c.threads.CreateThread(ctx, "eino")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var run api.CreateRunResponse
-	client.postJSON(t, "/v1/threads/"+thread.ID+"/runs", map[string]any{"client_id": core.NewActionID(), "input": "比较一下 eino 最近几个版本"}, http.StatusCreated, &run)
+	run := sendMessage(t, c, thread.ID, "比较一下 eino 最近几个版本", sendStarted)
 	waitRunStatus(t, c, run.Run.ID, "completed")
 
 	if tools := requestTools(provider.request(0)); !slices.Contains(tools, "show_view") || !slices.Contains(tools, "update_view") || slices.Contains(tools, "tool_search") {
@@ -56,8 +50,7 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 		t.Fatalf("the model saw %q for the broken view", rejected)
 	}
 
-	var listed api.MessageListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.ID+"/messages", nil), http.StatusOK, &listed)
+	listed := listMessages(t, c, thread.ID)
 	if len(listed.Items) != 2 {
 		t.Fatalf("messages = %+v", listed.Items)
 	}
@@ -70,8 +63,7 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 		t.Fatalf("view = %+v (components %s, data %s)", view, view.Components, view.Data)
 	}
 
-	var detail api.RunDetailDTO
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/runs/"+run.Run.ID+"/detail", nil), http.StatusOK, &detail)
+	detail := runDetail(t, c, run.Run.ID)
 	var announced []string
 	for _, event := range detail.Events {
 		if event.Type != "view.shown" {
@@ -95,7 +87,7 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 		t.Fatalf("view.shown events announce %v, want [%s]", announced, view.ID)
 	}
 
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/"+thread.ID, nil), http.StatusNoContent, nil)
+	deleteThread(t, c, thread.ID)
 	if views, err := c.store.ThreadViews(ctx, thread.ID); err != nil || len(views) != 0 {
 		t.Fatalf("views after the thread was deleted = %+v, %v", views, err)
 	}

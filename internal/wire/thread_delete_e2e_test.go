@@ -2,14 +2,12 @@ package wire
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 )
 
@@ -46,20 +44,26 @@ func TestDeletingAThreadForgetsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	client := newPairedClient(t, c)
+	services := c.Services()
+	ctx := context.Background()
 
 	gone := ownerSaid(t, c, "session-tea", "run-tea", "我只喝乌龙茶", "只喝乌龙茶")
 	kept := ownerSaid(t, c, "session-run", "run-run", "我每周跑三次步", "每周跑三次步")
 
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/session-tea", nil), http.StatusNoContent, nil)
+	if err := services.Threads.DeleteThread(ctx, "session-tea"); err != nil {
+		t.Fatalf("delete thread: %v", err)
+	}
 
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/threads/session-tea", nil), http.StatusNotFound, nil)
-	var list api.MemoryListResponse
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/memories", nil), http.StatusOK, &list)
+	_, err = services.Threads.GetThread(ctx, "session-tea")
+	wantErr(t, "read the deleted thread", err, core.ErrSessionNotFound)
+	list, err := services.Memories.List(ctx, "", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := memoryIDs(list); !slices.Equal(got, []string{kept.ID}) {
 		t.Fatalf("memories after deleting the thread = %v, want only %s (forgot %s)", got, kept.ID, gone.ID)
 	}
-	client.do(t, httptest.NewRequest(http.MethodGet, "/v1/memories/"+gone.ID, nil), http.StatusNotFound, nil)
+	wantMemoryGone(t, c, gone.ID)
 	if _, err := c.store.LoadRun(context.Background(), "run-tea"); err == nil {
 		t.Fatal("the deleted thread's run is still stored")
 	}
@@ -70,5 +74,5 @@ func TestDeletingAThreadForgetsIt(t *testing.T) {
 	if !slices.Contains(exclusion.RecordIDs, gone.ID) || slices.Contains(exclusion.RecordIDs, kept.ID) {
 		t.Fatalf("excluded records = %v", exclusion.RecordIDs)
 	}
-	client.do(t, httptest.NewRequest(http.MethodDelete, "/v1/threads/session-tea", nil), http.StatusNotFound, nil)
+	wantErr(t, "delete the thread again", services.Threads.DeleteThread(ctx, "session-tea"), core.ErrSessionNotFound)
 }

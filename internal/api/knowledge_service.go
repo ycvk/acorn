@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -71,6 +72,9 @@ type KnowledgeNoteDTO struct {
 
 // ListNotes searches with query, or lists notes under prefix by update time.
 func (s *KnowledgeService) ListNotes(ctx context.Context, query, prefix string, limit int) (KnowledgeNoteListResponse, error) {
+	if limit < 1 || limit > maxKnowledgeListLimit {
+		return KnowledgeNoteListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRequest, maxKnowledgeListLimit)
+	}
 	var (
 		hits []core.KnowledgeHit
 		err  error
