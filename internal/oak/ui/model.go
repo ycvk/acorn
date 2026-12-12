@@ -129,10 +129,24 @@ func newModel(services oakapi.Services) *model {
 	return m
 }
 
-// refreshList reads the list off the main thread, and again after
-// listRefreshInterval once it has it. An opened thread whose latest run is
-// not the one it follows, as a run something else started, is followed.
+// refreshList reads the list now, and again every listRefreshInterval.
 func (m *model) refreshList() {
+	m.readListThen(func() {
+		if m.ctx.Err() == nil {
+			m.after(listRefreshInterval, m.refreshList)
+		}
+	})
+}
+
+// reloadList reads the list now, as after the owner changed it.
+func (m *model) reloadList() {
+	m.readListThen(func() {})
+}
+
+// readListThen reads the list off the main thread, then sets it and calls
+// then on the main thread. An opened thread whose latest run is not the one
+// it follows, as a run something else started, is followed.
+func (m *model) readListThen(then func()) {
 	go func() {
 		items, err := m.readList()
 		m.post(func() {
@@ -147,9 +161,7 @@ func (m *model) refreshList() {
 					m.follow(st)
 				}
 			}
-			if m.ctx.Err() == nil {
-				m.after(listRefreshInterval, m.refreshList)
-			}
+			then()
 		})
 	}()
 }

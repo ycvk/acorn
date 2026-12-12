@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,6 +45,12 @@ type oak struct {
 	started   chan struct{}
 	container *wire.Container
 	workers   sync.WaitGroup
+	// mu guards the window and the thread whose notification the owner
+	// clicked last, which the window shows once it opens.
+	mu      sync.Mutex
+	window  *mygo.Window
+	app     *oakui.App
+	clicked string
 }
 
 func main() {
@@ -52,6 +59,12 @@ func main() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	app := &oak{ctx: ctx, cancel: cancel, started: make(chan struct{})}
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleWindowMenu},
+	}))
+	mygo.App.OnNotificationClick(app.showNotified)
 	mygo.App.WhenReady(func() {
 		app.began.Store(true)
 		go app.start(os.Args[1:])
@@ -123,16 +136,69 @@ func (o *oak) open(args []string) error {
 	o.workers.Go(func() { container.MemoryWorker().Run(o.ctx) })
 	o.workers.Go(func() { container.NewsWorker().Run(o.ctx) })
 	o.workers.Go(func() { continueRuns(o.ctx, container.ContinueRuns) })
-	mygo.NewWindow(mygo.WindowOptions{
+	app := oakui.NewApp(services, oakui.Desktop{ChooseDirectory: o.chooseDirectory, Confirm: o.confirm})
+	// The window is made on the main thread, which a click on a
+	// notification needs the lock on, so it is made without the lock.
+	window := mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Oak",
 		Width:     1200,
 		Height:    800,
 		MinWidth:  720,
 		MinHeight: 480,
 		StateKey:  "main",
-		Content:   ui.View(oakui.Main(services)),
+		Content:   ui.View(app.View),
 	})
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.app, o.window = app, window
+	if o.clicked != "" {
+		app.ShowThread(o.clicked)
+	}
 	return nil
+}
+
+// showNotified brings the window to the front on the thread of a
+// notification the owner clicked; its ID starts with the thread's.
+func (o *oak) showNotified(id string) {
+	thread, _, _ := strings.Cut(id, "/")
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.clicked = thread
+	if o.app == nil {
+		return
+	}
+	o.window.Show()
+	o.window.Focus()
+	o.app.ShowThread(thread)
+}
+
+// chooseDirectory asks the owner for a repository's directory.
+func (o *oak) chooseDirectory() (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: o.parent(), Title: "选择仓库", ButtonLabel: "选择", Directory: true})
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], nil
+}
+
+// confirm asks the owner whether to take action, which cannot be undone.
+func (o *oak) confirm(message, detail, action string) (bool, error) {
+	result, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             o.parent(),
+		Type:               mygo.MessageWarning,
+		Message:            message,
+		Detail:             detail,
+		Buttons:            []string{"取消", action},
+		CancelButton:       0,
+		DestructiveButtons: []int{1},
+	})
+	return result.Button == 1, err
+}
+
+func (o *oak) parent() *mygo.Window {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.window
 }
 
 // stop ends the background work, then closes the container, which records
