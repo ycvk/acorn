@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,13 @@ import (
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/store"
 )
+
+// noServers is a host that runs no package servers.
+type noServers struct{}
+
+func (noServers) MCPServers(context.Context) ([]skills.ServerStatus, error) {
+	return nil, nil
+}
 
 type testSkillFixture struct {
 	name        string
@@ -42,13 +50,12 @@ func newSkillTestEnv(t *testing.T) skillTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := skills.NewStatus(library, db, nil)
+	status, err := skills.NewStatus(library, db, noServers{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.DefaultConfig()
 	cfg.Runtime.StorageDir = t.TempDir()
-	cfg.Workstation.URL = "http://workstation.test:8780"
 	service, err := NewSkillService(cfg, library, status, nil)
 	if err != nil {
 		t.Fatal(err)

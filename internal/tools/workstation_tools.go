@@ -7,41 +7,38 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/textedit"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
-// WorkstationService is the subset of the workstation client the shell, job,
-// files and send_file tools need.
+// WorkstationService is what the shell, job, files and send_file tools need
+// of the host that runs them.
 type WorkstationService interface {
-	StartJob(ctx context.Context, req workstation.JobStartRequest) (workstation.JobResult, error)
-	Jobs(ctx context.Context) ([]workstation.Job, error)
-	Job(ctx context.Context, id string) (workstation.Job, error)
-	JobOutput(ctx context.Context, id string, offset int64, limit int) (workstation.JobOutput, error)
-	StopJob(ctx context.Context, id string) (workstation.Job, error)
-	ReadFile(ctx context.Context, req workstation.ReadRequest) (workstation.ReadResult, error)
-	WriteFile(ctx context.Context, req workstation.WriteRequest) (workstation.WriteResult, error)
-	EditFile(ctx context.Context, req workstation.EditRequest) (workstation.EditResult, error)
+	StartJob(ctx context.Context, req local.JobStartRequest) (local.JobResult, error)
+	Jobs(ctx context.Context) ([]local.Job, error)
+	Job(ctx context.Context, id string) (local.Job, error)
+	JobOutput(ctx context.Context, id string, offset int64, limit int) (local.JobOutput, error)
+	StopJob(ctx context.Context, id string) (local.Job, error)
+	ReadFile(ctx context.Context, req local.ReadRequest) (local.ReadResult, error)
+	WriteFile(ctx context.Context, req local.WriteRequest) (local.WriteResult, error)
+	EditFile(ctx context.Context, req local.EditRequest) (local.EditResult, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 }
 
-// WorkstationToolsConfig carries the workstation behind shell, job, files and
-// send_file and the thread files send_file stores into. A nil Service
-// disables the four tools, and DisabledReason says why.
+// WorkstationToolsConfig carries the host behind shell, job, files and
+// send_file and the thread files send_file stores into.
 type WorkstationToolsConfig struct {
 	Service        WorkstationService
 	Files          core.ThreadFiles
 	Context        core.ToolCallContextBridge
 	MaxOutputBytes int
 	MaxSendBytes   int64
-	DisabledReason string
 }
 
 // defaultShellWaitSeconds is how long shell waits for a command that does
@@ -161,27 +158,11 @@ type FilesOutput struct {
 	Lines []int `json:"lines,omitempty"`
 }
 
-// workstationToolNames are the tools that work on the agent's workstation.
-var workstationToolNames = []string{"shell", "job", "files", "send_file"}
-
-// WorkstationTool reports whether the named local tool needs the workstation.
-func WorkstationTool(name string) bool {
-	return slices.Contains(workstationToolNames, name)
-}
-
 // BuildWorkstationToolSpecs returns the specs for shell, job, files and
 // send_file.
 func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, error) {
 	if cfg.Service == nil {
-		var specs []core.ToolSpec
-		for _, name := range workstationToolNames {
-			spec, err := disabledLocalSpec(name, cfg.DisabledReason)
-			if err != nil {
-				return nil, err
-			}
-			specs = append(specs, spec)
-		}
-		return specs, nil
+		return nil, errors.New("workstation tools need the host that runs them")
 	}
 	if cfg.MaxOutputBytes < 1 || cfg.MaxSendBytes < 1 {
 		return nil, errors.New("workstation tools need a positive MaxOutputBytes and MaxSendBytes")
@@ -211,7 +192,7 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Run a bash command on your own Linux workstation (Debian, user agent with passwordless sudo, internet access). Files under the home directory persist; system packages installed with apt are lost when the workstation is rebuilt. "+
 		"Every command runs as a job: shell waits up to wait_seconds for it, and a command still running then keeps running in the background, for up to %d hours, with its job_id. "+
-		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", workstation.MaxJobSeconds/3600)
+		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", local.MaxJobSeconds/3600)
 	return LocalTool("shell", description, func(ctx context.Context, input ShellInput) (ShellOutput, error) {
 		if strings.TrimSpace(input.Command) == "" {
 			return ShellOutput{}, errors.New("shell: command is required")
@@ -220,10 +201,10 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 		if input.WaitSeconds != nil {
 			wait = *input.WaitSeconds
 		}
-		if wait < 0 || wait > workstation.MaxJobWaitSeconds {
-			return ShellOutput{}, fmt.Errorf("shell: wait_seconds must be between 0 and %d", workstation.MaxJobWaitSeconds)
+		if wait < 0 || wait > local.MaxJobWaitSeconds {
+			return ShellOutput{}, fmt.Errorf("shell: wait_seconds must be between 0 and %d", local.MaxJobWaitSeconds)
 		}
-		got, err := cfg.Service.StartJob(ctx, workstation.JobStartRequest{
+		got, err := cfg.Service.StartJob(ctx, local.JobStartRequest{
 			Command:        input.Command,
 			Dir:            input.Dir,
 			WaitSeconds:    wait,
@@ -294,7 +275,7 @@ func buildJobTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	})
 }
 
-func jobView(job workstation.Job) JobView {
+func jobView(job local.Job) JobView {
 	return JobView{ID: job.ID, Command: job.Command, State: job.State, ExitCode: job.ExitCode, Note: job.Note, StartedAt: job.StartedAt, EndedAt: job.EndedAt, OutputBytes: job.OutputBytes, OutputPath: job.OutputPath, OutputGone: job.OutputGone}
 }
 
@@ -303,19 +284,19 @@ func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	return LocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
 		switch input.Action {
 		case "read":
-			got, err := cfg.Service.ReadFile(ctx, workstation.ReadRequest{Path: input.Path, MaxBytes: cfg.MaxOutputBytes})
+			got, err := cfg.Service.ReadFile(ctx, local.ReadRequest{Path: input.Path, MaxBytes: cfg.MaxOutputBytes})
 			if err != nil {
 				return FilesOutput{}, err
 			}
 			return FilesOutput{Path: got.Path, Content: got.Content, Size: got.Size, Truncated: got.Truncated}, nil
 		case "write":
-			got, err := cfg.Service.WriteFile(ctx, workstation.WriteRequest{Path: input.Path, Content: input.Content})
+			got, err := cfg.Service.WriteFile(ctx, local.WriteRequest{Path: input.Path, Content: input.Content})
 			if err != nil {
 				return FilesOutput{}, err
 			}
 			return FilesOutput{Path: got.Path, Bytes: got.Bytes}, nil
 		case "edit":
-			got, err := cfg.Service.EditFile(ctx, workstation.EditRequest{Path: input.Path, Edits: TextEdits(input.Edits)})
+			got, err := cfg.Service.EditFile(ctx, local.EditRequest{Path: input.Path, Edits: TextEdits(input.Edits)})
 			if err != nil {
 				return FilesOutput{}, err
 			}

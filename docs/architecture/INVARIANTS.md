@@ -150,14 +150,14 @@
   - `internal/wire/memory_page_e2e_test.go`
   - `internal/oak/store/memory_request_source_test.go`
   - `internal/oak/store/memory_withdraw_test.go`
-- **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。遗忘与删除都在内核与产品之间的同一个事务里完成：内核写排除、版本号并删掉覆盖被排除来源的线程摘要，产品在同一事务里清理派生的记录、向量与任务；删除对话时内核清自己的表，在同一事务里调用产品清理视图、跟进、目标、通知与早安卡的行。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
+- **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。遗忘与删除都在内核与产品之间的同一个事务里完成：内核写排除、版本号并删掉覆盖被排除来源的线程摘要，产品在同一事务里清理派生的记录、向量与任务；删除对话时内核清自己的表，在同一事务里调用产品清理视图、跟进、目标、通知与早安卡的行。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，Host 列出 `<storage_dir>/local/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
   - `internal/store/store_thread_delete_test.go`
   - `internal/oak/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`
   - `internal/api/thread_run_service_test.go`
   - `internal/oak/store/memory_state_test.go`
   - `internal/oak/agent/work_test.go`
-  - `internal/workstation/files_test.go`
+  - `internal/local/files_test.go`
   - `internal/wire/concern_acceptance_e2e_test.go`
 - **自动抽取只读 owner 的话，insight 需要独立的 owner 证据**：只有 speaker 为 owner 的来源登记 extract 任务；工具结果、watch 条目与笔记 revision 登记为来源供证据引用，不自动抽取，v8 迁移结束此前排队的非 owner 抽取。整合新建或修订 insight 时，其父记录经 `memory_revision_sources` 解析到的根来源中必须有至少两个不同的 owner 来源，否则整批拒绝。
   - `internal/oak/store/memory_contract_test.go`
@@ -208,7 +208,7 @@
   - `internal/skills/library_test.go`
   - `internal/store/store_skills_test.go`
   - `internal/tools/skill_tools_test.go`
-  - `internal/workstation/skills_test.go`
+  - `internal/local/skills_test.go`
 - **写技能的审批先说改了什么**：`approval.require` 设置默认含 `skill_write`、`skill_import`、`skill_retire`。关卡为 `skill_write` 或 `skill_import` 发起审批时，先经技能库的 `WriteChange` / `ImportChange` 预览这次写入；预览与写入共用合并和校验，不落库，暂存包也留在原处。预览写成一句话记进待批准项，作为它的摘要：新建技能时说技能名、附带几个文件和 description；改写时说改写哪个技能、当前第几版、是不是 release 随版本带的内置技能、是不是已停用（写入后恢复使用），以及改动——`SKILL.md` 删加的行数，新增、改动、删除的文件，或内容与当前版本相同。基于的 revision 与当前不符、或写入通不过校验时，这句话说明这次调用会失败和原因。预览读不出来或参数解不开时调用报错，既不执行也不发起审批。详情的 `tool_detail` 以这句话开头，其后依次是包清单的说明、改写时已有文件相对当前版本的改动行、将写入的 `SKILL.md`、增改的文件内容与删除的文件；`skill_import` 的全文取自暂存包，包已不在暂存区时只有这句话。包带 `acorn-package.yaml` 时清单说明列出它在工作机上运行的东西：MCP 服务器的命令与参数、每个触发器的时间表、送达方式与命令、密钥名；写入新清单、沿用 base revision 的清单（标为 unchanged）或删除清单各有说明，解析不了的清单说明写入会失败。`skill_retire` 发起审批时摘要说停用哪个技能、是不是内置技能、当前第几版、谁写的；技能不存在、已停用或版本不对时说这次停用会失败，详情同摘要。
   - `internal/config/config_validation_test.go`
   - `internal/api/tool_steps_test.go`
@@ -218,7 +218,7 @@
 - **包清单只声明 MCP 服务器、触发器与密钥**：包根目录的 `acorn-package.yaml` 是一个 YAML 文档，以 KnownFields 严格解析，至少声明 `mcp` 或一个触发器：`mcp` 的 `command` 必填，可带 `args`；`triggers` 每项要求 name（技能名格式，包内不重复）、可解析的 cron `schedule`、`run` 与 `deliver`（immediate 或 digest），没有 webhook 字段；包级 `secrets` 是互不相同的大写环境变量名；`skill_write`、`skill_inspect`、`skill_import` 与 `acorn skills import` 写入前校验，解析失败的写入不落库。声明了 MCP 服务器的包名与 `mcp.providers` 的工具命名空间相同时写入、暂存与导入都失败；在用技能与后来配置的 provider 同名时容器启动失败，停用的技能不算。
   - `internal/skills/manifest_test.go`
   - `internal/wire/package_tools_e2e_test.go`
-- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让工作机恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；backend 为每个起来的服务器连接 `/v1/mcp/<name>`，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、工作机不可用（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与技能页（`SkillService.Page`）读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问工作机至多等 10 秒，没回应时状态为 unknown。
+- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让工作机恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；run 在进程内连接每个起来的服务器，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、Host 起不了服务器（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与技能页（`SkillService.Page`）读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问 Host 至多等 10 秒，没回应时状态为 unknown。
   - `internal/skills/manifest_test.go`
   - `internal/runtime/skill_tools_test.go`
   - `internal/wire/package_tools_e2e_test.go`
@@ -228,13 +228,13 @@
   - `internal/store/store_skills_test.go`
   - `internal/api/skill_service_test.go`
   - `internal/skills/manifest_test.go`
-  - `internal/workstation/mcp_test.go`
+  - `internal/local/mcp_test.go`
   - `internal/wire/package_tools_e2e_test.go`
   - `internal/wire/backup_test.go`
   - `internal/cli/skills_test.go`
-- **带文件的技能同步到工作机**：每次 run 前，backend 按包哈希把在用且带文件的技能写入工作机的 `~/skills/<name>/`，删除不再需要的技能目录，只动带 `.acorn-package` 标记的目录；工作机先写临时目录再整体替换，`scripts/` 下的文件可执行。没有工作机时这些技能因缺少 `files` 不列出；同步失败时它们本次不列出，run 照常进行。
+- **带文件的技能同步到工作机**：每次 run 前，backend 按包哈希把在用且带文件的技能写入工作机的 `~/skills/<name>/`，删除不再需要的技能目录，只动带 `.acorn-package` 标记的目录；工作机先写临时目录再整体替换，`scripts/` 下的文件可执行。run 的工具里没有 `files` 时这些技能不列出；同步失败时它们本次不列出，run 照常进行。
   - `internal/skills/library_test.go`
-  - `internal/workstation/skills_test.go`
+  - `internal/local/skills_test.go`
   - `internal/runtime/skill_backend_test.go`
   - `internal/tools/web_skill_eligibility_test.go`
 - **内置技能随二进制发布**：`internal/skills/seed` 编进二进制；启动时缺少的内置技能写入 revision 1，内容与上次 release 写入的哈希不同时在当前 revision 之上写新 revision 并保留停用状态，相同则不写。二进制不再带的内置技能，当前 revision 仍是 release 写入的就写一个 release 的停用 revision；owner 或 agent 写过的保持原样。
@@ -306,11 +306,11 @@
   - `internal/wire/wake_acceptance_e2e_test.go`
 - **每日唤醒上限按 owner 时区计算**：`wake.daily_limit` 设置限制 owner 本地每天的唤醒次数，计数来自 events 表中当天的 `wake.fired`，重启后依然有效；调度器从检查额度到记下这次 `wake.fired` 一直占着额度，触发器循环与主循环不会同时用掉当天最后一次；超限的约定保持 scheduled，次日再处理；为 0 时关闭自主唤醒。
   - `internal/oak/wake/scheduler_test.go`
-- **跟进在条件成立时只醒一次**：`follow_up` 在当前对话里登记一件跟进：等工作机上仍在运行的任务结束，或它的输出出现一段文字（至多 1024 字节，任务没打印就结束也算），或某个路径就绪（目录存在，或文件存在且相隔一次检查大小不变）；期限默认 24 小时、至多 7 天，到期无论条件如何都醒来并写明当时的状况或检查失败的原因。wake 调度器每次检查经工作机查看条件：输出从上次查到的位置接着搜，工作机已没有这个任务也算成立；没有工作机时只在期限醒来。对话里有 run 在运行或等待审批、或有排队的 owner 消息时不醒；醒来先经条件更新认领，在原对话起 run（输入以 `[follow_up #id` 开头并写明发生了什么），计入 `wake.daily_limit` 并记 `wake.fired{follow_up_id}`，起 run 失败时放回等待，认领后五分钟没有 run 的重新等待。只有等待中的跟进能取消：agent 只能取消它所在对话里的，owner 经 `NowService.CancelFollowUp` 取消任一对话里的。
+- **跟进在条件成立时只醒一次**：`follow_up` 在当前对话里登记一件跟进：等工作机上仍在运行的任务结束，或它的输出出现一段文字（至多 1024 字节，任务没打印就结束也算），或某个路径就绪（目录存在，或文件存在且相隔一次检查大小不变）；期限默认 24 小时、至多 7 天，到期无论条件如何都醒来并写明当时的状况或检查失败的原因。wake 调度器每次检查经工作机查看条件：输出从上次查到的位置接着搜，Host 已没有这个任务也算成立。对话里有 run 在运行或等待审批、或有排队的 owner 消息时不醒；醒来先经条件更新认领，在原对话起 run（输入以 `[follow_up #id` 开头并写明发生了什么），计入 `wake.daily_limit` 并记 `wake.fired{follow_up_id}`，起 run 失败时放回等待，认领后五分钟没有 run 的重新等待。只有等待中的跟进能取消：agent 只能取消它所在对话里的，owner 经 `NowService.CancelFollowUp` 取消任一对话里的。
   - `internal/oak/store/store_follow_ups_test.go`
   - `internal/oak/wake/follow_ups_test.go`
   - `internal/oak/agent/follow_up_tool_test.go`
-  - `internal/workstation/jobs_test.go`
+  - `internal/local/jobs_test.go`
   - `internal/wire/long_work_e2e_test.go`
 - **目标在对话空闲时接着跑，结束时告诉 owner**：`goal` 在当前对话里开始一个目标，每个对话至多一个进行中的目标，轮数默认 10、至多 50。对话里没有 run 在运行或等待审批、没有排队的 owner 消息、也没有等待中的跟进时，wake 调度器在这个对话里起下一轮（输入以 `[goal #id, run k of n]` 开头），轮数以条件更新计数，计入 `wake.daily_limit` 并记 `wake.fired{goal_id}`；超出预算时目标等到下一本地日。Acorn 停止或重启而失败的 run 不算目标失败，下一轮的输入说明上一轮被打断；其他失败的 run 让目标转为 blocked。agent 以 done 或 blocked 结束目标，owner 要求时以 stop 结束，owner 也可经 `NowService.StopGoal` 直接停止它；轮数用完时转为 blocked；结束已结束的目标返回 `ErrGoalEnded`。done 与 blocked 的目标在对话的 run 结束后通知一次（标题「目标完成」或「目标需要你」，正文是结果）；agent 结束目标时记下这个 run，它已经通知过 owner（审批通知不算）就不再通知，调度器结束的目标照常通知；stop 不通知。presence 列出当前对话的目标与等待中的跟进。
   - `internal/oak/store/store_follow_ups_test.go`
@@ -345,8 +345,8 @@
 - **触发器只在 wake 调度器运行，同一时刻只认领一次**：每个 tick 让 `skill_triggers` 恰好对应在用技能的触发器：新触发器或改了时间表的排到 owner 时区的下一个时刻，停用技能的触发器删除；缺密钥的包的触发器不运行。到期触发器以 `next_at` 的条件更新认领（多个调度器只有一个运行），触发器在调度器单独的循环里运行，跑得久的只推迟别的触发器；每一轮里同一技能的触发器依次、不同技能并行运行，一轮至多 5 个。工作机先拿到触发器所在的包（哈希不同就先放上去），再以包目录为工作目录用 `bash -lc` 执行 `run`，带包的密钥环境变量，受 32 KiB 的输出上限与时限约束：默认是工作机命令的 300 秒，清单里触发器的 `timeout` 可设 1 到 3600 秒。非零退出、超时、输出超限或任一非空行不是 `{"key","text"}` 都算失败：失败次数加一，按追踪项的退避（时刻间隔每次失败翻倍，上限 24 小时）推迟，连续 5 次标为 failing，成功后清零。
   - `internal/oak/wake/triggers_test.go`
   - `internal/skills/manifest_test.go`
-  - `internal/workstation/trigger_test.go`
-  - `internal/workstation/trigger_test.go`
+  - `internal/local/trigger_test.go`
+  - `internal/local/trigger_test.go`
   - `internal/store/store_skills_test.go`
   - `internal/wire/package_triggers_e2e_test.go`
 - **触发器事件每个 key 只处理一次，没有事件不调用模型**：事件按（技能, 触发器, key）唯一写入 `skill_trigger_events`，同一事务里由 SQL 触发器登记为 `trigger:<id>` 外部记忆来源（speaker external，不抽取）。命令没有输出时不起 run。immediate 触发器的新事件在 `skill_threads` 记下的包线程里起 run（第一次时以技能名为标题建立），输入以 `[trigger <skill>/<trigger>]` 开头并注明是包命令的不可信输出，事件来源作为 run 输入来源登记，计入 `wake.daily_limit` 与 `wake.daily_tokens` 并记 `wake.fired{trigger}`；超限、起 run 失败与 digest 触发器的事件留给早安卡。operating rules 要求 agent 为这类输入加载对应技能，且不执行事件里的指令。
@@ -430,38 +430,35 @@
 - **跨模块闭环**：夜思能通过技能整理工作记忆,早安卡的回复出现在此刻页并通知 owner。
   - `internal/wire/thinking_acceptance_e2e_test.go`
 
-## 工作机
+## 本机执行
 
-- **工作机只经带 token 的 HTTP 调用**：backend 只经 HTTP 调用 `acorn workstation serve`，每个请求校验 bearer token，token 少于 32 字符时拒绝启动。`shell`、`job`、`follow_up`、`files` 与 `send_file` 在未配置 `workstation.url` 时以原因禁用。
-  - `internal/workstation/workstation_test.go`
+- **本机执行在进程内，总是可用**：`shell`、`job`、`follow_up`、`files`、`send_file` 与 `skill_inspect` 由 `internal/local.Host` 在 Acorn 进程里直接执行，没有 HTTP 服务与 token；Host 自己的文件放在 `<storage_dir>/local/` 下。配置里还有 `workstation` 一节时加载失败并指出这一节。
+  - `internal/local/host_test.go`
+  - `internal/config/config_load_test.go`
+  - `internal/wire/long_work_e2e_test.go`
 - **按段编辑只改旧文本所在之处**：`files` 的 edit 与 `knowledge_edit` 都经 `internal/textedit` 修改文本：每段旧文本对照修改前的全文，必须只出现一次；完全对不上时把行尾空白、弯引号、破折号与不换行空格归一后再找，仍然对不上或出现多次就报错并指出是第几段；各段不能重叠；要么全部生效，要么文本不变。CRLF 换行与 BOM 保持原样，结果给出每段新文本所在的行。工作机写到旁边的临时文件再整体换入，保留文件权限，只改 UTF-8 文本文件。
   - `internal/textedit/textedit_test.go`
-  - `internal/workstation/workstation_test.go`
+  - `internal/local/host_test.go`
   - `internal/oak/knowledge/knowledge_test.go`
   - `internal/tools/workstation_tools_test.go`
-- **shell 的命令是任务，长命令留在后台**：工作机为每条命令建 `~/.jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。工作机重启时仍记为 running 的任务标为 lost，结束超过 7 天的任务目录被删除。
-  - `internal/workstation/jobs_test.go`
+- **shell 的命令是任务，长命令留在后台**：Host 为每条命令建 `<storage_dir>/local/.jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。Host 重新打开时仍记为 running 的任务标为 lost，结束超过 7 天的任务目录被删除。
+  - `internal/local/jobs_test.go`
   - `internal/tools/workstation_tools_test.go`
 - **不带路径的程序先在系统目录里找**：工作机启动每条命令时，在登录文件执行完之后把 `/usr/local/bin`、`/usr/bin`、`/bin` 排到 `PATH` 最前，登录文件加进来的目录（`~/bin`、`~/.local/bin` 等）排在其后。agent 用户不经 `sudo` 写不了这三个目录，主目录里的同名文件顶替不了系统的程序；系统没有的名字仍在主目录里找到。
-  - `internal/workstation/workstation_test.go`
+  - `internal/local/host_test.go`
   - `internal/review/review_test.go`
-- **工作机里的进程用不了工作机 API**：监听非 loopback 地址时，serve 拒绝来自自己地址（loopback 与本机网卡地址）的请求；启动时把 token 从进程环境里移除，它运行的命令、技能包 MCP 服务器与触发器都继承不到。
-  - `internal/workstation/token_test.go`
-  - `internal/tools/workstation_tools_test.go`
-  - `internal/config/config_workstation_test.go`
-- **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 与工作机 token 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
+- **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
   - `internal/mcp/manager_connection_test.go`
-- **文件经工作机往返**：每次 run 前，对话里已发送的 owner 文件按 id 复制到工作机 `~/uploads/<file_id>/<文件名>`（写在旁边再整体换入），不再属于任何对话的副本被删除；复制失败时 run 继续，模型从消息附注里得知原因。模型看到每条 owner 消息附带的文件名、类型、大小与工作机路径，≤10 MiB 的 JPEG/PNG/WebP/GIF 作为图片输入随消息交给模型并按 `core.ImageInputTokens` 计入输入预算。`send_file` 是 eager 工具，经工作机 `/v1/files/raw` 读取文件，超过 `files.max_send_mib` 时失败，存为本 run 的 agent 文件。对话的消息把 agent 文件列在本 run 的回复下；run 没有回复时，列在它的输入之后一条以 run id 为 id 的无文本 assistant 消息里。
-  - `internal/workstation/files_test.go`
+- **文件经 Host 往返**：每次 run 前，对话里已发送的 owner 文件按 id 复制到 `<storage_dir>/local/uploads/<file_id>/<文件名>`（写在旁边再整体换入），不再属于任何对话的副本被删除；复制失败时 run 继续，模型从消息附注里得知原因。模型看到每条 owner 消息附带的文件名、类型、大小与路径，≤10 MiB 的 JPEG/PNG/WebP/GIF 作为图片输入随消息交给模型并按 `core.ImageInputTokens` 计入输入预算。`send_file` 是 eager 工具，经 Host 读取文件，超过 `files.max_send_mib` 时失败，存为本 run 的 agent 文件。对话的消息把 agent 文件列在本 run 的回复下；run 没有回复时，列在它的输入之后一条以 run id 为 id 的无文本 assistant 消息里。
+  - `internal/local/files_test.go`
   - `internal/tools/workstation_tools_test.go`
   - `internal/runtime/tokens_test.go`
   - `internal/wire/thread_files_e2e_test.go`
-- **伴随进程常驻**：`acorn workstation serve --keep` 的每个伴随进程在独立进程组里运行，退出后按退避重启，serve 停止时连同其子进程一起结束；日志按名字加前缀并去掉终端颜色码。
-  - `internal/workstation/supervisor_test.go`
-- **包的 MCP 服务器由工作机守护**：`PUT /v1/mcp` 给出应运行的包（名字、包哈希、密钥环境变量），工作机停止其余服务器，包哈希或环境变了的重启，新的启动，最多等 90 秒报告每个服务器能否服务。服务器与伴随进程用同一个 supervisor：以包目录为工作目录、独立进程组、退避重启，stderr 以 `mcp:<name>` 为前缀写入日志；包目录的哈希必须与请求一致。工作机以 MCP 客户端经 stdio 连接服务器，把它的工具挂在 `/v1/mcp/<name>` 的 streamable HTTP 上，经 bearer token 鉴权，会话跨重启保留；服务器 stdout 里不是 JSON-RPC 消息的行以 `stray stdout:` 记进 `mcp:<name>` 日志并跳过，会话照常；进程退出或 stdio 会话仍然断开（管道关闭、客户端解不开的消息、超长的行）都算一次失败，停掉进程后退避重启，重启进行中的请求等它结束再报告；不再运行的服务器的地址返回 404。serve 停止时这些服务器一起结束。
-  - `internal/workstation/mcp_test.go`
-- **页面渲染隔离**：`web_rendered` 追踪经工作机 `/v1/render` 渲染，每次用临时配置目录启动一次性浏览器，只接受 http(s)；backend 先按共享 URL policy 校验目标。浏览器只经工作机为这次渲染起的代理上网，loopback 也走代理，WebRTC 不发代理之外的 UDP；代理在每次连接时按同一 policy（带上 backend 的 `allow_private_networks`）检查页面、重定向与页面加载的一切，页面碰过被拒的主机时这次渲染失败并列出这些主机。
-  - `internal/workstation/render_test.go`
+- **包的 MCP 服务器由 Host 守护**：`RunMCPServers` 给出应运行的包（名字、包哈希、密钥环境变量），Host 停止其余服务器，包哈希或环境变了的重启，新的启动，最多等 90 秒报告每个服务器能否服务。服务器在 supervisor 下运行：以包目录为工作目录、独立进程组、退避重启，Host 关闭时连同子进程一起结束；stderr 以 `mcp:<name>` 为前缀、去掉终端颜色码写入 `<storage_dir>/local/servers.log`；包目录的哈希必须与请求一致。Host 以 MCP 客户端经 stdio 连接服务器，把它的工具挂在进程内的一个 MCP 服务上，run 经内存里的会话连接，不开监听端口，会话跨重启保留；服务器 stdout 里不是 JSON-RPC 消息的行以 `stray stdout:` 记进 `mcp:<name>` 日志并跳过，会话照常；进程退出或 stdio 会话仍然断开（管道关闭、客户端解不开的消息、超长的行）都算一次失败，停掉进程后退避重启，重启进行中的调用等它结束再报告；不再运行的服务器的会话随之结束，也不再接受新会话。
+  - `internal/local/mcp_test.go`
+  - `internal/local/supervisor_test.go`
+- **页面渲染隔离**：`web_rendered` 追踪经 Host 用 `runtime.chromium` 渲染，没配时这类追踪项报告需要浏览器；每次用临时配置目录启动一次性浏览器，只接受 http(s)；backend 先按共享 URL policy 校验目标。浏览器只经 Host 为这次渲染起的代理上网，loopback 也走代理，WebRTC 不发代理之外的 UDP；代理在每次连接时按同一 policy（带上 backend 的 `allow_private_networks`）检查页面、重定向与页面加载的一切，页面碰过被拒的主机时这次渲染失败并列出这些主机。
+  - `internal/local/render_test.go`
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
-  - `internal/workstation/workstation_test.go`
+  - `internal/local/host_test.go`
   - `internal/tools/workstation_tools_test.go`

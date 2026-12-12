@@ -51,8 +51,8 @@ type SkillReader interface {
 	SkillLoadsSince(ctx context.Context, since time.Time) (map[string]int, error)
 }
 
-// Config holds the scheduler's dependencies; every field but Backups and
-// Workstation is required.
+// Config holds the scheduler's dependencies; every field but Backups is
+// required.
 type Config struct {
 	Routines    domain.RoutineStore
 	Store       domain.ActivityStore
@@ -72,12 +72,11 @@ type Config struct {
 	// Stories tells idle thought which concerns follow a briefing story.
 	Stories  domain.StoryMessageLister
 	Triggers core.TriggerStore
-	// FollowUps wake the agent on what happens on its workstation, and Goals
-	// continue its conversations.
+	// FollowUps wake the agent on what happens to its jobs and files, and
+	// Goals continue its conversations.
 	FollowUps domain.FollowUpStore
 	Goals     domain.GoalStore
-	// Workstation is where follow-ups are checked; nil when none is
-	// configured, and follow-ups then wake the agent at their deadline.
+	// Workstation is where follow-ups are checked.
 	Workstation Workstation
 	Clock       func() time.Time
 	// Settings gives each tick the owner's time zone, the times of the
@@ -141,6 +140,8 @@ func NewScheduler(cfg Config) (*Scheduler, error) {
 		return nil, errors.New("wake scheduler: Triggers is required")
 	case cfg.FollowUps == nil || cfg.Goals == nil:
 		return nil, errors.New("wake scheduler: FollowUps and Goals are required")
+	case cfg.Workstation == nil:
+		return nil, errors.New("wake scheduler: Workstation is required")
 	case cfg.Clock == nil:
 		return nil, errors.New("wake scheduler: Clock is required")
 	case cfg.Settings == nil:

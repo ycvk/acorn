@@ -3,7 +3,6 @@ package wire
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 const packageSecret = "fixture-secret-0b5e"
@@ -41,17 +39,9 @@ func requestToolNames(request map[string]any) []string {
 // approval.
 func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "mcp-fixture")
-	if out, err := exec.Command("go", "build", "-o", binary, "../workstation/testdata/mcp_server").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", binary, "../local/testdata/mcp_server").CombinedOutput(); err != nil {
 		t.Fatalf("build MCP fixture: %v\n%s", err, out)
 	}
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(&strings.Builder{})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
-	defer ws.Close()
 	provider := &fakeOpenAI{replies: []string{
 		textReply("还没有这个工具"),
 		toolCallChunk("call_echo", "mcp__fixture__echo", map[string]string{"text": "你好"}),
@@ -60,7 +50,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken))
+	cfg := writeTestConfig(t, server.URL, "")
 	ctx := context.Background()
 	c, err := NewContainer(ctx, cfg)
 	if err != nil {
@@ -179,13 +169,9 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if slices.ContainsFunc(requestToolNames(provider.request(3)), func(n string) bool { return strings.HasPrefix(n, "mcp__fixture__") }) {
 		t.Fatalf("a retired skill's tools reached the model: %v", requestToolNames(provider.request(3)))
 	}
-	client, err := buildWorkstationClient(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		running, err := client.MCPServers(ctx)
+		running, err := c.local.MCPServers(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

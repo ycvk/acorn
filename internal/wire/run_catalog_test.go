@@ -70,7 +70,7 @@ func TestCapabilitySnapshotListsEveryNativeTool(t *testing.T) {
 	for _, item := range snapshot.Tools {
 		seen[item.Name]++
 	}
-	want := agent.ToolNames(true)
+	want := agent.ToolNames()
 	for _, spec := range tools.ConfiguredLocalSpecs() {
 		want = append(want, spec.Name)
 	}

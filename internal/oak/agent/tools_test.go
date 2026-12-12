@@ -138,7 +138,7 @@ func TestRegisterToolsDisablesNotifyOwnerWithReason(t *testing.T) {
 // Sub-runs keep the tools that look things up, never those that reach the
 // owner or change the agent's records.
 func TestSubRunsKeepTheLookupTools(t *testing.T) {
-	extension, err := New(Config{Store: struct{ Store }{}, Memory: struct{ Memory }{}, Clock: time.Now})
+	extension, err := New(Config{Store: struct{ Store }{}, Memory: struct{ Memory }{}, Work: struct{ WorkHost }{}, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

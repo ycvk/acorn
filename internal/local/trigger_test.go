@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"encoding/json"
@@ -11,7 +11,7 @@ import (
 )
 
 func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	ctx := t.Context()
 	files := []core.SkillFile{
 		{Path: skills.ManifestFileName, Content: []byte("triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.sh --above 100\n    deliver: immediate\nsecrets: [PRICE_TOKEN]\n")},
@@ -38,10 +38,10 @@ func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 	}
 
 	for want, bad := range map[string]skills.TriggerRun{
-		"at hash-1, not hash-0":   {Skill: "price-watch", Hash: "hash-0", Trigger: "price", TimeoutSeconds: 10, MaxOutputBytes: 4096},
-		"has no trigger weekly":   {Skill: "price-watch", Hash: "hash-1", Trigger: "weekly", TimeoutSeconds: 10, MaxOutputBytes: 4096},
-		"holds no package other":  {Skill: "other", Hash: "hash-1", Trigger: "price", TimeoutSeconds: 10, MaxOutputBytes: 4096},
-		"timeout_seconds must be": {Skill: "price-watch", Hash: "hash-1", Trigger: "price", MaxOutputBytes: 4096},
+		"at hash-1, not hash-0":         {Skill: "price-watch", Hash: "hash-0", Trigger: "price", TimeoutSeconds: 10, MaxOutputBytes: 4096},
+		"has no trigger weekly":         {Skill: "price-watch", Hash: "hash-1", Trigger: "weekly", TimeoutSeconds: 10, MaxOutputBytes: 4096},
+		"no package other is installed": {Skill: "other", Hash: "hash-1", Trigger: "price", TimeoutSeconds: 10, MaxOutputBytes: 4096},
+		"timeout_seconds must be":       {Skill: "price-watch", Hash: "hash-1", Trigger: "price", MaxOutputBytes: 4096},
 	} {
 		if _, err := client.RunTrigger(ctx, bad); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: err = %v", want, err)
@@ -49,9 +49,9 @@ func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 	}
 }
 
-// A trigger may run as long as the workstation lets any command run.
+// A trigger may run as long as the host lets any command run.
 func TestTriggerTimeoutsStayWithinTheWorkstationLimit(t *testing.T) {
 	if skills.MaxTriggerTimeoutSeconds != MaxTimeoutSeconds {
-		t.Fatalf("manifest timeouts go up to %d seconds, the workstation runs commands up to %d", skills.MaxTriggerTimeoutSeconds, MaxTimeoutSeconds)
+		t.Fatalf("manifest timeouts go up to %d seconds, the host runs commands up to %d", skills.MaxTriggerTimeoutSeconds, MaxTimeoutSeconds)
 	}
 }

@@ -2,20 +2,22 @@ package wire
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/history"
+	"github.com/ycvk/acorn/internal/local"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/webaccess"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // kernel is the kernel's part of a container. openKernel and kernel.start
@@ -26,8 +28,10 @@ type kernel struct {
 	clock         func() time.Time
 	skills        *skills.Library
 	packageStatus *skills.Status
-	// workstation and triggers are nil without a workstation.
-	workstation   *workstation.Client
+	// local runs the agent's commands and files; its packages' servers log
+	// to localLog.
+	local         *local.Host
+	localLog      *os.File
 	triggers      *skills.TriggerRunner
 	bridge        core.ToolCallContextBridge
 	runController *runtime.RunController
@@ -75,7 +79,8 @@ type kernelHooks struct {
 }
 
 // openKernel builds what the kernel's runs share before the agent joins: the
-// skills, the workstation, web access and the run controller.
+// skills, the host that runs commands, web access and the run controller.
+// The caller closes the kernel's host once it is built.
 func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock func() time.Time) (*kernel, error) {
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
@@ -99,7 +104,7 @@ func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock f
 	if err != nil {
 		return nil, err
 	}
-	client, err := buildWorkstationClient(cfg)
+	host, log, err := openLocal(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +112,8 @@ func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock f
 		store:         k,
 		clock:         clock,
 		skills:        library,
-		workstation:   client,
+		local:         host,
+		localLog:      log,
 		bridge:        runtime.NewContextBridge(),
 		runController: runtime.NewRunController(),
 		counter:       counter,
@@ -115,32 +121,25 @@ func openKernel(ctx context.Context, cfg *config.Config, k *store.Store, clock f
 		policy:        policy,
 	}
 	kn.forgetBarrier = memoryForgetBarrier(kn.runController, k)
-	var reporter skills.ServerReporter
-	if client != nil {
-		reporter = client
-		if kn.triggers, err = skills.NewTriggerRunner(library, client, workstation.CommandTimeoutSeconds, workstation.CommandOutputBytes); err != nil {
-			return nil, err
-		}
+	if kn.triggers, err = skills.NewTriggerRunner(library, host, local.CommandTimeoutSeconds, local.CommandOutputBytes); err != nil {
+		return nil, errors.Join(err, kn.closeLocal())
 	}
-	if kn.packageStatus, err = skills.NewStatus(library, k, reporter); err != nil {
-		return nil, err
+	if kn.packageStatus, err = skills.NewStatus(library, k, host); err != nil {
+		return nil, errors.Join(err, kn.closeLocal())
 	}
 	return kn, nil
+}
+
+// closeLocal stops the host's jobs and servers, then closes their log.
+func (kn *kernel) closeLocal() error {
+	kn.local.Close()
+	return kn.localLog.Close()
 }
 
 // start registers the kernel's tools and the agent's, builds the runtime and
 // the kernel's services.
 func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
-	skillDeps := tools.SkillToolDeps{Library: kn.skills, Context: kn.bridge, Settings: hooks.Settings, PackagesDisabledReason: noWorkstation}
-	var (
-		skillPackages skills.PackageHost
-		skillServers  runtime.SkillServerHost
-		uploads       runtime.UploadHost
-	)
-	if kn.workstation != nil {
-		skillDeps.Packages, skillDeps.PackagesDisabledReason = kn.workstation, ""
-		skillPackages, skillServers, uploads = kn.workstation, kn.workstation, kn.workstation
-	}
+	skillDeps := tools.SkillToolDeps{Library: kn.skills, Packages: kn.local, Context: kn.bridge, Settings: hooks.Settings}
 	registry := tools.NewToolRegistry()
 	if err := tools.RegisterNativeTools(registry, tools.NativeToolDeps{
 		ArtifactService: kn.store,
@@ -171,15 +170,15 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 		Config:          cfg,
 		Store:           kn.store,
 		Files:           kn.store,
-		Uploads:         uploads,
+		Uploads:         kn.local,
 		Skills:          kn.skills,
-		SkillPackages:   skillPackages,
-		SkillServers:    skillServers,
+		SkillPackages:   kn.local,
+		SkillServers:    kn.local,
 		ArtifactService: kn.store,
 		ToolRegistry:    registry,
 		Sources:         hooks.Sources,
 		History:         threads,
-		Workstation:     buildWorkstationTools(cfg, kn.workstation, kn.store, kn.bridge),
+		Workstation:     buildWorkstationTools(cfg, kn.local, kn.store, kn.bridge),
 		Reviewer:        actionReviewer,
 		Describer:       tools.ApprovalDescriber{Skills: kn.skills},
 		Clock:           kn.clock,

@@ -2,8 +2,6 @@ package wire
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -16,7 +14,6 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // TestPinnedPanelsTakeTheirTriggersViewData has the agent show the latest
@@ -26,14 +23,6 @@ import (
 // fails the trigger and leaves the panel as it was, and an unpinned view is
 // no longer fed.
 func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
-	defer ws.Close()
 	latest := map[string]any{"title": "eino 最新版本", "source": "repo-releases/check", "components": []any{
 		map[string]any{"id": "root", "component": "Column", "children": []any{"version", "notes"}},
 		map[string]any{"id": "version", "component": "Text", "variant": "title", "text": map[string]any{"path": "/latest"}},
@@ -45,7 +34,8 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), briefingOff)
+	cfg := writeTestConfig(t, server.URL, "", briefingOff)
+	home := localHome(t, cfg)
 	clock := &testClock{now: time.Date(2026, 10, 21, 9, 7, 0, 0, time.UTC)}
 	ctx := context.Background()
 	c, err := buildContainer(ctx, cfg, buildOptions{clock: clock.Now})

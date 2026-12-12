@@ -38,7 +38,13 @@ func connectProvider(ctx context.Context, cfg core.ProviderConfig, opts *mcp.Cli
 		}
 		commandPath = resolved
 	}
+	return connectSession(ctx, cfg, transport, cleanup, commandPath, opts)
+}
 
+// connectSession opens a session over transport and lists the provider's
+// tools, resources and prompts; cleanup runs when the session closes or the
+// connection fails.
+func connectSession(ctx context.Context, cfg core.ProviderConfig, transport mcp.Transport, cleanup func(), commandPath string, opts *mcp.ClientOptions) (*provider, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "acorn", Version: "v0.1.0"}, opts)
 	connectCtx, cancel := context.WithTimeout(ctx, timeoutDuration(cfg.StartupTimeoutSeconds))
 	defer cancel()
@@ -99,11 +105,12 @@ type Connection struct {
 	p *provider
 }
 
-// Connect opens a session with the provider and lists its tools.
-func Connect(ctx context.Context, cfg core.ProviderConfig) (*Connection, error) {
-	p, err := connectProvider(ctx, cfg, nil, nil)
+// ConnectTransport opens a session with the MCP server named name over
+// transport, such as one served inside this process, and lists its tools.
+func ConnectTransport(ctx context.Context, name string, transport mcp.Transport) (*Connection, error) {
+	p, err := connectSession(ctx, core.ProviderConfig{Name: name, Enabled: true}, transport, func() {}, "", nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect MCP provider %s: %w", cfg.Name, err)
+		return nil, fmt.Errorf("connect MCP server %s: %w", name, err)
 	}
 	return &Connection{p: p}, nil
 }

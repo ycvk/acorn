@@ -38,9 +38,8 @@ type Memory interface {
 }
 
 type Config struct {
-	Store  Store
-	Memory Memory
-	// Work is nil without a workstation.
+	Store    Store
+	Memory   Memory
 	Work     WorkHost
 	FollowUp FollowUpToolDeps
 	Clock    func() time.Time
@@ -48,8 +47,8 @@ type Config struct {
 
 // New is the extension of every run.
 func New(cfg Config) (runtime.Extension, error) {
-	if cfg.Store == nil || cfg.Memory == nil || cfg.Clock == nil {
-		return runtime.Extension{}, errors.New("agent extension requires store, memory and clock")
+	if cfg.Store == nil || cfg.Memory == nil || cfg.Work == nil || cfg.Clock == nil {
+		return runtime.Extension{}, errors.New("agent extension requires store, memory, work host and clock")
 	}
 	counter, err := runtime.NewTokenCounter()
 	if err != nil {
@@ -71,7 +70,8 @@ func New(cfg Config) (runtime.Extension, error) {
 			},
 		},
 		// Work of deleted conversations must be gone before the next run
-		// reads the workstation; a run that cannot remove it does not start.
+		// reads the agent's files; a run that cannot remove it does not
+		// start.
 		BeforeRun: func(ctx context.Context) error {
 			if err := removeForgottenWork(ctx, cfg.Store, cfg.Work); err != nil {
 				return fmt.Errorf("remove the work of deleted conversations: %w", err)

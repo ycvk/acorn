@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -111,16 +110,6 @@ func RegisterNativeTools(registry core.ToolRegistry, deps NativeToolDeps) error 
 			continue
 		}
 		spec := configuredLocalSpec(name)
-		if name == "skill_inspect" && deps.Skills.Packages == nil {
-			if deps.Skills.PackagesDisabledReason == "" {
-				return errors.New("RegisterNativeTools: skill_inspect needs NativeToolDeps.Skills.Packages or a PackagesDisabledReason")
-			}
-			spec.Health = core.ToolHealth{State: core.HealthStateDisabled, Reason: deps.Skills.PackagesDisabledReason}
-			if err := registry.Register(spec); err != nil {
-				return fmt.Errorf("RegisterNativeTools: register %q: %w", name, err)
-			}
-			continue
-		}
 		factory, err := nativeToolFactory(name, deps)
 		if err != nil {
 			return fmt.Errorf("RegisterNativeTools: %w", err)

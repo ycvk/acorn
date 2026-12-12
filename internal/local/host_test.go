@@ -1,11 +1,10 @@
-package workstation
+package local
 
 import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,52 +14,42 @@ import (
 	"github.com/ycvk/acorn/internal/textedit"
 )
 
-const testToken = "0123456789abcdef0123456789abcdef"
-
-func newTestClient(t *testing.T) (*Client, string) {
+func newTestHost(t *testing.T) (*Host, string) {
 	t.Helper()
-	return newTestClientWithBrowser(t, "")
+	return newTestHostWithBrowser(t, "")
 }
 
-func newTestClientWithBrowser(t *testing.T, chromium string) (*Client, string) {
+func newTestHostWithBrowser(t *testing.T, chromium string) (*Host, string) {
 	t.Helper()
 	home := t.TempDir()
-	server, err := NewServer(ServerConfig{Home: home, Token: testToken, Chromium: chromium, Supervisor: NewSupervisor(io.Discard)})
+	host, err := New(Config{Dir: home, Chromium: chromium, Supervisor: NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(server.Close)
-	ts := httptest.NewServer(server.Handler())
-	t.Cleanup(ts.Close)
-	client, err := NewClient(ts.URL, testToken, ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client, home
+	t.Cleanup(host.Close)
+	return host, home
 }
 
-func TestServerRejectsWrongToken(t *testing.T) {
-	_, err := NewServer(ServerConfig{Home: t.TempDir(), Token: "short", Supervisor: NewSupervisor(io.Discard)})
-	if err == nil || !strings.Contains(err.Error(), TokenEnv) {
-		t.Fatalf("short token err = %v", err)
+func TestNewNeedsAnAbsoluteDirectoryAndASupervisor(t *testing.T) {
+	if _, err := New(Config{Dir: "relative", Supervisor: NewSupervisor(io.Discard)}); err == nil {
+		t.Fatal("a relative directory was accepted")
 	}
-	server, err := NewServer(ServerConfig{Home: t.TempDir(), Token: testToken, Supervisor: NewSupervisor(io.Discard)})
+	if _, err := New(Config{Dir: t.TempDir()}); err == nil {
+		t.Fatal("a host without a supervisor was accepted")
+	}
+	dir := filepath.Join(t.TempDir(), "state", "local")
+	host, err := New(Config{Dir: dir, Supervisor: NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(server.Handler())
-	defer ts.Close()
-	client, err := NewClient(ts.URL, strings.Repeat("x", MinTokenLength), ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Status(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid workstation token") {
-		t.Fatalf("status err = %v", err)
+	defer host.Close()
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || host.Dir() != dir {
+		t.Fatalf("directory = %v, %v, %s", info, err, host.Dir())
 	}
 }
 
 func TestExecReportsOutputExitCodeAndDirectory(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +72,7 @@ func TestExecReportsOutputExitCodeAndDirectory(t *testing.T) {
 // programs: Debian's ~/.profile puts ~/bin first, and review lets cat run
 // unseen on its name. A name the system does not have is still found there.
 func TestCommandsFindTheSystemsProgramsFirst(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	for name, file := range map[string]struct {
 		content string
 		mode    os.FileMode
@@ -119,7 +108,7 @@ func TestCommandsFindTheSystemsProgramsFirst(t *testing.T) {
 }
 
 func TestExecTimeoutKillsBackgroundChildren(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	marker := filepath.Join(home, "survived")
 	started := time.Now()
 	got, err := client.Exec(t.Context(), ExecRequest{Command: "(sleep 3; touch " + marker + ") & sleep 30", TimeoutSeconds: 1, MaxOutputBytes: 1000})
@@ -136,7 +125,7 @@ func TestExecTimeoutKillsBackgroundChildren(t *testing.T) {
 }
 
 func TestExecKeepsHeadAndTailOfLongOutput(t *testing.T) {
-	client, _ := newTestClient(t)
+	client, _ := newTestHost(t)
 	got, err := client.Exec(t.Context(), ExecRequest{Command: "echo START; head -c 5000 /dev/zero | tr '\\0' x; echo; echo END", TimeoutSeconds: 10, MaxOutputBytes: 200})
 	if err != nil {
 		t.Fatal(err)
@@ -150,8 +139,8 @@ func TestExecKeepsHeadAndTailOfLongOutput(t *testing.T) {
 }
 
 func TestFilesRoundTripAndReportFailures(t *testing.T) {
-	client, home := newTestClient(t)
-	written, err := client.WriteFile(t.Context(), WriteRequest{Path: "notes/今天.md", Content: "你好，workstation\n"})
+	client, home := newTestHost(t)
+	written, err := client.WriteFile(t.Context(), WriteRequest{Path: "notes/今天.md", Content: "你好，host\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,19 +148,18 @@ func TestFilesRoundTripAndReportFailures(t *testing.T) {
 		t.Fatalf("written = %+v", written)
 	}
 	read, err := client.ReadFile(t.Context(), ReadRequest{Path: written.Path, MaxBytes: 1000})
-	if err != nil || read.Content != "你好，workstation\n" || read.Truncated {
+	if err != nil || read.Content != "你好，host\n" || read.Truncated {
 		t.Fatalf("read = %+v err = %v", read, err)
 	}
 	short, err := client.ReadFile(t.Context(), ReadRequest{Path: "notes/今天.md", MaxBytes: 4})
-	if err != nil || short.Content != "你" || !short.Truncated || short.Size != int64(len("你好，workstation\n")) {
+	if err != nil || short.Content != "你" || !short.Truncated || short.Size != int64(len("你好，host\n")) {
 		t.Fatalf("short = %+v err = %v", short, err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "blob"), []byte{0xff, 0xfe, 0x00}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Review tells a compiled program from a file it cannot read by the status.
-	var refused *HTTPError
-	if _, err := client.ReadFile(t.Context(), ReadRequest{Path: "blob", MaxBytes: 1000}); !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), ErrNotText.Error()) {
+	// Review tells a compiled program from a file it cannot read by the error.
+	if _, err := client.ReadFile(t.Context(), ReadRequest{Path: "blob", MaxBytes: 1000}); !errors.Is(err, ErrNotText) {
 		t.Fatalf("binary err = %v", err)
 	}
 	// A cut read drops a character the cut splits, and nothing else: a byte
@@ -179,10 +167,10 @@ func TestFilesRoundTripAndReportFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "cut"), []byte("abc\xffdef"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := client.ReadFile(t.Context(), ReadRequest{Path: "cut", MaxBytes: 4}); !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity {
+	if got, err := client.ReadFile(t.Context(), ReadRequest{Path: "cut", MaxBytes: 4}); !errors.Is(err, ErrNotText) {
 		t.Fatalf("a cut at an invalid byte = %+v, %v", got, err)
 	}
-	if _, err := client.ReadFile(t.Context(), ReadRequest{Path: "nope.txt", MaxBytes: 1000}); !errors.As(err, &refused) || refused.Status != http.StatusNotFound || !strings.Contains(err.Error(), "no such file") {
+	if _, err := client.ReadFile(t.Context(), ReadRequest{Path: "nope.txt", MaxBytes: 1000}); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing err = %v", err)
 	}
 }
@@ -190,7 +178,7 @@ func TestFilesRoundTripAndReportFailures(t *testing.T) {
 // An edit replaces parts of a text file and keeps its line endings and
 // permissions; an edit that cannot be placed leaves the file as it was.
 func TestEditChangesPartsOfAFile(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	script := filepath.Join(home, "bin", "fetch.sh")
 	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -236,7 +224,7 @@ func TestEditChangesPartsOfAFile(t *testing.T) {
 // Paths starting with ~ name the home directory, as they do in the agent's
 // shell.
 func TestPathsWithTildeAreUnderTheHomeDirectory(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	written, err := client.WriteFile(t.Context(), WriteRequest{Path: "~/bin/fetch.sh", Content: "RATE=2M\n"})
 	if err != nil || written.Path != filepath.Join(home, "bin", "fetch.sh") {
 		t.Fatalf("write = %+v, %v", written, err)
@@ -255,17 +243,5 @@ func TestPathsWithTildeAreUnderTheHomeDirectory(t *testing.T) {
 	job, err := client.StartJob(t.Context(), JobStartRequest{Command: "pwd", Dir: "~/bin", WaitSeconds: 10, MaxOutputBytes: 1000})
 	if err != nil || job.Job.Dir != filepath.Join(home, "bin") || job.Job.State != JobExited || *job.Job.ExitCode != 0 {
 		t.Fatalf("job in ~/bin = %+v, %v", job, err)
-	}
-}
-
-func TestClientValidatesConfiguration(t *testing.T) {
-	for _, tc := range []struct{ url, token string }{
-		{"127.0.0.1:7810", testToken},
-		{"ftp://host", testToken},
-		{"http://127.0.0.1:7810", "short"},
-	} {
-		if _, err := NewClient(tc.url, tc.token, http.DefaultClient); err == nil {
-			t.Fatalf("NewClient(%q, %q) succeeded", tc.url, tc.token)
-		}
 	}
 }

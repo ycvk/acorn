@@ -14,8 +14,8 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-// UploadHost keeps copies of the files the owner sent on the workstation,
-// where the agent works on them.
+// UploadHost keeps copies of the files the owner sent where the agent works
+// on them.
 type UploadHost interface {
 	Uploads(ctx context.Context) (string, []string, error)
 	PutUpload(ctx context.Context, id, name string, content io.Reader, size int64) error
@@ -23,8 +23,7 @@ type UploadHost interface {
 }
 
 // ownerFiles are the files the owner sent in a run's thread and where their
-// copies are on the workstation. dir is empty when there are none, with
-// missing saying why.
+// copies are. dir is empty when there are none, with missing saying why.
 type ownerFiles struct {
 	byMessage map[int64][]core.ThreadFile
 	dir       string
@@ -35,9 +34,9 @@ type ownerFiles struct {
 }
 
 // loadOwnerFiles reads the files the owner sent in the thread and copies
-// them to the workstation. Copies of files no thread holds any more are
-// removed, so a deleted thread's files leave the workstation too. When the
-// copies fail, the run goes on and the model is told why.
+// them where the agent works. Copies of files no thread holds any more are
+// removed, so a deleted thread's files go too. When the copies fail, the run
+// goes on and the model is told why.
 func loadOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost, sessionID string) (ownerFiles, error) {
 	all, err := files.ThreadFiles(ctx, sessionID)
 	if err != nil {
@@ -50,10 +49,6 @@ func loadOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost
 			out.byMessage[file.MessageID] = append(out.byMessage[file.MessageID], file)
 			sent = append(sent, file)
 		}
-	}
-	if host == nil {
-		out.missing = "no workstation is configured"
-		return out, nil
 	}
 	dir, err := copyOwnerFiles(ctx, files, host, sessionID, sent)
 	if err != nil {

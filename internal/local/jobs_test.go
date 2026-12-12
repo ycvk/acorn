@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"context"
@@ -70,12 +70,12 @@ func TestJobsSayWhenTheirOutputFileIsGone(t *testing.T) {
 	if _, err := j.read(got.Job.ID, 0, 10); err == nil || !strings.Contains(err.Error(), "output file") || !strings.Contains(err.Error(), "is gone") {
 		t.Fatalf("read err = %v", err)
 	}
-	if _, err := j.find(got.Job.ID, JobFindRequest{Text: "hello"}); err == nil || !strings.Contains(err.Error(), "is gone") {
+	if _, err := j.find(got.Job.ID, "hello", 0); err == nil || !strings.Contains(err.Error(), "is gone") {
 		t.Fatalf("find err = %v", err)
 	}
 }
 
-// Jobs a restarted workstation finds running are lost; jobs that ended more
+// Jobs a restarted host finds running are lost; jobs that ended more
 // than a week ago are removed.
 func TestJobsAfterARestart(t *testing.T) {
 	home := t.TempDir()
@@ -100,7 +100,7 @@ func TestJobsAfterARestart(t *testing.T) {
 	if err := j.save(record); err != nil {
 		t.Fatal(err)
 	}
-	// The process of the first job would die with the workstation; here it is
+	// The process of the first job would die with the host; here it is
 	// ended by hand, without the record knowing.
 	j.mu.Lock()
 	live := j.live[running.Job.ID]
@@ -160,7 +160,7 @@ func TestJobsRefuseARecordNamingAnotherJob(t *testing.T) {
 // A search finds text anywhere in the output, also across the chunks it
 // reads, and continues where text cut at the end could still complete.
 func TestJobsFindTextInTheirOutput(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	ctx := context.Background()
 	started, err := client.StartJob(ctx, JobStartRequest{Command: "head -c 1048578 /dev/zero | tr '\\0' x; printf 'MARK\\nready on :8080\\n'", WaitSeconds: 10, MaxOutputBytes: 64})
 	if err != nil || started.Job.State != JobExited {

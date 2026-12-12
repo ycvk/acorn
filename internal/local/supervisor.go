@@ -1,7 +1,6 @@
-package workstation
+package local
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -14,23 +13,6 @@ import (
 	"syscall"
 	"time"
 )
-
-// Companion is a long-running process the workstation keeps alive next to
-// its API, such as its browser and the browser daemons.
-type Companion struct {
-	Name    string
-	Command string
-}
-
-// ParseCompanion reads "name=command".
-func ParseCompanion(spec string) (Companion, error) {
-	name, command, ok := strings.Cut(spec, "=")
-	name, command = strings.TrimSpace(name), strings.TrimSpace(command)
-	if !ok || name == "" || command == "" {
-		return Companion{}, fmt.Errorf("companion %q must be name=command", spec)
-	}
-	return Companion{Name: name, Command: command}, nil
-}
 
 // Supervisor restarts processes that exit, waiting longer after each quick
 // failure. A run that lasted StableAfter resets the wait. Each process runs
@@ -49,16 +31,6 @@ type Supervisor struct {
 
 func NewSupervisor(output io.Writer) *Supervisor {
 	return &Supervisor{MinBackoff: time.Second, MaxBackoff: time.Minute, StableAfter: time.Minute, StopGrace: 5 * time.Second, Output: output}
-}
-
-// Run keeps every companion running until ctx ends, then stops them and
-// returns once all have exited.
-func (s *Supervisor) Run(ctx context.Context, companions []Companion) {
-	var wg sync.WaitGroup
-	for _, c := range companions {
-		wg.Go(func() { s.Keep(ctx, c.Name, func(ctx context.Context) error { return s.runCompanion(ctx, c) }) })
-	}
-	wg.Wait()
 }
 
 // Keep runs attempt again each time it returns, until ctx ends.
@@ -81,25 +53,6 @@ func (s *Supervisor) Keep(ctx context.Context, name string, attempt func(context
 		}
 		backoff = min(2*backoff, s.MaxBackoff)
 	}
-}
-
-// runCompanion runs a companion's shell command once, logging its output.
-func (s *Supervisor) runCompanion(ctx context.Context, c Companion) error {
-	cmd := s.Command(ctx, "bash", "-c", c.Command)
-	pipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	scanner := bufio.NewScanner(pipe)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		s.log().line(c.Name, scanner.Text())
-	}
-	return s.Wait(cmd)
 }
 
 // Command prepares a process in its own process group, so stopping it also
@@ -169,8 +122,8 @@ type lockedWriter struct {
 	w  io.Writer
 }
 
-// ansiEscape matches terminal color sequences, which companions print even
-// when their output goes to a log.
+// ansiEscape matches terminal color sequences, which servers print even when
+// their output goes to a log.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
 func (l *lockedWriter) line(name, text string) {

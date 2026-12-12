@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"archive/zip"
@@ -11,7 +11,7 @@ import (
 )
 
 func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	ctx := t.Context()
 	files := []core.SkillFile{
 		{Path: "scripts/run.sh", Content: []byte("#!/bin/sh\necho hi\n")},
@@ -68,7 +68,7 @@ func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
 }
 
 func TestSkillPackagePutRejectsPathsOutsideThePackage(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	for _, p := range []string{"../escape.md", "/etc/passwd", "a/../../b", "SKILL.md", packageMarker, "a\\b"} {
 		err := client.PutSkillPackage(t.Context(), "bad", "hash", "---\nname: bad\n---\nx\n", []core.SkillFile{{Path: p, Content: []byte("x")}})
 		if err == nil || !strings.Contains(err.Error(), "invalid package file path") {
@@ -84,7 +84,7 @@ func TestSkillPackagePutRejectsPathsOutsideThePackage(t *testing.T) {
 }
 
 func TestSkillPackageDeleteRejectsANameTooLongForASkill(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	name := strings.Repeat("a", 65)
 	dir := filepath.Join(home, skillsDir, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -102,7 +102,7 @@ func TestSkillPackageDeleteRejectsANameTooLongForASkill(t *testing.T) {
 }
 
 func TestReadPackageReadsDirectoriesAndZips(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	ctx := t.Context()
 	pkg := filepath.Join(home, "downloads", "pdf")
 	for p, content := range map[string]string{"SKILL.md": "skill", "scripts/fill.py": "print(1)"} {

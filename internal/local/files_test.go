@@ -1,10 +1,10 @@
-package workstation
+package local
 
 import (
 	"bytes"
 	"errors"
 	"io"
-	"net/http"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +13,7 @@ import (
 )
 
 func TestOpenFileStreamsBinaryContent(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	data := []byte("PK\x03\x04\x00\xff binary")
 	if err := os.WriteFile(filepath.Join(home, "book.epub"), data, 0o644); err != nil {
 		t.Fatal(err)
@@ -27,8 +27,7 @@ func TestOpenFileStreamsBinaryContent(t *testing.T) {
 	if err != nil || size != int64(len(data)) || !bytes.Equal(got, data) {
 		t.Fatalf("open = %q size %d err %v", got, size, err)
 	}
-	var httpErr *HTTPError
-	if _, _, err := client.OpenFile(t.Context(), "missing.pdf"); !errors.As(err, &httpErr) || httpErr.Status != http.StatusNotFound {
+	if _, _, err := client.OpenFile(t.Context(), "missing.pdf"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing file err = %v", err)
 	}
 	if _, _, err := client.OpenFile(t.Context(), home); err == nil || !strings.Contains(err.Error(), "not a regular file") {
@@ -37,7 +36,7 @@ func TestOpenFileStreamsBinaryContent(t *testing.T) {
 }
 
 func TestUploadsArePutListedAndDeleted(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	const id = "file_0123456789abcdef0123456789abcdef"
 	if err := client.PutUpload(t.Context(), id, "读书笔记.txt", strings.NewReader("第一回"), int64(len("第一回"))); err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func TestUploadsArePutListedAndDeleted(t *testing.T) {
 }
 
 func TestWorkDirsAreListedAndDeleted(t *testing.T) {
-	client, home := newTestClient(t)
+	client, home := newTestHost(t)
 	if ids, err := client.WorkDirs(t.Context()); err != nil || len(ids) != 0 {
 		t.Fatalf("work dirs without a work directory = %v, %v", ids, err)
 	}

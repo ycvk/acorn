@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"bytes"
@@ -10,12 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,10 +21,9 @@ import (
 	"unicode/utf8"
 )
 
-// A job is a shell command the workstation keeps running past the request
-// that started it. Its record and its whole output, stdout and stderr
-// interleaved, live under ~/.jobs/<id>/, where the agent can also read them
-// with its own tools.
+// A job is a shell command the host keeps running past the call that started
+// it. Its record and its whole output, stdout and stderr interleaved, live
+// under ~/.jobs/<id>/, where the agent can also read them with its own tools.
 const (
 	jobsDirName = ".jobs"
 	// MaxJobWaitSeconds bounds how long starting a job waits for it to end.
@@ -53,7 +50,7 @@ const (
 	// JobStopped jobs were stopped by request or for running past
 	// MaxJobSeconds.
 	JobStopped = "stopped"
-	// JobLost jobs were running when the workstation restarted.
+	// JobLost jobs were running when the host restarted.
 	JobLost = "lost"
 )
 
@@ -70,8 +67,8 @@ type Job struct {
 	Note      string     `json:"note,omitempty"`
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
-	// OutputPath is the file holding the output on the workstation;
-	// OutputGone says it was removed, and with it the output.
+	// OutputPath is the file holding the output; OutputGone says it was
+	// removed, and with it the output.
 	OutputPath  string `json:"output_path"`
 	OutputBytes int64  `json:"output_bytes"`
 	OutputGone  bool   `json:"output_gone,omitempty"`
@@ -80,32 +77,26 @@ type Job struct {
 // JobStartRequest starts Command and waits up to WaitSeconds for it to end.
 // The result shows at most MaxOutputBytes of its output.
 type JobStartRequest struct {
-	Command        string `json:"command"`
-	Dir            string `json:"dir,omitempty"`
-	WaitSeconds    int    `json:"wait_seconds"`
-	MaxOutputBytes int    `json:"max_output_bytes"`
+	Command        string
+	Dir            string
+	WaitSeconds    int
+	MaxOutputBytes int
 }
 
 // JobResult is a job as it stands, with its output: the beginning and end of
 // it once the job ended, its end while the job runs.
 type JobResult struct {
-	Job             Job    `json:"job"`
-	Output          string `json:"output"`
-	OutputTruncated bool   `json:"output_truncated,omitempty"`
+	Job             Job
+	Output          string
+	OutputTruncated bool
 }
 
 // JobOutput is a slice of a job's output from Offset; NextOffset continues it.
 type JobOutput struct {
-	Job        Job    `json:"job"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	Text       string `json:"text"`
-}
-
-// JobFindRequest searches a job's output for Text from Offset on.
-type JobFindRequest struct {
-	Text   string `json:"text"`
-	Offset int64  `json:"offset"`
+	Job        Job
+	Offset     int64
+	NextOffset int64
+	Text       string
 }
 
 // JobFind is the job as it stood before its output was searched, so a job
@@ -113,9 +104,9 @@ type JobFindRequest struct {
 // where the next search starts, early enough to find Text the job had only
 // begun to print.
 type JobFind struct {
-	Job        Job   `json:"job"`
-	Found      bool  `json:"found"`
-	NextOffset int64 `json:"next_offset"`
+	Job        Job
+	Found      bool
+	NextOffset int64
 }
 
 // MaxJobFindText bounds the text a job's output is searched for.
@@ -138,8 +129,8 @@ type liveJob struct {
 }
 
 // newJobs opens the jobs under home. Jobs recorded as running belong to a
-// workstation that has since restarted and are marked lost; jobs that ended
-// more than jobRetention ago are removed.
+// host that has since restarted and are marked lost; jobs that ended more
+// than jobRetention ago are removed.
 func newJobs(home string) (*jobs, error) {
 	dir := filepath.Join(home, jobsDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -155,7 +146,7 @@ func newJobs(home string) (*jobs, error) {
 		if job.State != JobRunning {
 			continue
 		}
-		job.State, job.EndedAt, job.Note = JobLost, &now, "the workstation restarted while it ran"
+		job.State, job.EndedAt, job.Note = JobLost, &now, "the host restarted while it ran"
 		if err := j.save(job); err != nil {
 			return nil, err
 		}
@@ -287,7 +278,7 @@ func (j *jobs) close() {
 	}
 	j.mu.Unlock()
 	for _, id := range ids {
-		j.stop(id, "the workstation stopped")
+		j.stop(id, "the host stopped")
 	}
 	j.wg.Wait()
 }
@@ -384,10 +375,10 @@ func (j *jobs) read(id string, offset int64, limit int) (JobOutput, error) {
 	return JobOutput{Job: job, Offset: offset, NextOffset: offset + int64(len(whole)), Text: strings.ToValidUTF8(string(whole), "�")}, nil
 }
 
-// find searches a job's output for req.Text from req.Offset to its current
-// end, reading it in chunks that overlap by one byte less than the text.
-func (j *jobs) find(id string, req JobFindRequest) (JobFind, error) {
-	if req.Text == "" || len(req.Text) > MaxJobFindText {
+// find searches a job's output for text from offset to its current end,
+// reading it in chunks that overlap by one byte less than the text.
+func (j *jobs) find(id, text string, offset int64) (JobFind, error) {
+	if text == "" || len(text) > MaxJobFindText {
 		return JobFind{}, fmt.Errorf("text must be 1 to %d bytes", MaxJobFindText)
 	}
 	job, err := j.job(id)
@@ -397,31 +388,31 @@ func (j *jobs) find(id string, req JobFindRequest) (JobFind, error) {
 	if job.OutputGone {
 		return JobFind{}, fmt.Errorf("job %s's output file %s is gone", id, job.OutputPath)
 	}
-	if req.Offset < 0 || req.Offset > job.OutputBytes {
-		return JobFind{}, fmt.Errorf("offset %d is outside the job's %d bytes of output", req.Offset, job.OutputBytes)
+	if offset < 0 || offset > job.OutputBytes {
+		return JobFind{}, fmt.Errorf("offset %d is outside the job's %d bytes of output", offset, job.OutputBytes)
 	}
 	f, err := os.Open(job.OutputPath)
 	if err != nil {
 		return JobFind{}, err
 	}
 	defer f.Close()
-	text, overlap := []byte(req.Text), int64(len(req.Text)-1)
-	buf := make([]byte, 1<<20+len(text))
-	for pos := req.Offset; pos < job.OutputBytes; {
+	want, overlap := []byte(text), int64(len(text)-1)
+	buf := make([]byte, 1<<20+len(want))
+	for pos := offset; pos < job.OutputBytes; {
 		n := min(int64(len(buf)), job.OutputBytes-pos)
 		got, err := f.ReadAt(buf[:n], pos)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return JobFind{}, err
 		}
-		if i := bytes.Index(buf[:got], text); i >= 0 {
-			return JobFind{Job: job, Found: true, NextOffset: pos + int64(i+len(text))}, nil
+		if i := bytes.Index(buf[:got], want); i >= 0 {
+			return JobFind{Job: job, Found: true, NextOffset: pos + int64(i+len(want))}, nil
 		}
 		if int64(got) < n || pos+n >= job.OutputBytes {
 			break
 		}
 		pos += n - overlap
 	}
-	return JobFind{Job: job, NextOffset: max(req.Offset, job.OutputBytes-overlap)}, nil
+	return JobFind{Job: job, NextOffset: max(offset, job.OutputBytes-overlap)}, nil
 }
 
 func (j *jobs) records() ([]Job, error) {
@@ -452,7 +443,7 @@ func (j *jobs) records() ([]Job, error) {
 
 // decodeRecord reads the record kept in the directory of job id. A record
 // names its own job: save and prune build paths from the id, and a command
-// on the workstation can rewrite the record.
+// the agent runs can rewrite the record.
 func decodeRecord(id string, data []byte) (Job, error) {
 	var job Job
 	if err := json.Unmarshal(data, &job); err != nil {
@@ -623,101 +614,44 @@ func (c *cappedFile) dropped() int64 {
 	return c.over
 }
 
-// --- HTTP ---
-
-func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
-	var req JobStartRequest
-	if !decode(w, r, &req) {
-		return
-	}
+// StartJob starts a command as a job and waits up to req.WaitSeconds for it.
+func (h *Host) StartJob(ctx context.Context, req JobStartRequest) (JobResult, error) {
 	switch {
 	case strings.TrimSpace(req.Command) == "":
-		writeError(w, http.StatusBadRequest, errors.New("command is required"))
-		return
+		return JobResult{}, errors.New("command is required")
 	case req.WaitSeconds < 0 || req.WaitSeconds > MaxJobWaitSeconds:
-		writeError(w, http.StatusBadRequest, fmt.Errorf("wait_seconds must be between 0 and %d", MaxJobWaitSeconds))
-		return
+		return JobResult{}, fmt.Errorf("wait_seconds must be between 0 and %d", MaxJobWaitSeconds)
 	case req.MaxOutputBytes < 2 || req.MaxOutputBytes > MaxOutputBytes:
-		writeError(w, http.StatusBadRequest, fmt.Errorf("max_output_bytes must be between 2 and %d", MaxOutputBytes))
-		return
+		return JobResult{}, fmt.Errorf("max_output_bytes must be between 2 and %d", MaxOutputBytes)
 	}
-	result, err := s.jobs.start(r.Context(), req, s.resolve(req.Dir))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	return h.jobs.start(ctx, req, h.resolve(req.Dir))
 }
 
-func (s *Server) listJobs(w http.ResponseWriter, _ *http.Request) {
-	all, err := s.jobs.list()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, all)
+// Jobs lists the newest jobs first.
+func (h *Host) Jobs(context.Context) ([]Job, error) {
+	return h.jobs.list()
 }
 
-func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
-	job, err := s.jobs.job(r.PathValue("id"))
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, job)
+// Job reads a job's record; an id that names no job is ErrJobNotFound.
+func (h *Host) Job(_ context.Context, id string) (Job, error) {
+	return h.jobs.job(id)
 }
 
-func (s *Server) readJob(w http.ResponseWriter, r *http.Request) {
-	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("offset: %w", err))
-		return
-	}
-	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("limit: %w", err))
-		return
-	}
-	out, err := s.jobs.read(r.PathValue("id"), offset, limit)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+// JobOutput reads up to limit bytes of a job's output from offset.
+func (h *Host) JobOutput(_ context.Context, id string, offset int64, limit int) (JobOutput, error) {
+	return h.jobs.read(id, offset, limit)
 }
 
-func (s *Server) findJob(w http.ResponseWriter, r *http.Request) {
-	var req JobFindRequest
-	if !decode(w, r, &req) {
-		return
-	}
-	out, err := s.jobs.find(r.PathValue("id"), req)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+// FindJobOutput searches a job's output for text from offset on.
+func (h *Host) FindJobOutput(_ context.Context, id, text string, offset int64) (JobFind, error) {
+	return h.jobs.find(id, text, offset)
 }
 
-func (s *Server) stopJob(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if _, err := s.jobs.job(id); err != nil {
-		writeJobError(w, err)
-		return
+// StopJob stops a running job; a job that ended comes back as it is.
+func (h *Host) StopJob(_ context.Context, id string) (Job, error) {
+	if _, err := h.jobs.job(id); err != nil {
+		return Job{}, err
 	}
-	s.jobs.stop(id, "stopped on request")
-	job, err := s.jobs.job(id)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, job)
-}
-
-func writeJobError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrJobNotFound) {
-		writeError(w, http.StatusNotFound, err)
-		return
-	}
-	writeError(w, http.StatusBadRequest, err)
+	h.jobs.stop(id, "stopped on request")
+	return h.jobs.job(id)
 }

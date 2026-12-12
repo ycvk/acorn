@@ -4,16 +4,15 @@ package config
 // host's other services share. The owner's schedule, budgets and approval
 // rules are settings in the database.
 type Config struct {
-	Providers   []ProviderConfig  `yaml:"providers"`
-	Runtime     RuntimeConfig     `yaml:"runtime"`
-	WebAccess   WebAccessConfig   `yaml:"web_access"`
-	MCP         MCPConfig         `yaml:"mcp"`
-	Memory      MemoryConfig      `yaml:"memory"`
-	Watch       WatchConfig       `yaml:"watch"`
-	Backup      BackupConfig      `yaml:"backup"`
-	Workstation WorkstationConfig `yaml:"workstation"`
-	Files       FilesConfig       `yaml:"files"`
-	Review      ReviewConfig      `yaml:"review"`
+	Providers []ProviderConfig `yaml:"providers"`
+	Runtime   RuntimeConfig    `yaml:"runtime"`
+	WebAccess WebAccessConfig  `yaml:"web_access"`
+	MCP       MCPConfig        `yaml:"mcp"`
+	Memory    MemoryConfig     `yaml:"memory"`
+	Watch     WatchConfig      `yaml:"watch"`
+	Backup    BackupConfig     `yaml:"backup"`
+	Files     FilesConfig      `yaml:"files"`
+	Review    ReviewConfig     `yaml:"review"`
 
 	ConfigPath string `yaml:"-"`
 	ConfigDir  string `yaml:"-"`
@@ -44,8 +43,12 @@ type ProviderConfig struct {
 	Enabled             bool           `yaml:"enabled"`
 }
 
+// RuntimeConfig is where Acorn keeps its data and the browser that renders
+// pages for web_rendered watches; an empty Chromium leaves those watches
+// without a browser.
 type RuntimeConfig struct {
 	StorageDir string `yaml:"storage_dir"`
+	Chromium   string `yaml:"chromium"`
 }
 
 type WebAccessConfig struct {

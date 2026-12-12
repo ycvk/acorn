@@ -58,14 +58,9 @@ func toolSpec(name string) core.ToolSpec {
 	return tools.LocalSpec(name, category)
 }
 
-// ToolNames are the personal agent's tools a run can have, follow_up only
-// with a workstation.
-func ToolNames(workstation bool) []string {
-	names := slices.Clone(toolNames)
-	if workstation {
-		names = append(names, "follow_up")
-	}
-	return names
+// ToolNames are the personal agent's tools a run can have.
+func ToolNames() []string {
+	return append(slices.Clone(toolNames), "follow_up")
 }
 
 // ToolDeps are the dependencies of the personal agent's tools in the

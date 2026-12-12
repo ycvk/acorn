@@ -13,6 +13,10 @@
 
 runtime:
   storage_dir: ~/.acorn
+  # Chromium or Chrome, which renders pages for web_rendered watches, such as
+  # "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome". Empty
+  # leaves those watches without a browser.
+  chromium: ""
 
 providers:
   # A model the model table does not know also needs context_window_tokens.
@@ -54,15 +58,8 @@ backup:
   dir: ""
   keep: 14
 
-workstation:
-  # The agent's own computer, served by `acorn workstation serve`.
-  # Empty url turns the shell, job, follow_up, files and send_file tools off.
-  url: ""
-  token: ${ACORN_WORKSTATION_TOKEN}
-
 files:
-  # Size caps, in MiB, for a file you send the agent and for one it sends you
-  # from its workstation.
+  # Size caps, in MiB, for a file you send the agent and for one it sends you.
   max_upload_mib: 50
   max_send_mib: 100
 

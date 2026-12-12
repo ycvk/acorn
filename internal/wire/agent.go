@@ -74,7 +74,7 @@ func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore
 	if err != nil {
 		return nil, kernelHooks{}, fmt.Errorf("memory: %w", err)
 	}
-	watchChecker, err := buildWatchChecker(cfg, db, kn.fetcher, kn.policy, kn.workstation, options)
+	watchChecker, err := buildWatchChecker(cfg, db, kn.fetcher, kn.policy, kn.local, options)
 	if err != nil {
 		return nil, kernelHooks{}, err
 	}
@@ -121,12 +121,8 @@ func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore
 			Context:  kn.bridge,
 		},
 	}
-	var work agent.WorkHost
-	followUp := agent.FollowUpToolDeps{FollowUps: db, Context: kn.bridge, Settings: ownerSettings, Clock: options.clock, DisabledReason: noWorkstation}
-	if kn.workstation != nil {
-		work, followUp.Jobs = kn.workstation, kn.workstation
-	}
-	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: work, FollowUp: followUp, Clock: options.clock})
+	followUp := agent.FollowUpToolDeps{Jobs: kn.local, FollowUps: db, Context: kn.bridge, Settings: ownerSettings, Clock: options.clock}
+	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: kn.local, FollowUp: followUp, Clock: options.clock})
 	if err != nil {
 		return nil, kernelHooks{}, err
 	}
@@ -150,7 +146,7 @@ func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore
 		Settings:      ownerSettings,
 		Extension:     extension,
 		RegisterTools: func(registry core.ToolRegistry) error { return agent.RegisterTools(registry, toolDeps) },
-		ToolNames:     agent.ToolNames(kn.workstation != nil),
+		ToolNames:     agent.ToolNames(),
 		ToolDetails: map[string]api.ToolDetail{
 			"news_source": func(ctx context.Context, args string) (string, error) {
 				return agent.NewsSourceApproval(ctx, db, args)

@@ -114,7 +114,7 @@ func (c *Checker) Validate(kind domain.WatchKind, target, selector string) error
 		return nil
 	case domain.WatchWebRendered:
 		if c.cfg.Renderer == nil {
-			return errors.New("web_rendered watches need the workstation's browser; set workstation.url in the config")
+			return errors.New("web_rendered watches need a browser; set runtime.chromium in the config")
 		}
 		fallthrough
 	case domain.WatchWeb:

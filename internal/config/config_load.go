@@ -56,6 +56,9 @@ func Load(path string) (*Config, error) {
 			return nil, err
 		}
 	}
+	if cfg.Runtime.Chromium, err = resolveExecutable(cfg.ConfigDir, cfg.Runtime.Chromium); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(cfg.Backup.Dir) != "" {
 		if cfg.Backup.Dir, err = resolveDir(cfg.ConfigDir, cfg.Backup.Dir); err != nil {
 			return nil, err
@@ -93,7 +96,7 @@ func expandConfigEnv(cfg *Config) {
 	cfg.Memory.Embedding.APIKey = os.ExpandEnv(cfg.Memory.Embedding.APIKey)
 	cfg.WebAccess.Search.APIKey = os.ExpandEnv(cfg.WebAccess.Search.APIKey)
 	cfg.Watch.GitHubToken = os.ExpandEnv(cfg.Watch.GitHubToken)
-	cfg.Workstation.Token = os.ExpandEnv(cfg.Workstation.Token)
+
 	cfg.Review.APIKey = os.ExpandEnv(cfg.Review.APIKey)
 }
 

@@ -1,9 +1,7 @@
-package workstation
+package local
 
 import (
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -37,8 +35,7 @@ func fixturePackage(binary, tools string) []core.SkillFile {
 }
 
 type mcpHarness struct {
-	client *Client
-	url    string
+	client *Host
 	home   string
 	out    *syncBuffer
 }
@@ -48,40 +45,28 @@ func newMCPHarness(t *testing.T) *mcpHarness {
 	home := t.TempDir()
 	out := &syncBuffer{}
 	sup := &Supervisor{MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, StableAfter: time.Minute, StopGrace: time.Second, Output: out}
-	server, err := NewServer(ServerConfig{Home: home, Token: testToken, Supervisor: sup})
+	host, err := New(Config{Dir: home, Supervisor: sup})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(server.Handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(server.Close)
-	client, err := NewClient(ts.URL, testToken, ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &mcpHarness{client: client, url: ts.URL, home: home, out: out}
+	t.Cleanup(host.Close)
+	return &mcpHarness{client: host, home: home, out: out}
 }
 
-// connect opens an MCP session with a package's server the way the backend
-// does, through the workstation's bearer token.
+// connect opens an MCP session with a package's server the way runs do,
+// inside the process.
 func (h *mcpHarness) connect(t *testing.T, name string) *mcp.ClientSession {
 	t.Helper()
-	provider := h.client.MCPProvider(name)
-	httpClient := &http.Client{Transport: bearer{token: strings.TrimPrefix(provider.Headers["Authorization"], "Bearer ")}}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: provider.URL, HTTPClient: httpClient, MaxRetries: -1}, nil)
+	transport, err := h.client.MCPTransport(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), transport, nil)
 	if err != nil {
 		t.Fatalf("connect to %s: %v", name, err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
 	return session
-}
-
-type bearer struct{ token string }
-
-func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", "Bearer "+b.token)
-	return http.DefaultTransport.RoundTrip(req)
 }
 
 func callText(t *testing.T, session *mcp.ClientSession, tool string, args any) string {
@@ -148,15 +133,6 @@ func TestPackageMCPServersRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 	if err != nil || len(statuses) != 1 || !statuses[0].Ready || statuses[0].Hash != "hash-1" {
 		t.Fatalf("statuses = %+v, %v", statuses, err)
 	}
-
-	unauthorized, err := http.Post(h.url+"/v1/mcp/fixture", "application/json", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	unauthorized.Body.Close()
-	if unauthorized.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("without the token = %d", unauthorized.StatusCode)
-	}
 }
 
 func TestPackageMCPServersRestartOnANewRevisionAndStopWhenDropped(t *testing.T) {
@@ -206,7 +182,7 @@ func TestPackageMCPServersRestartOnANewRevisionAndStopWhenDropped(t *testing.T) 
 	}
 	third := callText(t, session, "pid", nil)
 
-	// A server no longer asked for stops, and its endpoint goes.
+	// A server no longer asked for stops, and its sessions end.
 	if failed, err := h.client.RunMCPServers(ctx, nil); err != nil || len(failed) != 0 {
 		t.Fatalf("run none = %v, %v", failed, err)
 	}
@@ -215,20 +191,10 @@ func TestPackageMCPServersRestartOnANewRevisionAndStopWhenDropped(t *testing.T) 
 		t.Fatalf("statuses after stop = %+v, %v", statuses, err)
 	}
 	if _, err := session.ListTools(ctx, nil); err == nil {
-		t.Fatal("the endpoint of a stopped server still answers")
+		t.Fatal("a session with a stopped server still answers")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/v1/mcp/fixture", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+testToken)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("stopped endpoint = %d", resp.StatusCode)
+	if _, err := h.client.MCPTransport("fixture"); err == nil {
+		t.Fatal("a stopped server takes new sessions")
 	}
 }
 
@@ -251,7 +217,7 @@ func TestPackageMCPServersThatFailReportWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(failed) != 3 || !strings.Contains(failed["fixture"], "exit status 3") || !strings.Contains(failed["missing"], "missing-server") || !strings.Contains(failed["stale"], "holds no package stale") {
+	if len(failed) != 3 || !strings.Contains(failed["fixture"], "exit status 3") || !strings.Contains(failed["missing"], "missing-server") || !strings.Contains(failed["stale"], "no package stale is installed") {
 		t.Fatalf("failed = %v", failed)
 	}
 	if !strings.Contains(h.out.String(), "[mcp:fixture] FIXTURE_TOKEN is not set") {

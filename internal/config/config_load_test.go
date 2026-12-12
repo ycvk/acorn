@@ -156,6 +156,39 @@ context:
 	}
 }
 
+// Commands and files run on this computer; a config that still points at a
+// workstation is rejected at that section.
+func TestLoadRejectsTheWorkstationSection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acorn.yaml")
+	if err := os.WriteFile(path, []byte("workstation:\n  url: http://127.0.0.1:7810\n  token: ${ACORN_WORKSTATION_TOKEN}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "field workstation not found") {
+		t.Fatalf("Load = %v", err)
+	}
+}
+
+// The browser that renders pages is found on PATH by name or resolved
+// against the config's directory.
+func TestLoadResolvesTheChromiumPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acorn.yaml")
+	for value, want := range map[string]string{
+		"":                       "",
+		"chromium":               "chromium",
+		"./bin/chromium":         filepath.Join(dir, "bin", "chromium"),
+		"/Applications/Chromium": "/Applications/Chromium",
+	} {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf("runtime:\n  chromium: %q\n", value)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Runtime.Chromium != want {
+			t.Fatalf("chromium %q = %q, %v; want %q", value, cfg.Runtime.Chromium, err, want)
+		}
+	}
+}
+
 func TestLoadDefaultsToHomeAcorn(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "acorn.yaml")

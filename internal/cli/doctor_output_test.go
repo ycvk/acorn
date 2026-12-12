@@ -219,18 +219,17 @@ func TestRenderDoctorRetiredStorage(t *testing.T) {
 	}
 }
 
-func TestRenderDoctorWorkstation(t *testing.T) {
+func TestRenderDoctorLocal(t *testing.T) {
 	for _, tc := range []struct {
-		status wire.WorkstationStatus
+		status wire.LocalStatus
 		want   string
 	}{
-		{wire.WorkstationStatus{State: "off"}, "Workstation: off (workstation.url is not configured; shell, job, follow_up, files and send_file are disabled)"},
-		{wire.WorkstationStatus{State: "ok", URL: "http://127.0.0.1:7810", Home: "/home/agent"}, "Workstation: ok http://127.0.0.1:7810 home=/home/agent"},
-		{wire.WorkstationStatus{State: "ok", URL: "http://127.0.0.1:7810", Home: "/home/agent", Browser: &wire.BrowserStatus{State: "connected", Connected: []string{"afc17aef"}}},
-			"Workstation: ok http://127.0.0.1:7810 home=/home/agent\n  Browser: connected afc17aef"},
-		{wire.WorkstationStatus{State: "unreachable", URL: "http://127.0.0.1:7810", Error: "connection refused"}, "Workstation: unreachable http://127.0.0.1:7810: connection refused"},
+		{wire.LocalStatus{Dir: "/Users/o/.acorn/local", Browser: &wire.BrowserStatus{State: "error", Error: "start command: bsk: command not found"}},
+			"Local: dir=/Users/o/.acorn/local\n  Chromium: none (runtime.chromium is not set; web_rendered watches cannot render)\n  Browser: error: start command: bsk: command not found"},
+		{wire.LocalStatus{Dir: "/Users/o/.acorn/local", Chromium: "/Applications/Chromium.app/Contents/MacOS/Chromium", Browser: &wire.BrowserStatus{State: "connected", Connected: []string{"afc17aef"}}},
+			"Local: dir=/Users/o/.acorn/local\n  Chromium: /Applications/Chromium.app/Contents/MacOS/Chromium\n  Browser: connected afc17aef"},
 	} {
-		if got := renderDoctorWorkstation(tc.status); got != tc.want {
+		if got := renderDoctorLocal(tc.status); got != tc.want {
 			t.Fatalf("got %q, want %q", got, tc.want)
 		}
 	}
@@ -242,7 +241,6 @@ func TestRenderDoctorPackageToolsSaysWhyAServerDoesNotServe(t *testing.T) {
 		{Skill: "github", Command: "npx github-mcp", State: "missing_secrets", MissingSecrets: []string{"GITHUB_TOKEN"}},
 		{Skill: "broken", Command: "./server", State: "failed", Error: "exit status 1"},
 		{Skill: "idle", Command: "uvx idle", State: "stopped"},
-		{Skill: "remote", Command: "uvx remote", State: "off"},
 	})
 	mustContainAll(t, got, []string{
 		"Package tools",
@@ -250,7 +248,6 @@ func TestRenderDoctorPackageToolsSaysWhyAServerDoesNotServe(t *testing.T) {
 		"- github (npx github-mcp): missing secrets GITHUB_TOKEN; set each with acorn skills secret set github NAME",
 		"- broken (./server): failed: exit status 1",
 		"- idle (uvx idle): not running; it starts with the next run that uses the skill",
-		"- remote (uvx remote): off (workstation.url is not configured)",
 	})
 }
 

@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"bufio"
@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,43 +19,21 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/skills"
 )
 
-const (
-	// mcpStartWait bounds how long a request to run servers waits for new
-	// ones to come up; uvx and npx fetch the server the first time.
-	mcpStartWait = 90 * time.Second
-	// mcpSessionIdle closes a client's session to a server that has not been
-	// used for this long.
-	mcpSessionIdle = time.Hour
-)
+// mcpStartWait bounds how long a call to run servers waits for new ones to
+// come up; uvx and npx fetch the server the first time.
+const mcpStartWait = 90 * time.Second
 
 // stdioProtocolVersion opens a package's server with initialize: servers
 // that predate the discover call of later versions reject it, and the server
 // may still negotiate an older version.
 const stdioProtocolVersion = "2025-11-25"
 
-// MCPServerSpec asks for the MCP server of the package the workstation holds
-// under Name at Hash, with Env added to its environment.
-type MCPServerSpec struct {
-	Name string            `json:"name"`
-	Hash string            `json:"hash"`
-	Env  map[string]string `json:"env,omitempty"`
-}
-
-type MCPServersRequest struct {
-	Servers []MCPServerSpec `json:"servers"`
-}
-
-type MCPServersStatus struct {
-	Servers []skills.ServerStatus `json:"servers"`
-}
-
 // mcpHost runs the MCP servers of skill packages, each from its package
-// directory under the supervisor, and serves each one's tools over
-// streamable HTTP.
+// directory under the supervisor, and serves each one's tools inside the
+// process.
 type mcpHost struct {
 	home string
 	sup  *Supervisor
@@ -78,13 +55,12 @@ func newMCPHost(home string, sup *Supervisor) *mcpHost {
 type mcpServer struct {
 	name   string
 	bridge *mcp.Server
-	http   http.Handler
 
 	toolsMu sync.Mutex
 	tools   []string
 
 	mu      sync.Mutex
-	spec    MCPServerSpec
+	spec    skills.MCPServerRun
 	cancel  context.CancelFunc
 	done    chan struct{}
 	session *mcp.ClientSession
@@ -99,7 +75,7 @@ type mcpServer struct {
 // reconcile makes the host run exactly these servers: it stops the others,
 // restarts a server whose package or environment changed, and starts the
 // new ones.
-func (h *mcpHost) reconcile(specs []MCPServerSpec) []*mcpServer {
+func (h *mcpHost) reconcile(specs []skills.MCPServerRun) []*mcpServer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	wanted := map[string]bool{}
@@ -109,6 +85,7 @@ func (h *mcpHost) reconcile(specs []MCPServerSpec) []*mcpServer {
 	for name, srv := range h.servers {
 		if !wanted[name] {
 			srv.halt()
+			srv.disconnect()
 			delete(h.servers, name)
 		}
 	}
@@ -152,21 +129,20 @@ func (h *mcpHost) close() {
 	defer h.mu.Unlock()
 	for _, srv := range h.servers {
 		srv.halt()
+		srv.disconnect()
 	}
 }
 
 func newMCPServer(name string) *mcpServer {
-	bridge := mcp.NewServer(&mcp.Implementation{Name: "acorn-" + name, Version: "1"}, nil)
 	return &mcpServer{
 		name:    name,
-		bridge:  bridge,
-		http:    mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return bridge }, &mcp.StreamableHTTPOptions{SessionTimeout: mcpSessionIdle}),
+		bridge:  mcp.NewServer(&mcp.Implementation{Name: "acorn-" + name, Version: "1"}, nil),
 		changed: make(chan struct{}),
 	}
 }
 
 // start keeps the server running under spec until halted.
-func (h *mcpHost) start(srv *mcpServer, spec MCPServerSpec) {
+func (h *mcpHost) start(srv *mcpServer, spec skills.MCPServerRun) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	done := make(chan struct{})
 	srv.mu.Lock()
@@ -182,7 +158,7 @@ func (h *mcpHost) start(srv *mcpServer, spec MCPServerSpec) {
 
 // attempt runs the server once: it starts the package's command, connects
 // to it over stdio, mirrors its tools on the bridge and waits for it to exit.
-func (h *mcpHost) attempt(ctx context.Context, srv *mcpServer, spec MCPServerSpec) error {
+func (h *mcpHost) attempt(ctx context.Context, srv *mcpServer, spec skills.MCPServerRun) error {
 	srv.begin()
 	dir := filepath.Join(h.home, skillsDir, spec.Name)
 	m, err := packageManifest(dir, spec.Hash)
@@ -215,7 +191,7 @@ func (h *mcpHost) attempt(ctx context.Context, srv *mcpServer, spec MCPServerSpe
 		srv.finish(err)
 		return err
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "acorn-workstation", Version: "1"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "acorn-local", Version: "1"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(ctx context.Context, req *mcp.ToolListChangedRequest) {
 			if err := srv.syncTools(ctx, req.Session); err != nil {
 				h.sup.log().line("mcp:"+spec.Name, "tool list change: "+err.Error())
@@ -348,13 +324,13 @@ func strayText(line []byte) string {
 func packageManifest(dir, hash string) (skills.Manifest, error) {
 	held, err := os.ReadFile(filepath.Join(dir, packageMarker))
 	if errors.Is(err, fs.ErrNotExist) {
-		return skills.Manifest{}, fmt.Errorf("the workstation holds no package %s", filepath.Base(dir))
+		return skills.Manifest{}, fmt.Errorf("no package %s is installed", filepath.Base(dir))
 	}
 	if err != nil {
 		return skills.Manifest{}, err
 	}
 	if got := strings.TrimSpace(string(held)); got != hash {
-		return skills.Manifest{}, fmt.Errorf("the workstation holds package %s at %s, not %s", filepath.Base(dir), got, hash)
+		return skills.Manifest{}, fmt.Errorf("package %s is installed at %s, not %s", filepath.Base(dir), got, hash)
 	}
 	content, err := os.ReadFile(filepath.Join(dir, skills.ManifestFileName))
 	if err != nil {
@@ -397,7 +373,7 @@ func (s *mcpServer) syncTools(ctx context.Context, session *mcp.ClientSession) e
 }
 
 // addTool turns the SDK's panic on a malformed tool into an error, so one
-// package's server cannot bring the workstation down.
+// package's server cannot bring the process down.
 func addTool(server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandler) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -425,10 +401,17 @@ func (s *mcpServer) forward(tool string) mcp.ToolHandler {
 	}
 }
 
-func (s *mcpServer) runs(spec MCPServerSpec) bool {
+func (s *mcpServer) runs(spec skills.MCPServerRun) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.spec.Hash == spec.Hash && maps.Equal(s.spec.Env, spec.Env)
+}
+
+// disconnect ends the sessions clients opened with the server.
+func (s *mcpServer) disconnect() {
+	for session := range s.bridge.Sessions() {
+		_ = session.Close() // the session's client sees it end
+	}
 }
 
 // halt stops the server's process and waits for it to exit.
@@ -491,31 +474,26 @@ func (s *mcpServer) status() skills.ServerStatus {
 	return status
 }
 
-func (s *Server) runMCPServers(w http.ResponseWriter, r *http.Request) {
-	var req MCPServersRequest
-	if !decode(w, r, &req) {
-		return
-	}
+// RunMCPServers makes the host run exactly these packages' MCP servers and
+// returns why each one that does not serve fails.
+func (h *Host) RunMCPServers(ctx context.Context, servers []skills.MCPServerRun) (map[string]string, error) {
 	seen := map[string]bool{}
-	for _, spec := range req.Servers {
+	for _, spec := range servers {
 		switch {
 		case !skills.ValidName(spec.Name):
-			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid skill name %q", spec.Name))
-			return
+			return nil, fmt.Errorf("invalid skill name %q", spec.Name)
 		case seen[spec.Name]:
-			writeError(w, http.StatusBadRequest, fmt.Errorf("server %s appears twice", spec.Name))
-			return
+			return nil, fmt.Errorf("server %s appears twice", spec.Name)
 		case strings.TrimSpace(spec.Hash) == "":
-			writeError(w, http.StatusBadRequest, fmt.Errorf("server %s needs the package hash", spec.Name))
-			return
+			return nil, fmt.Errorf("server %s needs the package hash", spec.Name)
 		}
 		seen[spec.Name] = true
 	}
-	servers := s.mcp.reconcile(req.Servers)
+	running := h.mcp.reconcile(servers)
 	timeout := time.NewTimer(mcpStartWait)
 	defer timeout.Stop()
-	out := MCPServersStatus{Servers: make([]skills.ServerStatus, 0, len(servers))}
-	for _, srv := range servers {
+	failed := map[string]string{}
+	for _, srv := range running {
 		settled, changed := srv.settled()
 	wait:
 		for !settled {
@@ -524,63 +502,33 @@ func (s *Server) runMCPServers(w http.ResponseWriter, r *http.Request) {
 				settled, changed = srv.settled()
 			case <-timeout.C:
 				break wait
-			case <-r.Context().Done():
-				return
+			case <-ctx.Done():
+				return nil, ctx.Err()
 			}
 		}
-		out.Servers = append(out.Servers, srv.status())
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) mcpServers(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, MCPServersStatus{Servers: s.mcp.statuses()})
-}
-
-// mcpEndpoint serves a package's MCP server over streamable HTTP.
-func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
-	srv := s.mcp.server(r.PathValue("name"))
-	if srv == nil {
-		writeError(w, http.StatusNotFound, fmt.Errorf("no MCP server %s", r.PathValue("name")))
-		return
-	}
-	srv.http.ServeHTTP(w, r)
-}
-
-// RunMCPServers makes the workstation run exactly these packages' MCP
-// servers and returns why each one that does not serve fails.
-func (c *Client) RunMCPServers(ctx context.Context, servers []skills.MCPServerRun) (map[string]string, error) {
-	req := MCPServersRequest{Servers: make([]MCPServerSpec, 0, len(servers))}
-	for _, s := range servers {
-		req.Servers = append(req.Servers, MCPServerSpec{Name: s.Name, Hash: s.Hash, Env: s.Env})
-	}
-	var out MCPServersStatus
-	if err := c.call(ctx, http.MethodPut, "/v1/mcp", req, &out); err != nil {
-		return nil, err
-	}
-	failed := map[string]string{}
-	for _, status := range out.Servers {
-		if !status.Ready {
+		if status := srv.status(); !status.Ready {
 			failed[status.Name] = status.Error
 		}
 	}
 	return failed, nil
 }
 
-// MCPServers reports the packages' MCP servers the workstation runs.
-func (c *Client) MCPServers(ctx context.Context) ([]skills.ServerStatus, error) {
-	out, err := callFor[MCPServersStatus](ctx, c, http.MethodGet, "/v1/mcp", nil)
-	return out.Servers, err
+// MCPServers reports the packages' MCP servers the host runs.
+func (h *Host) MCPServers(context.Context) ([]skills.ServerStatus, error) {
+	return h.mcp.statuses(), nil
 }
 
-// MCPProvider is how to reach the MCP server of the package name.
-func (c *Client) MCPProvider(name string) core.ProviderConfig {
-	return core.ProviderConfig{
-		Name:                  name,
-		Enabled:               true,
-		Transport:             "streamable_http",
-		URL:                   c.base + "/v1/mcp/" + name,
-		Headers:               map[string]string{"Authorization": "Bearer " + c.token},
-		StartupTimeoutSeconds: 30,
+// MCPTransport opens a session with the MCP server of the package name
+// inside this process. The session ends when the client closes it or the
+// host closes.
+func (h *Host) MCPTransport(name string) (mcp.Transport, error) {
+	srv := h.mcp.server(name)
+	if srv == nil {
+		return nil, fmt.Errorf("no MCP server %s runs", name)
 	}
+	client, server := mcp.NewInMemoryTransports()
+	if _, err := srv.bridge.Connect(h.mcp.ctx, server, nil); err != nil {
+		return nil, fmt.Errorf("connect to the MCP server of %s: %w", name, err)
+	}
+	return client, nil
 }

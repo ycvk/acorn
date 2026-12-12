@@ -250,7 +250,11 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 	}}
 	deps := RuntimeDeps{
 		Config: config.DefaultConfig(), ToolRegistry: registry, Skills: library, SkillPackages: nopPackageHost{},
-		ArtifactService: unusedArtifacts{}, Workstation: tools.WorkstationToolsConfig{DisabledReason: "no workstation"},
+		ArtifactService: unusedArtifacts{},
+		Workstation: tools.WorkstationToolsConfig{
+			Service: struct{ tools.WorkstationService }{}, Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
+			MaxOutputBytes: 4096, MaxSendBytes: 1 << 20,
+		},
 	}
 	submit, err := tools.BuildSubmitToolSpec(tools.SubmitToolDeps{Store: unusedSubmissions{}, Context: artifactToolBridge{}})
 	if err != nil {
@@ -280,7 +284,7 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 		names = append(names, spec.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"submit", "web_fetch", "web_search"}) {
+	if !slices.Equal(names, []string{"files", "job", "shell", "submit", "web_fetch", "web_search"}) {
 		t.Fatalf("the sub-run's tools = %v", names)
 	}
 }

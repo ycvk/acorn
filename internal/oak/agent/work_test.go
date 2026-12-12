@@ -46,9 +46,7 @@ func TestRemoveForgottenWorkDeletesOnlyConcernsOfDeletedConversations(t *testing
 	if !slices.Equal(host.deleted, []string{"m_gone"}) {
 		t.Fatalf("deleted = %v, want only m_gone", host.deleted)
 	}
-	if err := removeForgottenWork(ctx, concerns, nil); err != nil {
-		t.Fatalf("without a workstation: %v", err)
-	}
+
 	refused := errors.New("permission denied")
 	host = &fakeWorkHost{dirs: []string{"m_gone"}, failure: refused}
 	if err := removeForgottenWork(ctx, concerns, host); !errors.Is(err, refused) {

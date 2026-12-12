@@ -22,7 +22,7 @@ type SkillLibrary interface {
 	ImportStaged(ctx context.Context, name, sha256 string, baseRevision int64, runID string) (core.Skill, error)
 }
 
-// SkillPackageReader reads a directory or zip on the workstation.
+// SkillPackageReader reads a directory or zip the agent has.
 type SkillPackageReader interface {
 	ReadPackage(ctx context.Context, path string) ([]core.SkillFile, error)
 }
@@ -39,14 +39,12 @@ func ownerLocation(ctx context.Context, settings core.RunSettingsReader) (*time.
 	return current.Location, nil
 }
 
-// SkillToolDeps are what the skill tools need. Without Packages, skill_inspect
-// is disabled for PackagesDisabledReason.
+// SkillToolDeps are what the skill tools need.
 type SkillToolDeps struct {
-	Library                SkillLibrary
-	Packages               SkillPackageReader
-	PackagesDisabledReason string
-	Context                core.ToolCallContextBridge
-	Settings               core.RunSettingsReader
+	Library  SkillLibrary
+	Packages SkillPackageReader
+	Context  core.ToolCallContextBridge
+	Settings core.RunSettingsReader
 }
 
 // SkillWriteInput is the input of skill_write.

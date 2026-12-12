@@ -8,7 +8,7 @@ import (
 )
 
 // WorkHost keeps the directories the agent works on concerns in, one per
-// concern id, on the workstation.
+// concern id.
 type WorkHost interface {
 	WorkDirs(ctx context.Context) ([]string, error)
 	DeleteWorkDir(ctx context.Context, id string) error
@@ -16,11 +16,8 @@ type WorkHost interface {
 
 // removeForgottenWork deletes the work directories of concerns created in
 // conversations the owner deleted, so the files derived from a deleted
-// conversation leave the workstation too. Other directories stay.
+// conversation go too. Other directories stay.
 func removeForgottenWork(ctx context.Context, concerns domain.MemoryStore, host WorkHost) error {
-	if host == nil {
-		return nil
-	}
 	present, err := host.WorkDirs(ctx)
 	if err != nil {
 		return fmt.Errorf("list work directories: %w", err)

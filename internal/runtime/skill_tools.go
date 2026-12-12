@@ -12,15 +12,11 @@ import (
 	"github.com/ycvk/acorn/internal/skills"
 )
 
-// serveSkillTools has the workstation run the MCP servers of the run's
-// skills and connects to each one for this run; the connections close when
-// ctx ends. A skill whose server does not serve leaves the run with the
-// reason, and its tools with it. Without a workstation, skills that declare a
-// server are already out of the run, as they carry files.
+// serveSkillTools has the host run the MCP servers of the run's skills and
+// connects to each one for this run; the connections close when ctx ends. A
+// skill whose server does not serve leaves the run with the reason, and its
+// tools with it.
 func serveSkillTools(ctx context.Context, deps RuntimeDeps, snapshot skills.Snapshot) (skills.Snapshot, []core.ToolSpec) {
-	if deps.SkillServers == nil {
-		return snapshot, nil
-	}
 	served, err := deps.Skills.Serve(ctx, deps.SkillServers, snapshot)
 	if err != nil {
 		slog.Warn("skill MCP servers unavailable", "error", err)
@@ -51,7 +47,11 @@ func serveSkillTools(ctx context.Context, deps RuntimeDeps, snapshot skills.Snap
 // connectSkillTools connects to a skill's MCP server and returns its tools
 // as mcp__<skill>__<tool>, or why the skill cannot use them.
 func connectSkillTools(ctx context.Context, deps RuntimeDeps, view skills.View) ([]core.ToolSpec, string) {
-	conn, err := mcpprovider.Connect(ctx, deps.SkillServers.MCPProvider(view.Name))
+	transport, err := deps.SkillServers.MCPTransport(view.Name)
+	if err != nil {
+		return nil, "mcp_connect_failed:" + err.Error()
+	}
+	conn, err := mcpprovider.ConnectTransport(ctx, view.Name, transport)
 	if err != nil {
 		return nil, "mcp_connect_failed:" + err.Error()
 	}

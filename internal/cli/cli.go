@@ -49,8 +49,6 @@ func Run(ctx context.Context, args []string) error {
 		return runBackup(ctx, args[1:])
 	case "restore":
 		return runRestore(ctx, args[1:])
-	case "workstation":
-		return runWorkstation(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", args[0], usageText())
 	}
@@ -82,8 +80,7 @@ Usage:
   acorn smoke [-c path] [--json] "task input"
   acorn run [-c path] [--json] "task input"
   acorn backup [-c path] [--json]
-  acorn restore [-c path] [--json] --from snapshot
-  acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--keep name=command]`)
+  acorn restore [-c path] [--json] --from snapshot`)
 }
 
 func runDoctor(ctx context.Context, args []string) error {
@@ -111,7 +108,7 @@ func runDoctor(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("memory status: %w", err)
 		}
-		workstation := container.WorkstationStatus(ctx)
+		localStatus := container.LocalStatus(ctx)
 		packageTools, err := container.PackageStatus().Servers(ctx)
 		if err != nil {
 			return fmt.Errorf("package tools: %w", err)
@@ -134,12 +131,12 @@ func runDoctor(ctx context.Context, args []string) error {
 				api.SystemCapabilities
 				Thinking        wire.ThinkingStatus           `json:"thinking"`
 				Memory          domain.MemoryProcessingStatus `json:"memory"`
-				Workstation     wire.WorkstationStatus        `json:"workstation"`
+				Local           wire.LocalStatus              `json:"local"`
 				PackageTools    []skills.ServerReport         `json:"package_tools"`
 				PackageTriggers []skills.TriggerReport        `json:"package_triggers"`
 				Review          wire.ReviewStatus             `json:"review"`
 				RetiredStorage  []wire.RetiredDir             `json:"retired_storage"`
-			}{snapshot, thinking, memoryStatus, workstation, packageTools, packageTriggers, reviewStatus, retired})
+			}{snapshot, thinking, memoryStatus, localStatus, packageTools, packageTriggers, reviewStatus, retired})
 		}
 		fmt.Println(renderDoctorSummary(snapshot, container.Config().ConfigPath))
 		fmt.Println(renderDoctorKnowledge(knowledgeStatus))
@@ -149,7 +146,7 @@ func runDoctor(ctx context.Context, args []string) error {
 		if memoryStatus.LastError != "" {
 			fmt.Printf("Memory error: %s\n", memoryStatus.LastError)
 		}
-		fmt.Println(renderDoctorWorkstation(workstation))
+		fmt.Println(renderDoctorLocal(localStatus))
 		if len(packageTools) > 0 {
 			fmt.Println(renderDoctorPackageTools(packageTools))
 		}

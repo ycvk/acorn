@@ -25,9 +25,8 @@ func defaultConfig() *Config {
 			Model:          "subq-snap-1.1",
 			TimeoutSeconds: 20,
 		},
-		Workstation: WorkstationConfig{Token: "${ACORN_WORKSTATION_TOKEN}"},
-		Files:       FilesConfig{MaxUploadMiB: 50, MaxSendMiB: 100},
-		Runtime:     RuntimeConfig{StorageDir: "~/.acorn"},
+		Files:   FilesConfig{MaxUploadMiB: 50, MaxSendMiB: 100},
+		Runtime: RuntimeConfig{StorageDir: "~/.acorn"},
 		WebAccess: WebAccessConfig{
 			AllowPrivateNetworks: false,
 			Search:               WebSearchConfig{Provider: "exa", APIKey: "${EXA_API_KEY}"},

@@ -3,8 +3,6 @@ package wire
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -15,7 +13,6 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 const triggerSecret = "trigger-secret-7f3a"
@@ -27,18 +24,11 @@ const triggerSecret = "trigger-secret-7f3a"
 // starts none. The secret reaches the command but not the model, and
 // retiring the skill stops the trigger.
 func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
-	defer ws.Close()
 	provider := &fakeOpenAI{replies: []string{textReply("比特币到 120 了，提醒过你了")}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), briefingOff)
+	cfg := writeTestConfig(t, server.URL, "", briefingOff)
+	home := localHome(t, cfg)
 	clock := &testClock{now: time.Date(2026, 10, 17, 9, 7, 0, 0, time.UTC)}
 	ctx := context.Background()
 	c, err := buildContainer(ctx, cfg, buildOptions{clock: clock.Now})

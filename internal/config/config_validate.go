@@ -22,9 +22,7 @@ func (c *Config) ValidateBase() error {
 	if err := c.validateWatch(); err != nil {
 		return err
 	}
-	if err := c.validateWorkstation(); err != nil {
-		return err
-	}
+
 	if err := c.validateFiles(); err != nil {
 		return err
 	}
@@ -47,7 +45,7 @@ func (c *Config) ValidateExecutionReady() error {
 	if strings.TrimSpace(c.Memory.Embedding.APIKey) == "" || strings.Contains(c.Memory.Embedding.APIKey, "${") {
 		return errors.New("memory.embedding.api_key is required; set VOYAGE_API_KEY")
 	}
-	return c.validateWorkstationToken()
+	return nil
 }
 
 func (c *Config) validateWebAccessBase() error {

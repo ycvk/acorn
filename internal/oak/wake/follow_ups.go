@@ -4,18 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
-// Workstation is what follow-up checks read on the agent's workstation.
+// Workstation is what follow-up checks read of the agent's jobs and files.
 type Workstation interface {
-	Job(ctx context.Context, id string) (workstation.Job, error)
-	FindJobOutput(ctx context.Context, id, text string, offset int64) (workstation.JobFind, error)
-	Stat(ctx context.Context, path string) (workstation.StatResult, error)
+	Job(ctx context.Context, id string) (local.Job, error)
+	FindJobOutput(ctx context.Context, id, text string, offset int64) (local.JobFind, error)
+	Stat(ctx context.Context, path string) (local.StatResult, error)
 }
 
 // checkFollowUps wakes the agent for each waiting follow-up whose condition
@@ -76,12 +75,6 @@ func (s *Scheduler) followUp(ctx context.Context, f domain.FollowUp, now time.Ti
 // agent, and is empty while it waits. Past the deadline it wakes the agent
 // with how things stand, also when checking failed.
 func (s *Scheduler) followUpReason(ctx context.Context, f domain.FollowUp, now time.Time, settings domain.Settings) (string, error) {
-	if s.cfg.Workstation == nil {
-		if now.Before(f.DeadlineAt) {
-			return "", nil
-		}
-		return "its deadline passed; no workstation is configured to check it", nil
-	}
 	var reason, status string
 	var err error
 	switch {
@@ -111,7 +104,7 @@ func (s *Scheduler) jobEnded(ctx context.Context, f domain.FollowUp) (reason, st
 	if err != nil {
 		return "", "", err
 	}
-	if job.State == workstation.JobRunning {
+	if job.State == local.JobRunning {
 		return "", fmt.Sprintf("job %s is still running", f.JobID), nil
 	}
 	return jobEnd(job), "", nil
@@ -130,7 +123,7 @@ func (s *Scheduler) jobPrinted(ctx context.Context, f domain.FollowUp, now time.
 	switch {
 	case found.Found:
 		return fmt.Sprintf("job %s printed %q", f.JobID, f.OutputContains), "", nil
-	case found.Job.State != workstation.JobRunning:
+	case found.Job.State != local.JobRunning:
 		return fmt.Sprintf("%s without printing %q", jobEnd(found.Job), f.OutputContains), "", nil
 	}
 	if err := s.recordCheck(ctx, f, found.NextOffset, nil, now); err != nil {
@@ -189,9 +182,9 @@ func (s *Scheduler) threadIdle(ctx context.Context, sessionID string) (bool, err
 	return len(queued) == 0, nil
 }
 
-func jobEnd(job workstation.Job) string {
+func jobEnd(job local.Job) string {
 	switch {
-	case job.State == workstation.JobExited && job.ExitCode != nil:
+	case job.State == local.JobExited && job.ExitCode != nil:
 		return fmt.Sprintf("job %s exited with code %d", job.ID, *job.ExitCode)
 	case job.Note != "":
 		return fmt.Sprintf("job %s is %s: %s", job.ID, job.State, job.Note)
@@ -200,8 +193,7 @@ func jobEnd(job workstation.Job) string {
 	}
 }
 
-// gone reports whether the workstation no longer has the job.
+// gone reports whether the job is no longer kept.
 func gone(err error) bool {
-	var httpErr *workstation.HTTPError
-	return errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound
+	return errors.Is(err, local.ErrJobNotFound)
 }

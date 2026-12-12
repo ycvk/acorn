@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -13,11 +12,9 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/store"
-	"github.com/ycvk/acorn/internal/workstation"
 )
-
-const workstationTestToken = "0123456789abcdef0123456789abcdef"
 
 func workstationSpecs(t *testing.T) map[string]core.ToolSpec {
 	t.Helper()
@@ -25,22 +22,15 @@ func workstationSpecs(t *testing.T) map[string]core.ToolSpec {
 	return specs
 }
 
-// workstationSpecsWithFiles builds the workstation tools on a real
-// workstation server and store; send_file runs as run_send in thread
-// thread_send.
+// workstationSpecsWithFiles builds the workstation tools on a real host and
+// store; send_file runs as run_send in thread thread_send.
 func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.ToolSpec, *store.Store) {
 	t.Helper()
-	server, err := workstation.NewServer(workstation.ServerConfig{Home: t.TempDir(), Token: workstationTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
+	client, err := local.New(local.Config{Dir: t.TempDir(), Supervisor: local.NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(server.Close)
-	ts := httptest.NewServer(server.Handler())
-	t.Cleanup(ts.Close)
-	client, err := workstation.NewClient(ts.URL, workstationTestToken, ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(client.Close)
 	db, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +74,7 @@ func TestWorkstationToolsRunCommandsAndFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result ShellOutput
-	if err := json.Unmarshal([]byte(out), &result); err != nil || strings.TrimSpace(result.Output) != "7" || result.State != workstation.JobExited || result.ExitCode == nil || *result.ExitCode != 0 || result.OutputPath == "" {
+	if err := json.Unmarshal([]byte(out), &result); err != nil || strings.TrimSpace(result.Output) != "7" || result.State != local.JobExited || result.ExitCode == nil || *result.ExitCode != 0 || result.OutputPath == "" {
 		t.Fatalf("shell = %s err = %v", out, err)
 	}
 	out, err = invoke(t, specs["files"], `{"action":"read","path":"data/n.txt"}`)
@@ -113,7 +103,7 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var started ShellOutput
-	if err := json.Unmarshal([]byte(out), &started); err != nil || started.State != workstation.JobRunning || started.JobID == "" || started.ExitCode != nil {
+	if err := json.Unmarshal([]byte(out), &started); err != nil || started.State != local.JobRunning || started.JobID == "" || started.ExitCode != nil {
 		t.Fatalf("shell = %s err = %v", out, err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -126,12 +116,12 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &status); err != nil {
 			t.Fatal(err)
 		}
-		if status.Job.State != workstation.JobRunning || time.Now().After(deadline) {
+		if status.Job.State != local.JobRunning || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if status.Job.State != workstation.JobExited || *status.Job.ExitCode != 0 || status.Job.EndedAt == nil {
+	if status.Job.State != local.JobExited || *status.Job.ExitCode != 0 || status.Job.EndedAt == nil {
 		t.Fatalf("status = %+v", status.Job)
 	}
 	out, err = invoke(t, specs["job"], `{"action":"output","job_id":"`+started.JobID+`","offset":6}`)
@@ -146,7 +136,7 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 	}
 	out, err = invoke(t, specs["job"], `{"action":"stop","job_id":"`+started.JobID+`"}`)
 	var stopped JobToolOutput
-	if err != nil || json.Unmarshal([]byte(out), &stopped) != nil || stopped.Job.State != workstation.JobStopped || stopped.Job.Note != "stopped on request" {
+	if err != nil || json.Unmarshal([]byte(out), &stopped) != nil || stopped.Job.State != local.JobStopped || stopped.Job.Note != "stopped on request" {
 		t.Fatalf("stop = %s err = %v", out, err)
 	}
 	out, err = invoke(t, specs["job"], `{"action":"list"}`)
@@ -162,18 +152,9 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 	}
 }
 
-func TestWorkstationToolsDisabledWithoutService(t *testing.T) {
+func TestWorkstationToolsNeedAHost(t *testing.T) {
 	if _, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{}); err == nil {
-		t.Fatal("missing service without a reason must fail")
-	}
-	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{DisabledReason: "workstation.url is not configured"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, spec := range specs {
-		if spec.Enabled() || spec.Health.Reason != "workstation.url is not configured" {
-			t.Fatalf("%s enabled=%v reason=%q", spec.Name, spec.Enabled(), spec.Health.Reason)
-		}
+		t.Fatal("tools without a host were built")
 	}
 }
 

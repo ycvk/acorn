@@ -14,11 +14,20 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
-const fileTestToken = "0123456789abcdef0123456789abcdef"
+// localHome is the directory the container's host runs commands in, made
+// so a test can put files there before the container opens.
+func localHome(t *testing.T, cfg *config.Config) string {
+	t.Helper()
+	dir := filepath.Join(cfg.Runtime.StorageDir, localDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // upload sends a file to a thread the way the owner does.
 func upload(c *Container, threadID, name string, content []byte) (api.ThreadFileInfo, error) {
@@ -38,20 +47,7 @@ func mustUpload(t *testing.T, c *Container, threadID, name string, content []byt
 // file with a message, has the agent send back a book from its workstation,
 // and deletes the thread.
 func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
 	book := []byte("PK\x03\x04 the story of the stone")
-	if err := os.MkdirAll(filepath.Join(home, "books"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "books", "hlm.epub"), book, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_send", "send_file", map[string]string{"path": "books/hlm.epub", "name": "红楼梦.epub"}),
 		textReply("发给你了：红楼梦.epub"),
@@ -60,7 +56,14 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\nfiles:\n  max_upload_mib: 1\n", wsServer.URL, fileTestToken))
+	cfg := writeTestConfig(t, server.URL, "files:\n  max_upload_mib: 1\n")
+	home := localHome(t, cfg)
+	if err := os.MkdirAll(filepath.Join(home, "books"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "books", "hlm.epub"), book, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	c, err := NewContainer(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("container: %v", err)
@@ -158,23 +161,16 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 // then fail before it replies; the thread still shows the file after the
 // owner's message.
 func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
-	if err := os.WriteFile(filepath.Join(home, "report.txt"), []byte("周报"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	// The model has nothing scripted after the tool call, so the run fails before replying.
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_send", "send_file", map[string]string{"path": "report.txt"}),
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken))
+	cfg := writeTestConfig(t, server.URL, "")
+	if err := os.WriteFile(filepath.Join(localHome(t, cfg), "report.txt"), []byte("周报"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	c, err := NewContainer(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("container: %v", err)

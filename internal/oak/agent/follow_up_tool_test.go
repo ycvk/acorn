@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,32 +12,24 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 var followUpNow = time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
 
-const workstationTestToken = "0123456789abcdef0123456789abcdef"
-
-// followUpSpecs builds shell and follow_up on a real workstation server and
-// store, for calls in run run_send of thread thread_send.
+// followUpSpecs builds shell and follow_up on a real host and store, for
+// calls in run run_send of thread thread_send.
 func followUpSpecs(t *testing.T) (map[string]core.ToolSpec, *store.Store) {
 	t.Helper()
-	server, err := workstation.NewServer(workstation.ServerConfig{Home: t.TempDir(), Token: workstationTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
+	client, err := local.New(local.Config{Dir: t.TempDir(), Supervisor: local.NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(server.Close)
-	ts := httptest.NewServer(server.Handler())
-	t.Cleanup(ts.Close)
-	client, err := workstation.NewClient(ts.URL, workstationTestToken, ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(client.Close)
 	db, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -119,13 +110,8 @@ func TestFollowUpWaitsOnJobsAndFiles(t *testing.T) {
 	}
 }
 
-// Without a workstation follow_up is there, disabled with the reason.
-func TestFollowUpIsDisabledWithoutAWorkstation(t *testing.T) {
-	specs, err := runTools(FollowUpToolDeps{DisabledReason: "workstation.url is not configured"})()
-	if err != nil || len(specs) != 1 || specs[0].Name != "follow_up" || specs[0].Enabled() || specs[0].Health.Reason != "workstation.url is not configured" {
-		t.Fatalf("follow_up = %+v, %v", specs, err)
-	}
+func TestFollowUpNeedsItsDependencies(t *testing.T) {
 	if _, err := runTools(FollowUpToolDeps{})(); err == nil {
-		t.Fatal("follow_up without a workstation or a reason built")
+		t.Fatal("follow_up without its dependencies built")
 	}
 }

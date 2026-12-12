@@ -3,35 +3,34 @@ package wake
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // fakeWorkstation serves the jobs and paths a test sets; a search finds the
 // text in the jobs listed in printed and otherwise moves 100 bytes on.
 type fakeWorkstation struct {
 	mu       sync.Mutex
-	jobs     map[string]workstation.Job
+	jobs     map[string]local.Job
 	printed  map[string]bool
-	paths    map[string]workstation.StatResult
+	paths    map[string]local.StatResult
 	searches []int64
 }
 
 func newFakeWorkstation() *fakeWorkstation {
-	return &fakeWorkstation{jobs: map[string]workstation.Job{}, printed: map[string]bool{}, paths: map[string]workstation.StatResult{}}
+	return &fakeWorkstation{jobs: map[string]local.Job{}, printed: map[string]bool{}, paths: map[string]local.StatResult{}}
 }
 
 func (w *fakeWorkstation) setJob(id, state string, code ...int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	job := workstation.Job{ID: id, State: state}
+	job := local.Job{ID: id, State: state}
 	if len(code) > 0 {
 		job.ExitCode = &code[0]
 	}
@@ -41,37 +40,37 @@ func (w *fakeWorkstation) setJob(id, state string, code ...int) {
 func (w *fakeWorkstation) setPath(path string, size int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.paths[path] = workstation.StatResult{Path: "/home/agent/" + path, Exists: true, Size: size}
+	w.paths[path] = local.StatResult{Path: "/home/agent/" + path, Exists: true, Size: size}
 }
 
-func (w *fakeWorkstation) Job(_ context.Context, id string) (workstation.Job, error) {
+func (w *fakeWorkstation) Job(_ context.Context, id string) (local.Job, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	job, ok := w.jobs[id]
 	if !ok {
-		return workstation.Job{}, &workstation.HTTPError{Path: "/v1/jobs/" + id, Status: http.StatusNotFound, Message: "job not found: " + id}
+		return local.Job{}, fmt.Errorf("%w: %s", local.ErrJobNotFound, id)
 	}
 	return job, nil
 }
 
-func (w *fakeWorkstation) FindJobOutput(ctx context.Context, id, _ string, offset int64) (workstation.JobFind, error) {
+func (w *fakeWorkstation) FindJobOutput(ctx context.Context, id, _ string, offset int64) (local.JobFind, error) {
 	job, err := w.Job(ctx, id)
 	if err != nil {
-		return workstation.JobFind{}, err
+		return local.JobFind{}, err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.searches = append(w.searches, offset)
-	return workstation.JobFind{Job: job, Found: w.printed[id], NextOffset: offset + 100}, nil
+	return local.JobFind{Job: job, Found: w.printed[id], NextOffset: offset + 100}, nil
 }
 
-func (w *fakeWorkstation) Stat(_ context.Context, path string) (workstation.StatResult, error) {
+func (w *fakeWorkstation) Stat(_ context.Context, path string) (local.StatResult, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if st, ok := w.paths[path]; ok {
 		return st, nil
 	}
-	return workstation.StatResult{Path: "/home/agent/" + path}, nil
+	return local.StatResult{Path: "/home/agent/" + path}, nil
 }
 
 func (h *harness) conversation(t *testing.T, id string) {
@@ -122,11 +121,11 @@ func TestFollowUpsWakeTheirConversationOnce(t *testing.T) {
 	for _, id := range []string{"download", "server", "book", "late", "gone"} {
 		h.conversation(t, id)
 	}
-	h.workstation.setJob("job-00000001", workstation.JobRunning)
+	h.workstation.setJob("job-00000001", local.JobRunning)
 	h.followUp(t, domain.FollowUp{SessionID: "download", Task: "下载完就整理", JobID: "job-00000001"})
 	h.tick(t)
 	h.lastStart(t, 0)
-	h.workstation.setJob("job-00000001", workstation.JobExited, 0)
+	h.workstation.setJob("job-00000001", local.JobExited, 0)
 	h.tick(t)
 	if got := h.lastStart(t, 1); got != "download|follow-up #1: job job-00000001 exited with code 0|[follow_up #1, set 2026-10-05 08:00] 下载完就整理\nWhat happened: job job-00000001 exited with code 0" {
 		t.Fatalf("start = %q", got)
@@ -138,7 +137,7 @@ func TestFollowUpsWakeTheirConversationOnce(t *testing.T) {
 	}
 
 	// A conversation busy with its run is left until the run ends.
-	h.workstation.setJob("job-00000002", workstation.JobRunning)
+	h.workstation.setJob("job-00000002", local.JobRunning)
 	h.followUp(t, domain.FollowUp{SessionID: "download", Task: "服务起来后测一下", JobID: "job-00000002", OutputContains: "ready"})
 	h.tick(t)
 	h.tick(t)
@@ -164,7 +163,7 @@ func TestFollowUpsWakeTheirConversationOnce(t *testing.T) {
 		t.Fatalf("start = %q", got)
 	}
 
-	h.workstation.setJob("job-00000003", workstation.JobRunning)
+	h.workstation.setJob("job-00000003", local.JobRunning)
 	h.followUp(t, domain.FollowUp{SessionID: "late", Task: "编译完就装", JobID: "job-00000003", DeadlineAt: h.now.Add(time.Minute)})
 	h.tick(t)
 	h.lastStart(t, 3)
@@ -181,21 +180,6 @@ func TestFollowUpsWakeTheirConversationOnce(t *testing.T) {
 	}
 	if waiting, err := h.data.WaitingFollowUps(context.Background(), ""); err != nil || len(waiting) != 0 {
 		t.Fatalf("still waiting = %+v, %v", waiting, err)
-	}
-}
-
-// Without a workstation a follow-up wakes its conversation at its deadline.
-func TestFollowUpsWithoutAWorkstationWaitForTheirDeadline(t *testing.T) {
-	h := newHarness(t, 20)
-	h.sched.cfg.Workstation = nil
-	h.conversation(t, "chat")
-	h.followUp(t, domain.FollowUp{SessionID: "chat", Task: "看下载", JobID: "job-00000001", DeadlineAt: h.now.Add(time.Hour)})
-	h.tick(t)
-	h.lastStart(t, 0)
-	h.now = h.now.Add(time.Hour)
-	h.tick(t)
-	if got := h.lastStart(t, 1); !strings.HasSuffix(got, "What happened: its deadline passed; no workstation is configured to check it") {
-		t.Fatalf("start = %q", got)
 	}
 }
 
@@ -228,7 +212,7 @@ func TestGoalsContinueUntilTheyEnd(t *testing.T) {
 	h.tick(t)
 	h.lastStart(t, 1)
 	h.finish(t, "run_1", core.RunStatusSucceeded, "")
-	h.workstation.setJob("job-00000001", workstation.JobRunning)
+	h.workstation.setJob("job-00000001", local.JobRunning)
 	wait := h.followUp(t, domain.FollowUp{SessionID: "chat", Task: "下载完继续", JobID: "job-00000001"})
 	h.tick(t)
 	h.lastStart(t, 1)

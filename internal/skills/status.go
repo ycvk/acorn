@@ -42,17 +42,17 @@ type Status struct {
 }
 
 // NewStatus reads package status from the library, the trigger schedules
-// and the host that runs the servers, nil without a workstation.
+// and the host that runs the servers.
 func NewStatus(library *Library, schedules TriggerSchedules, host ServerReporter) (*Status, error) {
-	if library == nil || schedules == nil {
-		return nil, errors.New("package status: library and trigger schedules are required")
+	if library == nil || schedules == nil || host == nil {
+		return nil, errors.New("package status: library, trigger schedules and host are required")
 	}
 	return &Status{library: library, schedules: schedules, host: host}, nil
 }
 
 // ServerReport is how the MCP server a skill's package declares runs. State
-// is ready, failed, stopped, missing_secrets, off (no workstation) or unknown
-// (the workstation did not answer).
+// is ready, failed, stopped, missing_secrets or unknown (the host did not
+// answer).
 type ServerReport struct {
 	Skill          string   `json:"skill"`
 	Command        string   `json:"command"`
@@ -63,7 +63,7 @@ type ServerReport struct {
 }
 
 // Servers reports the MCP server of every skill in use that declares one:
-// whether its secrets are set and how the workstation runs it.
+// whether its secrets are set and how the host runs it.
 func (s *Status) Servers(ctx context.Context) ([]ServerReport, error) {
 	scan, err := s.library.Scan(ctx)
 	if err != nil {
@@ -79,15 +79,11 @@ func (s *Status) Servers(ctx context.Context) ([]ServerReport, error) {
 		return nil, nil
 	}
 	running := map[string]ServerStatus{}
-	var unreachable error
-	if s.host != nil {
-		hostCtx, cancel := context.WithTimeout(ctx, serverStatusWait)
-		statuses, err := s.host.MCPServers(hostCtx)
-		cancel()
-		unreachable = err
-		for _, status := range statuses {
-			running[status.Name] = status
-		}
+	hostCtx, cancel := context.WithTimeout(ctx, serverStatusWait)
+	statuses, unreachable := s.host.MCPServers(hostCtx)
+	cancel()
+	for _, status := range statuses {
+		running[status.Name] = status
 	}
 	out := make([]ServerReport, 0, len(specs))
 	for _, spec := range specs {
@@ -100,15 +96,13 @@ func (s *Status) Servers(ctx context.Context) ([]ServerReport, error) {
 		switch {
 		case len(missing) > 0:
 			report.State, report.MissingSecrets = "missing_secrets", missing
-		case s.host == nil:
-			report.State = "off"
 		case unreachable != nil:
 			report.State, report.Error = "unknown", unreachable.Error()
 		case !ok:
 			report.State = "stopped"
 		case server.Hash != spec.Hash():
 			report.State = "stopped"
-			report.Error = "the workstation runs an older revision until the next run"
+			report.Error = "an older revision runs until the next run"
 		case server.Ready:
 			report.State = "ready"
 		default:
@@ -120,8 +114,8 @@ func (s *Status) Servers(ctx context.Context) ([]ServerReport, error) {
 }
 
 // TriggerReport is how a trigger of a skill in use stands. State is
-// scheduled, failing, unscheduled (serve has not scheduled it yet),
-// missing_secrets or off (no workstation).
+// scheduled, failing, unscheduled (serve has not scheduled it yet) or
+// missing_secrets.
 type TriggerReport struct {
 	Skill          string    `json:"skill"`
 	Trigger        string    `json:"trigger"`
@@ -155,8 +149,6 @@ func (s *Status) Triggers(ctx context.Context) ([]TriggerReport, error) {
 		report := TriggerReport{Skill: t.Skill, Trigger: t.ID(), Schedule: t.Schedule, Deliver: string(t.Deliver), Run: t.Run}
 		state, scheduled := byID[t.ID()]
 		switch {
-		case s.host == nil:
-			report.State = "off"
 		case len(t.Missing) > 0:
 			report.State, report.MissingSecrets = "missing_secrets", t.Missing
 		case !scheduled || state.Schedule != t.Schedule:

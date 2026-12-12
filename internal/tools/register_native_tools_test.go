@@ -154,22 +154,10 @@ func TestRegistryResolveFailsWhenFactoryReturnsNoTool(t *testing.T) {
 // usable as a core.ToolRegistry.
 var _ core.ToolRegistry = (*toolRegistry)(nil)
 
-func TestRegisterNativeToolsDisablesSkillInspectWithoutAWorkstation(t *testing.T) {
+func TestRegisterNativeToolsNeedsThePackageReaderForSkillInspect(t *testing.T) {
 	deps := testNativeToolDeps(t)
-	deps.Skills.Packages, deps.Skills.PackagesDisabledReason = nil, "workstation.url is not configured"
-	reg := NewToolRegistry()
-	if err := RegisterNativeTools(reg, deps); err != nil {
-		t.Fatalf("RegisterNativeTools: %v", err)
-	}
-	spec, ok := reg.Find("skill_inspect")
-	if !ok || spec.Enabled() || spec.Health.Reason != deps.Skills.PackagesDisabledReason {
-		t.Fatalf("skill_inspect spec = %+v", spec)
-	}
-	if spec, ok := reg.Find("skill_import"); !ok || !spec.Enabled() {
-		t.Fatalf("skill_import spec = %+v", spec)
-	}
-	deps.Skills.PackagesDisabledReason = ""
+	deps.Skills.Packages = nil
 	if err := RegisterNativeTools(NewToolRegistry(), deps); err == nil || !strings.Contains(err.Error(), "skill_inspect") {
-		t.Fatalf("missing packages without reason: %v", err)
+		t.Fatalf("missing packages: %v", err)
 	}
 }

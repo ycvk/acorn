@@ -280,14 +280,11 @@ func loadStableSkillSnapshot(ctx context.Context, library SkillLibrary, eligibil
 	return &snapshot, nil
 }
 
-// syncSkillPackages puts the files of the run's skills on the workstation and
-// returns where they are. When the workstation cannot take them, skills that
-// carry files leave the run with the reason; the rest of the run does not need
-// the workstation.
+// syncSkillPackages puts the files of the run's skills where the agent runs
+// them and returns where they are. When they cannot be put there, skills that
+// carry files leave the run with the reason; the rest of the run does not
+// need them.
 func syncSkillPackages(ctx context.Context, library SkillLibrary, host skills.PackageHost, snapshot skills.Snapshot) (string, skills.Snapshot) {
-	if host == nil {
-		return "", snapshot
-	}
 	dir, err := library.Sync(ctx, host, snapshot)
 	if err == nil {
 		return dir, snapshot

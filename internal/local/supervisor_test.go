@@ -1,4 +1,4 @@
-package workstation
+package local
 
 import (
 	"bytes"
@@ -28,31 +28,29 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func TestParseCompanion(t *testing.T) {
-	c, err := ParseCompanion("browser=exec chromium --a=b")
-	if err != nil || c.Name != "browser" || c.Command != "exec chromium --a=b" {
-		t.Fatalf("companion = %+v err = %v", c, err)
-	}
-	for _, bad := range []string{"browser", "=cmd", "name="} {
-		if _, err := ParseCompanion(bad); err == nil {
-			t.Fatalf("ParseCompanion(%q) succeeded", bad)
-		}
-	}
-}
-
-func TestSupervisorRestartsAndStopsCompanions(t *testing.T) {
+func TestSupervisorRestartsAndStopsProcesses(t *testing.T) {
 	dir := t.TempDir()
 	starts := filepath.Join(dir, "starts")
 	child := filepath.Join(dir, "child-alive")
 	out := &syncBuffer{}
 	s := &Supervisor{MinBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, StableAfter: time.Minute, StopGrace: time.Second, Output: out}
+	keep := func(ctx context.Context, name, command string) {
+		s.Keep(ctx, name, func(ctx context.Context) error {
+			cmd := s.Command(ctx, "bash", "-c", command)
+			cmd.Stdout = s.Lines(name)
+			if err := cmd.Start(); err != nil {
+				return err
+			}
+			return s.Wait(cmd)
+		})
+	}
 	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { keep(ctx, "flaky", "echo started >> "+starts+"; printf '\\033[32mhello\\033[0m\\n'; exit 3") })
+	wg.Go(func() { keep(ctx, "steady", "(while true; do touch "+child+"; sleep 0.1; done) & wait") })
 	done := make(chan struct{})
 	go func() {
-		s.Run(ctx, []Companion{
-			{Name: "flaky", Command: "echo started >> " + starts + "; printf '\\033[32mhello\\033[0m\\n'; exit 3"},
-			{Name: "steady", Command: "(while true; do touch " + child + "; sleep 0.1; done) & wait"},
-		})
+		wg.Wait()
 		close(done)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -62,7 +60,7 @@ func TestSupervisorRestartsAndStopsCompanions(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("flaky companion started %d times", strings.Count(string(data), "started"))
+			t.Fatalf("flaky process started %d times", strings.Count(string(data), "started"))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -77,7 +75,7 @@ func TestSupervisorRestartsAndStopsCompanions(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond)
 	if _, err := os.Stat(child); !os.IsNotExist(err) {
-		t.Fatalf("steady companion's child outlived the supervisor: %v", err)
+		t.Fatalf("steady process's child outlived the supervisor: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "[flaky] hello") || !strings.Contains(got, "[flaky] exited (exit status 3)") {
 		t.Fatalf("output = %q", got)

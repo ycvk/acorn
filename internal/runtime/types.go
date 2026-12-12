@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/skills"
@@ -47,11 +49,11 @@ type SkillLibrary interface {
 	Serve(ctx context.Context, host skills.ServerHost, snapshot skills.Snapshot) (skills.Snapshot, error)
 }
 
-// SkillServerHost runs the MCP servers skill packages declare and says how
-// to reach each one.
+// SkillServerHost runs the MCP servers skill packages declare and opens a
+// session with each one inside the process.
 type SkillServerHost interface {
 	skills.ServerHost
-	MCPProvider(name string) core.ProviderConfig
+	MCPTransport(name string) (mcp.Transport, error)
 }
 
 type RuntimeDeps struct {
@@ -65,9 +67,8 @@ type RuntimeDeps struct {
 	Sources         core.SourceStore
 	History         ThreadHistory
 	Files           core.ThreadFiles
-	// Uploads and SkillServers are nil when no workstation is configured.
-	Uploads     UploadHost
-	Workstation tools.WorkstationToolsConfig
+	Uploads         UploadHost
+	Workstation     tools.WorkstationToolsConfig
 	// Reviewer judges calls the approval rules leave open; nil turns review off.
 	Reviewer ActionReviewer
 	// Describer writes the owner-facing summary of calls the owner decides on.

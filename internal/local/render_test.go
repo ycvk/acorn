@@ -1,9 +1,8 @@
-package workstation
+package local
 
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +29,7 @@ func fakeBrowser(t *testing.T, body string) string {
 }
 
 func TestRenderReturnsTheBrowsersDOM(t *testing.T) {
-	client, _ := newTestClientWithBrowser(t, fakeBrowser(t, ""))
+	client, _ := newTestHostWithBrowser(t, fakeBrowser(t, ""))
 	html, err := client.RenderHTML(t.Context(), "https://example.com/a?b=c", false)
 	if err != nil {
 		t.Fatal(err)
@@ -44,11 +43,11 @@ func TestRenderReturnsTheBrowsersDOM(t *testing.T) {
 }
 
 func TestRenderReportsBrowserFailures(t *testing.T) {
-	client, _ := newTestClientWithBrowser(t, fakeBrowser(t, `echo "net::ERR_NAME_NOT_RESOLVED" >&2; exit 1`))
+	client, _ := newTestHostWithBrowser(t, fakeBrowser(t, `echo "net::ERR_NAME_NOT_RESOLVED" >&2; exit 1`))
 	if _, err := client.RenderHTML(t.Context(), "https://nowhere.invalid", false); err == nil || !strings.Contains(err.Error(), "ERR_NAME_NOT_RESOLVED") {
 		t.Fatalf("err = %v", err)
 	}
-	none, _ := newTestClient(t)
+	none, _ := newTestHost(t)
 	if _, err := none.RenderHTML(t.Context(), "https://example.com", false); err == nil || !strings.Contains(err.Error(), ErrNoBrowser.Error()) {
 		t.Fatalf("no browser err = %v", err)
 	}
@@ -78,15 +77,11 @@ page=$(curl -sS --max-time 5 -x "$proxy" "$last") || exit 4
 curl -s --max-time 5 -x "$proxy" -o /dev/null http://inside.test/
 curl -s --max-time 5 -x "$proxy" -o /dev/null https://loop.test/
 printf '<html><body>%s</body></html>' "$page"`)
-	server, err := NewServer(ServerConfig{Home: t.TempDir(), Token: testToken, Chromium: browser, Supervisor: NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(server.Close)
-	server.renderResolver = renderResolver{"page.test": "93.184.216.34", "inside.test": "10.0.0.5", "loop.test": "127.0.0.1"}
+	client, _ := newTestHostWithBrowser(t, browser)
+	client.renderResolver = renderResolver{"page.test": "93.184.216.34", "inside.test": "10.0.0.5", "loop.test": "127.0.0.1"}
 	var mu sync.Mutex
 	var dialed []string
-	server.renderDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	client.renderDial = func(ctx context.Context, network, address string) (net.Conn, error) {
 		mu.Lock()
 		dialed = append(dialed, address)
 		mu.Unlock()
@@ -100,14 +95,8 @@ printf '<html><body>%s</body></html>' "$page"`)
 		dialed = nil
 		return got
 	}
-	ts := httptest.NewServer(server.Handler())
-	t.Cleanup(ts.Close)
-	client, err := NewClient(ts.URL, testToken, ts.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	_, err = client.RenderHTML(t.Context(), "http://page.test/", false)
+	_, err := client.RenderHTML(t.Context(), "http://page.test/", false)
 	if err == nil || !strings.Contains(err.Error(), "the page reached for hosts the URL policy refuses: inside.test, loop.test") {
 		t.Fatalf("err = %v, want inside.test and loop.test refused", err)
 	}

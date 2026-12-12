@@ -364,14 +364,10 @@ func (s *SkillService) secretsOf(ctx context.Context, name string) ([]SkillSecre
 	return skillSecretDTOs(states), nil
 }
 
-func localEligibilityToolNames(cfg *config.Config) []string {
+func localEligibilityToolNames() []string {
 	specs := tools.ConfiguredLocalSpecs()
 	names := make([]string, 0, len(specs))
-	workstation := cfg != nil && strings.TrimSpace(cfg.Workstation.URL) != ""
 	for _, spec := range specs {
-		if tools.WorkstationTool(spec.Name) && !workstation {
-			continue
-		}
 		if spec.Enabled() {
 			names = append(names, spec.Name)
 		}
@@ -380,7 +376,7 @@ func localEligibilityToolNames(cfg *config.Config) []string {
 }
 
 func (s *SkillService) eligibility() skills.EligibilityContext {
-	availableTools := append(localEligibilityToolNames(s.cfg), s.extraTools...)
+	availableTools := append(localEligibilityToolNames(), s.extraTools...)
 	if s.cfg != nil {
 		for _, provider := range s.cfg.MCP.Providers {
 			if provider.Enabled {

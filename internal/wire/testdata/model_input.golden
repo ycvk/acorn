@@ -1,5 +1,5 @@
 === request 1
-tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover goal keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake settle show_view skill_import skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
+tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover files follow_up goal job keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake send_file settle shell show_view skill_import skill_inspect skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
 --- system
 The owner is 温遥. In sources with speaker "owner", "I" and "me" refer to 温遥; other sources and questions may name the owner 温遥.
 
@@ -57,7 +57,7 @@ Woken by: owner message
 --- system
 你是小橡，说话简短。
 === request 2
-tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover goal keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake settle show_view skill_import skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
+tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover files follow_up goal job keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake send_file settle shell show_view skill_import skill_inspect skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
 --- system
 The owner is 温遥. In sources with speaker "owner", "I" and "me" refer to 温遥; other sources and questions may name the owner 温遥.
 
@@ -120,7 +120,7 @@ Woken by: owner message
 --- system
 你是小橡，说话简短。
 === request 3
-tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover goal keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake settle show_view skill_import skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
+tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover files follow_up goal job keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake send_file settle shell show_view skill_import skill_inspect skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
 --- system
 The owner is 温遥. In sources with speaker "owner", "I" and "me" refer to 温遥; other sources and questions may name the owner 温遥.
 
@@ -185,7 +185,7 @@ Woken by: owner message
 --- system
 你是小橡，说话简短。
 === request 4
-tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover goal keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake settle show_view skill_import skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
+tools: artifact_list artifact_read artifact_write ask_operator concern delegate feed_discover files follow_up goal job keep knowledge_edit knowledge_list knowledge_read knowledge_search knowledge_write memory_correct memory_forget memory_read news_search news_sections news_source plan recall schedule_wake send_file settle shell show_view skill_import skill_inspect skill_retire skill_write think update_view watch_create watch_list watch_update web_fetch skill
 --- system
 The owner is 温遥. In sources with speaker "owner", "I" and "me" refer to 温遥; other sources and questions may name the owner 温遥.
 

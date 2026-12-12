@@ -226,19 +226,19 @@ func renderDoctorProviderLine(provider api.SystemMCPProviderCapability) string {
 	return strings.Join(parts, " ")
 }
 
-func renderDoctorWorkstation(status wire.WorkstationStatus) string {
-	switch status.State {
-	case "off":
-		return "Workstation: off (workstation.url is not configured; shell, job, follow_up, files and send_file are disabled)"
-	case "ok":
-		line := fmt.Sprintf("Workstation: ok %s home=%s", status.URL, status.Home)
-		if status.Browser != nil {
-			line += "\n  " + renderDoctorBrowser(*status.Browser)
-		}
-		return line
-	default:
-		return fmt.Sprintf("Workstation: %s %s: %s", status.State, status.URL, status.Error)
+// renderDoctorLocal reports where the agent's commands keep their files,
+// the browser that renders pages for watches and bsk's browsers.
+func renderDoctorLocal(status wire.LocalStatus) string {
+	line := "Local: dir=" + status.Dir
+	if status.Chromium == "" {
+		line += "\n  Chromium: none (runtime.chromium is not set; web_rendered watches cannot render)"
+	} else {
+		line += "\n  Chromium: " + status.Chromium
 	}
+	if status.Browser != nil {
+		line += "\n  " + renderDoctorBrowser(*status.Browser)
+	}
+	return line
 }
 
 // renderDoctorPackageTools says, for each skill package's MCP server, whether
@@ -254,8 +254,6 @@ func renderDoctorPackageTools(items []skills.ServerReport) string {
 			line += fmt.Sprintf("missing secrets %s; set each with acorn skills secret set %s NAME", strings.Join(item.MissingSecrets, ", "), item.Skill)
 		case "stopped":
 			line += "not running; it starts with the next run that uses the skill"
-		case "off":
-			line += "off (workstation.url is not configured)"
 		default:
 			line += item.State + ": " + item.Error
 		}
@@ -282,8 +280,6 @@ func renderDoctorPackageTriggers(items []skills.TriggerReport, loc *time.Locatio
 			line += fmt.Sprintf("does not run until its secrets %s are set with acorn skills secret set", strings.Join(item.MissingSecrets, ", "))
 		case "unscheduled":
 			line += "the wake scheduler schedules it on its next tick"
-		case "off":
-			line += "off (workstation.url is not configured)"
 		}
 		if item.State == "scheduled" && item.Failures > 0 {
 			line += fmt.Sprintf(" (%d failures in a row: %s)", item.Failures, item.LastError)

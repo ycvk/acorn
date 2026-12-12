@@ -11,6 +11,7 @@ import (
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
@@ -22,7 +23,6 @@ import (
 	"github.com/ycvk/acorn/internal/oak/wake"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 type Container struct {
@@ -54,8 +54,9 @@ type Container struct {
 	settings      *settings.Service
 	now           *oakapi.NowService
 	wake          *wake.Scheduler
-	// workstation is nil when no workstation is configured.
-	workstation *workstation.Client
+	local         *local.Host
+	// closeLocal stops the host's jobs and servers and closes their log.
+	closeLocal func() error
 }
 
 // buildOptions are the process-level dependencies of a container.
@@ -162,31 +163,27 @@ const wakeInterval = 30 * time.Second
 const runStopTimeout = 10 * time.Second
 
 // Close stops the runs this container executes, then closes the runner
-// factory and the store.
+// factory, the host that runs commands and the store.
 func (c *Container) Close() error {
-	if c == nil {
-		return nil
-	}
 	var errs []error
 	stopCtx, cancel := context.WithTimeout(context.Background(), runStopTimeout)
 	if err := c.runController.Stop(stopCtx); err != nil {
 		errs = append(errs, err)
 	}
 	cancel()
-	if c.runnerFactory != nil {
-		if err := c.runnerFactory.Close(); err != nil {
-			errs = append(errs, err)
-		}
+	if err := c.runnerFactory.Close(); err != nil {
+		errs = append(errs, err)
 	}
-	if c.store != nil {
-		if err := c.store.Close(); err != nil {
-			errs = append(errs, err)
-		}
+	if err := c.closeLocal(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.store.Close(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-func buildContainer(ctx context.Context, cfg *config.Config, options buildOptions) (*Container, error) {
+func buildContainer(ctx context.Context, cfg *config.Config, options buildOptions) (_ *Container, err error) {
 	runtime.RegisterTypes()
 
 	db, err := oakstore.Open(cfg.Runtime.StorageDir)
@@ -213,11 +210,16 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, kn.closeLocal())
+		}
+	}()
 	parts, hooks, err := openAgent(ctx, cfg, kn, db, options)
 	if err != nil {
 		return nil, err
 	}
-	if err := kn.start(cfg, hooks); err != nil {
+	if err = kn.start(cfg, hooks); err != nil {
 		return nil, err
 	}
 	container, err := assembleContainer(cfg, kn, parts, options.clock)
@@ -253,7 +255,8 @@ func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock 
 		pendingAction: kn.pendingAction,
 		capabilities:  kn.capabilities,
 		inbox:         kn.inbox,
-		workstation:   kn.workstation,
+		local:         kn.local,
+		closeLocal:    kn.closeLocal,
 	}
 	var err error
 	if container.views, err = oakapi.NewViewService(kn.threads, kn.runs, db); err != nil {
@@ -280,10 +283,6 @@ func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock 
 	if container.now, err = oakapi.NewNowService(db, clock); err != nil {
 		return nil, err
 	}
-	var followUpChecks wake.Workstation
-	if kn.workstation != nil {
-		followUpChecks = kn.workstation
-	}
 	container.wake, err = wake.NewScheduler(wake.Config{
 		Routines:    db,
 		Store:       db,
@@ -302,7 +301,7 @@ func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock 
 		Triggers:    db,
 		FollowUps:   db,
 		Goals:       db,
-		Workstation: followUpChecks,
+		Workstation: kn.local,
 		Clock:       clock,
 		Settings:    parts.settings,
 		Backups:     backupStatus(cfg),
@@ -314,9 +313,7 @@ func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock 
 	if parts.notifier != nil {
 		container.wake = container.wake.WithNotifications(parts.notifier)
 	}
-	if kn.triggers != nil {
-		container.wake = container.wake.WithTriggers(kn.triggers, parts.panels)
-	}
+	container.wake = container.wake.WithTriggers(kn.triggers, parts.panels)
 	return container, nil
 }
 

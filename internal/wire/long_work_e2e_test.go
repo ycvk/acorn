@@ -2,8 +2,6 @@ package wire
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // The owner hands over work that outlasts a run. The agent sets a goal,
@@ -24,19 +21,12 @@ import (
 // workstation tools are among the run's tools from its first model call.
 func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	ctx := context.Background()
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ws.Close()
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
 	h := newPushHarness(time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), briefingOff)
+	cfg := writeTestConfig(t, server.URL, "", briefingOff)
+	home := localHome(t, cfg)
 	c := h.open(t, cfg)
 	defer c.Close()
 	thread, err := c.threads.CreateThread(ctx, "下书")

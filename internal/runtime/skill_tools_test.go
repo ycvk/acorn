@@ -2,8 +2,7 @@ package runtime
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -21,26 +20,15 @@ type echoArgs struct {
 	Text string `json:"text"`
 }
 
-// newPackageServer serves an MCP server with the named echo tools over
-// streamable HTTP, behind a bearer token.
-func newPackageServer(t *testing.T, token string, tools ...string) *httptest.Server {
-	t.Helper()
+// newPackageServer is an MCP server with the named echo tools.
+func newPackageServer(tools ...string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "package", Version: "1"}, nil)
 	for _, name := range tools {
 		mcp.AddTool(server, &mcp.Tool{Name: name, Description: "Echo."}, func(_ context.Context, _ *mcp.CallToolRequest, args echoArgs) (*mcp.CallToolResult, any, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: name + ": " + args.Text}}}, nil, nil
 		})
 	}
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
-			http.Error(w, "invalid token", http.StatusUnauthorized)
-			return
-		}
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(ts.Close)
-	return ts
+	return server
 }
 
 type fakeServeLibrary struct {
@@ -56,9 +44,11 @@ func (l *fakeServeLibrary) Serve(_ context.Context, _ skills.ServerHost, snapsho
 	return l.serve(snapshot), nil
 }
 
+// fakeSkillServers serves its servers in the process; a name without one is
+// a server that is down.
 type fakeSkillServers struct {
-	urls      map[string]string
-	token     string
+	ctx       context.Context
+	servers   map[string]*mcp.Server
 	providers []string
 }
 
@@ -66,9 +56,17 @@ func (h *fakeSkillServers) RunMCPServers(context.Context, []skills.MCPServerRun)
 	return nil, nil
 }
 
-func (h *fakeSkillServers) MCPProvider(name string) core.ProviderConfig {
+func (h *fakeSkillServers) MCPTransport(name string) (mcp.Transport, error) {
 	h.providers = append(h.providers, name)
-	return core.ProviderConfig{Name: name, Enabled: true, Transport: "streamable_http", URL: h.urls[name], Headers: map[string]string{"Authorization": "Bearer " + h.token}, StartupTimeoutSeconds: 5}
+	server, ok := h.servers[name]
+	if !ok {
+		return nil, errors.New("no MCP server " + name + " runs")
+	}
+	client, end := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(h.ctx, end, nil); err != nil {
+		return nil, err
+	}
+	return client, nil
 }
 
 func packageView(name string, eligible bool, requires ...string) skills.View {
@@ -76,12 +74,7 @@ func packageView(name string, eligible bool, requires ...string) skills.View {
 }
 
 func TestSkillToolsJoinOnlyRunsWhoseSkillServes(t *testing.T) {
-	const token = "0123456789abcdef0123456789abcdef"
-	fetch := newPackageServer(t, token, "fetch")
-	partial := newPackageServer(t, token, "list")
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
-	host := &fakeSkillServers{token: token, urls: map[string]string{"fetch": fetch.URL, "partial": partial.URL, "down": down.URL}}
+	host := &fakeSkillServers{ctx: t.Context(), servers: map[string]*mcp.Server{"fetch": newPackageServer("fetch"), "partial": newPackageServer("list")}}
 	library := &fakeServeLibrary{serve: func(s skills.Snapshot) skills.Snapshot {
 		out := skills.CopySnapshot(s)
 		for i, view := range out.Skills {
@@ -162,9 +155,7 @@ func TestSkillsWithServersLeaveTheRunWhenTheWorkstationCannotServe(t *testing.T)
 	if len(specs) != 0 || served.Skills[0].Eligible || !slices.Equal(served.Skills[0].DisabledReasons, []string{"mcp_unavailable"}) || !served.Skills[1].Eligible {
 		t.Fatalf("served = %+v specs = %d", served.Skills, len(specs))
 	}
-	if out, specs := serveSkillTools(t.Context(), RuntimeDeps{Skills: library}, snapshot); len(specs) != 0 || !out.Skills[0].Eligible {
-		t.Fatalf("without a workstation the snapshot is left as it is: %+v", out.Skills)
-	}
+
 }
 
 func TestProviderNamespacesAreTheToolNamespaces(t *testing.T) {

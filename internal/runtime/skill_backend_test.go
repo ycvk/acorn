@@ -140,9 +140,6 @@ func TestSkillSyncFailureTakesOnlySkillsWithFilesOutOfTheRun(t *testing.T) {
 	ctx := context.Background()
 	snapshot := *testSkillSnapshot()
 	library := &fakeSyncLibrary{}
-	if dir, out := syncSkillPackages(ctx, library, nil, snapshot); dir != "" || library.synced != nil || !out.Skills[1].Eligible {
-		t.Fatalf("no host: dir = %q, synced = %v", dir, library.synced)
-	}
 	if dir, out := syncSkillPackages(ctx, library, nopPackageHost{}, snapshot); dir != "/home/agent/skills" || library.synced == nil || !out.Skills[1].Eligible {
 		t.Fatalf("synced: dir = %q, out = %+v", dir, out)
 	}

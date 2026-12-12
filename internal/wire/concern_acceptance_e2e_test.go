@@ -2,8 +2,6 @@ package wire
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -14,7 +12,6 @@ import (
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // The owner hands over two matters in two conversations and two idle-thought
@@ -125,19 +122,13 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 // confirmation resolves it.
 func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	ctx := context.Background()
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
 	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
+	home := localHome(t, cfg)
 	c := h.open(t, cfg)
 	defer c.Close()
 
@@ -294,17 +285,11 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 // other concerns and the rest of ~/work stay.
 func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 	ctx := context.Background()
-	home := t.TempDir()
-	ws, err := workstation.NewServer(workstation.ServerConfig{Home: home, Token: fileTestToken, Supervisor: workstation.NewSupervisor(io.Discard)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsServer := httptest.NewServer(ws.Handler())
-	defer wsServer.Close()
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken))
+	cfg := writeTestConfig(t, server.URL, "")
+	home := localHome(t, cfg)
 	c, err := NewContainer(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

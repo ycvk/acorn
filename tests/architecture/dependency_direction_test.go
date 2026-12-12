@@ -15,41 +15,41 @@ import (
 // lower layer. This prevents architectural drift.
 //
 // Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
-// Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
+// Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, local, views, settings, config, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection), oak/agent (what the product adds to runs)
 // Layer 4: api
 // Layer 5: wire
 // Layer 6: cli
 
 var layerRank = map[string]int{
-	"core":        0,
-	"domain":      0,
-	"config":      2,
-	"cron":        2,
-	"history":     2,
-	"store":       2,
-	"redact":      2,
-	"presence":    2,
-	"memory":      2,
-	"news":        2,
-	"wake":        2,
-	"notify":      2,
-	"knowledge":   2,
-	"watch":       2,
-	"mcp":         2,
-	"tools":       2,
-	"webaccess":   2,
-	"skills":      2,
-	"workstation": 2,
-	"views":       2,
-	"settings":    2,
-	"textedit":    2,
-	"review":      2,
-	"agent":       3,
-	"runtime":     3,
-	"api":         4,
-	"wire":        5,
-	"cli":         6,
+	"core":      0,
+	"domain":    0,
+	"config":    2,
+	"cron":      2,
+	"history":   2,
+	"store":     2,
+	"redact":    2,
+	"presence":  2,
+	"memory":    2,
+	"news":      2,
+	"wake":      2,
+	"notify":    2,
+	"knowledge": 2,
+	"watch":     2,
+	"mcp":       2,
+	"tools":     2,
+	"webaccess": 2,
+	"skills":    2,
+	"local":     2,
+	"views":     2,
+	"settings":  2,
+	"textedit":  2,
+	"review":    2,
+	"agent":     3,
+	"runtime":   3,
+	"api":       4,
+	"wire":      5,
+	"cli":       6,
 }
 
 func layerForPkg(internalPkg string) int {

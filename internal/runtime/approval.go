@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -17,9 +16,9 @@ import (
 	"github.com/cloudwego/eino/adk"
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/review"
 	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/workstation"
 )
 
 const toolApprovalInterruptKind = "tool_approval"
@@ -50,9 +49,9 @@ type ActionReviewer interface {
 	Review(ctx context.Context, call review.Call) (review.Verdict, error)
 }
 
-// scriptFiles reads the workstation's files, for the scripts a command runs.
+// scriptFiles reads the agent's files, for the scripts a command runs.
 type scriptFiles interface {
-	ReadFile(ctx context.Context, req workstation.ReadRequest) (workstation.ReadResult, error)
+	ReadFile(ctx context.Context, req local.ReadRequest) (local.ReadResult, error)
 }
 
 // maxScriptBytes bounds the text of the scripts one command brings to
@@ -403,16 +402,13 @@ func (m *approvalMiddleware) scripts(ctx context.Context, runs []review.Run, dir
 			continue
 		case read[name]:
 			continue
-		case m.files == nil:
-			unread = append(unread, name+": no workstation to read it from")
-			continue
+
 		case left == 0:
 			unread = append(unread, fmt.Sprintf("%s: the scripts are longer than %d bytes together", name, maxScriptBytes))
 			continue
 		}
 		read[name] = true
-		got, failed := m.files.ReadFile(ctx, workstation.ReadRequest{Path: name, MaxBytes: left})
-		var refused *workstation.HTTPError
+		got, failed := m.files.ReadFile(ctx, local.ReadRequest{Path: name, MaxBytes: left})
 		switch {
 		case failed == nil && got.Truncated:
 			unread = append(unread, fmt.Sprintf("%s: the scripts are longer than %d bytes together", name, maxScriptBytes))
@@ -421,7 +417,7 @@ func (m *approvalMiddleware) scripts(ctx context.Context, runs []review.Run, dir
 			left -= len(got.Content)
 		case ctx.Err() != nil:
 			return nil, nil, fmt.Errorf("read script %s for review: %w", name, failed)
-		case run.Program && errors.As(failed, &refused) && refused.Status == http.StatusUnprocessableEntity:
+		case run.Program && errors.Is(failed, local.ErrNotText):
 		default:
 			unread = append(unread, name+": "+failed.Error())
 		}

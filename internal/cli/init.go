@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,11 +24,10 @@ func runInit(_ context.Context, args []string) error {
 	printOnly := fs.Bool("print", false, "write the starter config to stdout instead of a file")
 	storageDir := fs.String("storage-dir", "", "absolute directory for runtime storage")
 	backupDir := fs.String("backup-dir", "", "absolute directory for nightly backups")
-	workstationURL := fs.String("workstation-url", "", "URL of the agent's workstation")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	body, err := initConfig(*storageDir, *backupDir, *workstationURL)
+	body, err := initConfig(*storageDir, *backupDir)
 	if err != nil {
 		return err
 	}
@@ -67,18 +65,10 @@ func runInit(_ context.Context, args []string) error {
 	return nil
 }
 
-// initConfig returns the starter config, with runtime storage in storageDir,
-// backups in backupDir and the workstation at workstationURL when they are
-// given.
-func initConfig(storageDir, backupDir, workstationURL string) (string, error) {
+// initConfig returns the starter config, with runtime storage in storageDir
+// and backups in backupDir when they are given.
+func initConfig(storageDir, backupDir string) (string, error) {
 	body := initConfigTemplate
-	if workstationURL != "" {
-		line := "  url: \"\"\n"
-		if !strings.Contains(body, line) {
-			return "", errors.New("init template is missing workstation url")
-		}
-		body = strings.Replace(body, line, "  url: "+strconv.Quote(workstationURL)+"\n", 1)
-	}
 	for _, setting := range []struct{ flag, value, line, key string }{
 		{"--storage-dir", storageDir, "  storage_dir: ~/.acorn\n", "  storage_dir: "},
 		{"--backup-dir", backupDir, "  dir: \"\"\n", "  dir: "},
