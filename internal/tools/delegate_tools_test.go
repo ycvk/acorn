@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
@@ -128,7 +129,7 @@ func TestSubmitRecordsTheSubRunsResult(t *testing.T) {
 	if err := db.CreateRun(ctx, core.RunCreateParams{RunID: "parent", SessionID: "chat", Input: "读"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.StartSubRun(ctx, core.SubRunStart{RunID: "sub", ParentRunID: "parent", Brief: core.SubRunBrief{Objective: "读第一篇"}, Input: "读第一篇", Limit: 16, CreatedAt: followUpNow}); err != nil {
+	if _, err := db.StartSubRun(ctx, core.SubRunStart{RunID: "sub", ParentRunID: "parent", Brief: core.SubRunBrief{Objective: "读第一篇"}, Input: "读第一篇", Limit: 16, CreatedAt: time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 	submit := func(runID, args string) error {

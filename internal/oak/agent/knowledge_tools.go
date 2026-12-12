@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/textedit"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // KnowledgeVault is the knowledge base as the knowledge tools use it.
@@ -47,8 +48,8 @@ type KnowledgeWriteInput struct {
 
 // KnowledgeEditInput is the input of knowledge_edit.
 type KnowledgeEditInput struct {
-	Path  string     `json:"path" jsonschema_description:"Path of an existing note."`
-	Edits []TextEdit `json:"edits" jsonschema:"required" jsonschema_description:"The changes to the body, all made against the note as it is now. Each old text must occur exactly once, and edits must not overlap; either all apply or none does."`
+	Path  string           `json:"path" jsonschema_description:"Path of an existing note."`
+	Edits []tools.TextEdit `json:"edits" jsonschema:"required" jsonschema_description:"The changes to the body, all made against the note as it is now. Each old text must occur exactly once, and edits must not overlap; either all apply or none does."`
 }
 
 // KnowledgeWriteOutput reports the stored revision of a note.
@@ -102,7 +103,7 @@ type KnowledgeHitsOutput struct {
 }
 
 func buildKnowledgeWriteTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("knowledge_write",
+	return tools.LocalTool("knowledge_write",
 		"Create a note in the knowledge base, or replace a note's whole body. Every write is kept as a new revision.",
 		func(ctx context.Context, input KnowledgeWriteInput) (KnowledgeWriteOutput, error) {
 			loc, err := ownerZone(ctx, deps.Settings)
@@ -125,14 +126,14 @@ func buildKnowledgeWriteTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) 
 }
 
 func buildKnowledgeEditTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("knowledge_edit",
+	return tools.LocalTool("knowledge_edit",
 		"Change parts of an existing note by replacing pieces of its body. Use it to add to or correct a note without rewriting it.",
 		func(ctx context.Context, input KnowledgeEditInput) (KnowledgeWriteOutput, error) {
 			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeWriteOutput{}, fmt.Errorf("knowledge_edit: %w", err)
 			}
-			note, err := deps.Vault.Edit(ctx, input.Path, textEdits(input.Edits), deps.Context.CurrentRunID(ctx))
+			note, err := deps.Vault.Edit(ctx, input.Path, tools.TextEdits(input.Edits), deps.Context.CurrentRunID(ctx))
 			if err != nil {
 				return KnowledgeWriteOutput{}, fmt.Errorf("knowledge_edit: %w", err)
 			}
@@ -141,7 +142,7 @@ func buildKnowledgeEditTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
 }
 
 func buildKnowledgeReadTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("knowledge_read", "Read one note from the knowledge base.",
+	return tools.LocalTool("knowledge_read", "Read one note from the knowledge base.",
 		func(ctx context.Context, input KnowledgeReadInput) (KnowledgeReadOutput, error) {
 			note, err := deps.Vault.Read(ctx, input.Path)
 			if err != nil {
@@ -156,15 +157,15 @@ func buildKnowledgeReadTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
 				Title:   note.Title,
 				Tags:    note.Tags,
 				Source:  note.Source,
-				Created: note.CreatedAt.In(loc).Format(localTimeLayout),
-				Updated: note.UpdatedAt.In(loc).Format(localTimeLayout),
+				Created: note.CreatedAt.In(loc).Format(tools.LocalTimeLayout),
+				Updated: note.UpdatedAt.In(loc).Format(tools.LocalTimeLayout),
 				Body:    note.Body,
 			}, nil
 		})
 }
 
 func buildKnowledgeSearchTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("knowledge_search",
+	return tools.LocalTool("knowledge_search",
 		"Search the knowledge base. Search before writing a new note so related notes get extended instead of duplicated.",
 		func(ctx context.Context, input KnowledgeSearchInput) (KnowledgeHitsOutput, error) {
 			query := strings.TrimSpace(input.Query)
@@ -188,7 +189,7 @@ func buildKnowledgeSearchTool(deps KnowledgeToolDeps) (einotool.BaseTool, error)
 }
 
 func buildKnowledgeListTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("knowledge_list",
+	return tools.LocalTool("knowledge_list",
 		"List notes in the knowledge base, most recently updated first, to see how it is organized.",
 		func(ctx context.Context, input KnowledgeListInput) (KnowledgeHitsOutput, error) {
 			limit, err := knowledgeLimit(input.Limit)
@@ -223,7 +224,7 @@ func writeOutput(note domain.KnowledgeNote, loc *time.Location) KnowledgeWriteOu
 		Path:     note.Path,
 		Title:    note.Title,
 		Revision: note.Revision,
-		Updated:  note.UpdatedAt.In(loc).Format(localTimeLayout),
+		Updated:  note.UpdatedAt.In(loc).Format(tools.LocalTimeLayout),
 	}
 }
 
@@ -235,7 +236,7 @@ func hitsOutput(hits []domain.KnowledgeHit, loc *time.Location) KnowledgeHitsOut
 			Title:   hit.Title,
 			Tags:    hit.Tags,
 			Snippet: hit.Snippet,
-			Updated: hit.UpdatedAt.In(loc).Format(localTimeLayout),
+			Updated: hit.UpdatedAt.In(loc).Format(tools.LocalTimeLayout),
 		})
 	}
 	return out

@@ -33,12 +33,12 @@ func (l *fakeSkillLibrary) Skill(_ context.Context, name string) (core.Skill, er
 
 func (l *fakeSkillLibrary) Write(_ context.Context, req skills.WriteRequest) (core.Skill, error) {
 	l.write, l.base, l.runID = req, req.BaseRevision, req.RunID
-	return core.Skill{ID: "shop-orders", Revision: req.BaseRevision + 1, Files: []core.SkillFileInfo{{Path: "scripts/a.py"}}, UpdatedAt: knowledgeTestTime}, l.err
+	return core.Skill{ID: "shop-orders", Revision: req.BaseRevision + 1, Files: []core.SkillFileInfo{{Path: "scripts/a.py"}}, UpdatedAt: skillTestTime}, l.err
 }
 
 func (l *fakeSkillLibrary) Retire(_ context.Context, name string, base int64, runID string) (core.Skill, error) {
 	l.retired, l.base, l.runID = name, base, runID
-	return core.Skill{ID: name, Revision: base + 1, Retired: true, UpdatedAt: knowledgeTestTime}, l.err
+	return core.Skill{ID: name, Revision: base + 1, Retired: true, UpdatedAt: skillTestTime}, l.err
 }
 
 func (l *fakeSkillLibrary) Stage(_ context.Context, entries []core.SkillFile) (core.SkillPackage, error) {
@@ -48,7 +48,7 @@ func (l *fakeSkillLibrary) Stage(_ context.Context, entries []core.SkillFile) (c
 
 func (l *fakeSkillLibrary) ImportStaged(_ context.Context, name, sha256 string, base int64, runID string) (core.Skill, error) {
 	l.imported, l.base, l.runID = name+"@"+sha256, base, runID
-	return core.Skill{ID: name, Revision: base + 1, UpdatedAt: knowledgeTestTime}, l.err
+	return core.Skill{ID: name, Revision: base + 1, UpdatedAt: skillTestTime}, l.err
 }
 
 type fakePackageReader struct {
@@ -80,19 +80,19 @@ func TestSkillToolsCarryTheRunAndBaseRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := runPresenceTool(t, write, string(args))
+	out, err := runTool(t, write, string(args))
 	if err != nil || library.write.Markdown != markdown || library.write.Put["scripts/a.py"] != "print(1)" || library.write.Delete[0] != "old.md" || library.base != 2 || library.runID != "run_9" {
 		t.Fatalf("write = %s, %v (library %+v)", out, err, library)
 	}
 	if !strings.Contains(out, `"revision":3`) || !strings.Contains(out, `"files":1`) || !strings.Contains(out, "2026-10-03 Sat 09:00") || strings.Contains(out, "retired") {
 		t.Fatalf("write output = %s", out)
 	}
-	out, err = runPresenceTool(t, retire, `{"name":"shop-orders","base_revision":3}`)
+	out, err = runTool(t, retire, `{"name":"shop-orders","base_revision":3}`)
 	if err != nil || library.retired != "shop-orders" || library.base != 3 || !strings.Contains(out, `"retired":true`) {
 		t.Fatalf("retire = %s, %v", out, err)
 	}
 	library.err = core.ErrSkillConflict
-	if _, err := runPresenceTool(t, write, string(args)); !errors.Is(err, core.ErrSkillConflict) {
+	if _, err := runTool(t, write, string(args)); !errors.Is(err, core.ErrSkillConflict) {
 		t.Fatalf("write err = %v", err)
 	}
 }
@@ -114,7 +114,7 @@ func TestSkillChangesSayTheyApplyFromTheNextRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := runPresenceTool(t, tool, tc.args)
+		out, err := runTool(t, tool, tc.args)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := runPresenceTool(t, inspect, `{"path":"downloads/pdf.zip"}`)
+	out, err := runTool(t, inspect, `{"path":"downloads/pdf.zip"}`)
 	if err != nil || reader.path != "downloads/pdf.zip" || len(library.staged) != 1 {
 		t.Fatalf("inspect = %s, %v", out, err)
 	}
@@ -151,7 +151,7 @@ func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 			t.Fatalf("inspect output %s lacks %s", out, want)
 		}
 	}
-	out, err = runPresenceTool(t, importTool, `{"name":"pdf","sha256":"abc","base_revision":4}`)
+	out, err = runTool(t, importTool, `{"name":"pdf","sha256":"abc","base_revision":4}`)
 	if err != nil || library.imported != "pdf@abc" || library.base != 4 || library.runID != "run_9" || !strings.Contains(out, `"revision":5`) {
 		t.Fatalf("import = %s, %v (library %+v)", out, err, library)
 	}
@@ -168,7 +168,7 @@ func TestSkillWriteRejectsToolsNoRunHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runPresenceTool(t, write, string(args)); err == nil || !strings.Contains(err.Error(), "acorn-requires-tools names tool_search,") || library.write.Markdown != "" {
+	if _, err := runTool(t, write, string(args)); err == nil || !strings.Contains(err.Error(), "acorn-requires-tools names tool_search,") || library.write.Markdown != "" {
 		t.Fatalf("err = %v, library got %q", err, library.write.Markdown)
 	}
 	markdown = strings.Replace(markdown, "tool_search ", "", 1)
@@ -176,7 +176,7 @@ func TestSkillWriteRejectsToolsNoRunHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runPresenceTool(t, write, string(args)); err != nil || library.write.Markdown != markdown {
+	if _, err := runTool(t, write, string(args)); err != nil || library.write.Markdown != markdown {
 		t.Fatalf("known tools: err = %v, library got %q", err, library.write.Markdown)
 	}
 }
@@ -186,4 +186,11 @@ type fixedRunSettings core.RunSettings
 
 func (s fixedRunSettings) RunSettings(context.Context) (core.RunSettings, error) {
 	return core.RunSettings(s), nil
+}
+
+var skillTestTime = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC)
+
+func runTool(t *testing.T, tool einotool.BaseTool, args string) (string, error) {
+	t.Helper()
+	return tool.(einotool.InvokableTool).InvokableRun(context.Background(), args)
 }

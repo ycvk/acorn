@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // ViewStore keeps the views show_view shows and update_view replaces, and
@@ -65,7 +66,7 @@ type UpdateViewOutput struct {
 
 func buildShowViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 	description := "Show the owner a view under your reply: tables, lists, charts, cards, links and images drawn by the app from the catalog in the views skill. Load the views skill before the first view. A view that fails its checks is not shown, and the result lists what to fix."
-	return inferLocalTool("show_view", description, func(ctx context.Context, input ShowViewInput) (ShowViewOutput, error) {
+	return tools.LocalTool("show_view", description, func(ctx context.Context, input ShowViewInput) (ShowViewOutput, error) {
 		sessionID, runID := strings.TrimSpace(deps.Context.CurrentSessionID(ctx)), strings.TrimSpace(deps.Context.CurrentRunID(ctx))
 		if sessionID == "" || runID == "" {
 			return ShowViewOutput{}, errors.New("show_view needs the current conversation and run")
@@ -105,7 +106,7 @@ func buildShowViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 
 func buildUpdateViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 	description := "Replace the title, components or data of a view shown earlier in this conversation, such as newer numbers in its table; what you leave out stays. The whole view is checked again, and the buttons and choices the owner already sent stay sent."
-	return inferLocalTool("update_view", description, func(ctx context.Context, input UpdateViewInput) (UpdateViewOutput, error) {
+	return tools.LocalTool("update_view", description, func(ctx context.Context, input UpdateViewInput) (UpdateViewOutput, error) {
 		sessionID, runID := strings.TrimSpace(deps.Context.CurrentSessionID(ctx)), strings.TrimSpace(deps.Context.CurrentRunID(ctx))
 		if sessionID == "" || runID == "" {
 			return UpdateViewOutput{}, errors.New("update_view needs the current conversation and run")

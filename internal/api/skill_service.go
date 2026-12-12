@@ -41,13 +41,17 @@ type SkillService struct {
 	cfg     *config.Config
 	library SkillLibrary
 	status  PackageStatus
+	// extraTools are the tools runs have besides the runtime's own, by name.
+	extraTools []string
 }
 
-func NewSkillService(cfg *config.Config, library SkillLibrary, status PackageStatus) (*SkillService, error) {
+// NewSkillService judges skills eligible by the runtime's tools, those of
+// the configured MCP providers and extraTools.
+func NewSkillService(cfg *config.Config, library SkillLibrary, status PackageStatus, extraTools []string) (*SkillService, error) {
 	if library == nil || status == nil {
 		return nil, errors.New("skill service: library and package status are required")
 	}
-	return &SkillService{cfg: cfg, library: library, status: status}, nil
+	return &SkillService{cfg: cfg, library: library, status: status, extraTools: extraTools}, nil
 }
 
 // Import installs a package the owner read from a directory or zip. An
@@ -61,7 +65,7 @@ func (s *SkillService) Snapshot(ctx context.Context) (*skills.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot := skills.BuildSnapshot(*scan, staticSkillEligibilityContext(s.cfg))
+	snapshot := skills.BuildSnapshot(*scan, s.eligibility())
 	return &snapshot, nil
 }
 
@@ -70,7 +74,7 @@ func (s *SkillService) Health(ctx context.Context) (*skills.HealthReport, error)
 	if err != nil {
 		return nil, err
 	}
-	report := skills.BuildHealthReport(*scan, staticSkillEligibilityContext(s.cfg))
+	report := skills.BuildHealthReport(*scan, s.eligibility())
 	return &report, nil
 }
 
@@ -118,7 +122,7 @@ func (s *SkillService) Overview(ctx context.Context) ([]SkillSummaryDTO, error) 
 	if err != nil {
 		return nil, err
 	}
-	eligibility := staticSkillEligibilityContext(s.cfg)
+	eligibility := s.eligibility()
 	out := make([]SkillSummaryDTO, 0, len(entries))
 	for _, entry := range entries {
 		overview, err := s.overview(ctx, entry, eligibility)
@@ -154,7 +158,7 @@ func (s *SkillService) overviewOf(ctx context.Context, name string) (SkillOvervi
 	if err != nil {
 		return SkillOverview{}, err
 	}
-	return s.overview(ctx, entry, staticSkillEligibilityContext(s.cfg))
+	return s.overview(ctx, entry, s.eligibility())
 }
 
 func (s *SkillService) summaryOf(ctx context.Context, name string) (SkillSummaryDTO, error) {
@@ -375,10 +379,10 @@ func localEligibilityToolNames(cfg *config.Config) []string {
 	return names
 }
 
-func staticSkillEligibilityContext(cfg *config.Config) skills.EligibilityContext {
-	availableTools := localEligibilityToolNames(cfg)
-	if cfg != nil {
-		for _, provider := range cfg.MCP.Providers {
+func (s *SkillService) eligibility() skills.EligibilityContext {
+	availableTools := append(localEligibilityToolNames(s.cfg), s.extraTools...)
+	if s.cfg != nil {
+		for _, provider := range s.cfg.MCP.Providers {
 			if provider.Enabled {
 				availableTools = append(availableTools, provider.ToolNames...)
 			}

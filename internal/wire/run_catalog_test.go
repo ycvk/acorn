@@ -6,6 +6,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/agent"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/tools"
 )
@@ -69,7 +70,7 @@ func TestCapabilitySnapshotListsEveryNativeTool(t *testing.T) {
 	for _, item := range snapshot.Tools {
 		seen[item.Name]++
 	}
-	var want []string
+	want := agent.ToolNames(true)
 	for _, spec := range tools.ConfiguredLocalSpecs() {
 		want = append(want, spec.Name)
 	}

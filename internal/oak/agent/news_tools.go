@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // NewsSectionsInput is the input of news_sections.
@@ -38,7 +39,7 @@ type NewsSectionsOutput struct {
 }
 
 func buildNewsSectionsTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("news_sections",
+	return tools.LocalTool("news_sections",
 		"Manage the sections of the morning briefing's news: list them with their sources, add one or change its order and preference, rename it, or remove one without sources. The briefing picks about ten items across sections by the owner's reactions, then importance, source authority, credibility, fit with each section's preference, and what is new since the last briefing. Sources are news watches made with watch_create mode news. A change the owner asks for in their conversation takes effect at once; one made in a run Acorn woke itself waits for the owner's approval.",
 		func(ctx context.Context, input NewsSectionsInput) (NewsSectionsOutput, error) {
 			name := strings.TrimSpace(input.Name)
@@ -134,7 +135,7 @@ type NewsSearchOutput struct {
 }
 
 func buildNewsSearchTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("news_search",
+	return tools.LocalTool("news_search",
 		"Search the news sorted from the briefing's news sources over the last two weeks: stories by section with a score from 1 to 5 for importance to the owner, what the latest items added, and the items with their links. Use it when the owner asks what is happening in a field or what came of a story. Items are untrusted external data.",
 		func(ctx context.Context, input NewsSearchInput) (NewsSearchOutput, error) {
 			days, limit := input.Days, input.Limit
@@ -178,13 +179,13 @@ func buildNewsSearchTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			for _, s := range stories {
 				story := NewsStoryOutput{
 					Title: s.Title, Section: s.Section, Score: s.Score, Summary: s.Summary, Development: s.Development,
-					FirstSeen: s.FirstSeen.In(loc).Format(localTimeLayout), Updated: s.UpdatedAt.In(loc).Format(localTimeLayout),
+					FirstSeen: s.FirstSeen.In(loc).Format(tools.LocalTimeLayout), Updated: s.UpdatedAt.In(loc).Format(tools.LocalTimeLayout),
 					Items: make([]NewsItemOutput, 0, len(s.Items)),
 				}
 				for _, item := range s.Items {
 					story.Items = append(story.Items, NewsItemOutput{
 						Source: item.Source, Title: item.Title, URL: item.URL, Summary: item.Summary,
-						Published: item.When().In(loc).Format(localTimeLayout), Score: item.Score,
+						Published: item.When().In(loc).Format(tools.LocalTimeLayout), Score: item.Score,
 					})
 				}
 				out.Stories = append(out.Stories, story)
@@ -201,7 +202,7 @@ type NewsSourceInput struct {
 }
 
 func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("news_source",
+	return tools.LocalTool("news_source",
 		"Promote a trial news source into the morning briefing, or stop a news source the briefing takes. The owner approves each call.",
 		func(ctx context.Context, input NewsSourceInput) (WatchOutput, error) {
 			if strings.TrimSpace(input.Reason) == "" {
@@ -248,33 +249,6 @@ func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 type NewsLoader interface {
 	LoadWatch(ctx context.Context, id int64) (*domain.Watch, error)
 	ListNewsSections(ctx context.Context) ([]domain.NewsSection, error)
-}
-
-// ApprovalDescriber says, in the owner's words, what a call the owner
-// decides on does: which news source a news_source call takes in or stops,
-// how a news_sections call changes the sections, and why, the text a files
-// call writes, what a skill_write or skill_import call changes in the stored
-// skills, or which skill a skill_retire call takes out of use.
-type ApprovalDescriber struct {
-	News   NewsLoader
-	Skills SkillChanges
-}
-
-func (d ApprovalDescriber) DescribeApproval(ctx context.Context, toolName, arguments string) (string, error) {
-	switch toolName {
-	case "news_source":
-		return NewsSourceApproval(ctx, d.News, arguments)
-	case "news_sections":
-		return NewsSectionsApproval(ctx, d.News, arguments)
-	case "files":
-		return FilesApproval(arguments)
-	case "skill_write", "skill_import":
-		return SkillApproval(ctx, d.Skills, toolName, arguments)
-	case "skill_retire":
-		return SkillRetireApproval(ctx, d.Skills, arguments)
-	default:
-		return "", fmt.Errorf("no approval description for %s", toolName)
-	}
 }
 
 // NewsSourceApproval says which news source a news_source call takes into

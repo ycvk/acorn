@@ -88,7 +88,7 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 	if err != nil {
 		return nil, fmt.Errorf("notifications: %w", err)
 	}
-	notifyDeps := tools.NotifyToolDeps{Context: ctxBridge, Settings: ownerSettings, DisabledReason: notifyDisabled}
+	notifyDeps := agent.NotifyToolDeps{Context: ctxBridge, Settings: ownerSettings, DisabledReason: notifyDisabled}
 	if notifier != nil {
 		notifyDeps.Notifier = notifier
 	}
@@ -152,7 +152,12 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 		OperatorStore:   db,
 		OperatorContext: ctxBridge,
 		Plan:            tools.PlanToolDeps{Store: db, Context: ctxBridge},
-		Presence: tools.PresenceToolDeps{
+		Skills:          skillDeps,
+	}); err != nil {
+		return nil, fmt.Errorf("register native tools: %w", err)
+	}
+	if err := agent.RegisterTools(toolRegistry, agent.ToolDeps{
+		Presence: agent.PresenceToolDeps{
 			Store:         db,
 			Memory:        memoryEngine,
 			ForgetBarrier: memoryForgetBarrier(runController, db),
@@ -160,15 +165,14 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 			Clock:         options.clock,
 			Settings:      ownerSettings,
 		},
-		Goals:  tools.GoalToolDeps{Store: db, Context: ctxBridge, Clock: options.clock},
+		Goals:  agent.GoalToolDeps{Store: db, Context: ctxBridge, Clock: options.clock},
 		Notify: notifyDeps,
-		Knowledge: tools.KnowledgeToolDeps{
+		Knowledge: agent.KnowledgeToolDeps{
 			Vault:    &knowledge.MemoryView{Vault: vault, Store: db},
 			Context:  ctxBridge,
 			Settings: ownerSettings,
 		},
-		Skills: skillDeps,
-		Watch: tools.WatchToolDeps{
+		Watch: agent.WatchToolDeps{
 			Store:    db,
 			News:     db,
 			Feeds:    webFetcher,
@@ -179,23 +183,24 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 			Clock:    options.clock,
 			Settings: ownerSettings,
 		},
-		Views: tools.ViewToolDeps{
+		Views: agent.ViewToolDeps{
 			Store:    db,
 			Sources:  viewSources,
 			Triggers: skillLibrary,
 			Context:  ctxBridge,
 		},
 	}); err != nil {
-		return nil, fmt.Errorf("register native tools: %w", err)
+		return nil, fmt.Errorf("register the personal agent's tools: %w", err)
 	}
 
-	workstationTools := buildWorkstationTools(cfg, workstationClient, db, ctxBridge, ownerSettings, options.clock)
+	workstationTools := buildWorkstationTools(cfg, workstationClient, db, ctxBridge)
 	var uploads runtime.UploadHost
 	var work agent.WorkHost
+	followUp := agent.FollowUpToolDeps{FollowUps: db, Context: ctxBridge, Settings: ownerSettings, Clock: options.clock, DisabledReason: noWorkstation}
 	if workstationClient != nil {
-		uploads, work = workstationClient, workstationClient
+		uploads, work, followUp.Jobs = workstationClient, workstationClient, workstationClient
 	}
-	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: work, Clock: options.clock})
+	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: work, FollowUp: followUp, Clock: options.clock})
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +226,7 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 		History:         threads,
 		Workstation:     workstationTools,
 		Reviewer:        actionReviewer,
-		Describer:       tools.ApprovalDescriber{News: db, Skills: skillLibrary},
+		Describer:       tools.ApprovalDescriber{Skills: skillLibrary},
 		Clock:           options.clock,
 		Settings:        ownerSettings,
 		Extension:       extension,

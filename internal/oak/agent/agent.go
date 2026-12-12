@@ -28,6 +28,7 @@ type Store interface {
 	OwnerReader
 	PersonaReader
 	RunWoken
+	NewsLoader
 }
 
 // Memory recalls for runs and meters the calls the runtime makes for them.
@@ -40,8 +41,9 @@ type Config struct {
 	Store  Store
 	Memory Memory
 	// Work is nil without a workstation.
-	Work  WorkHost
-	Clock func() time.Time
+	Work     WorkHost
+	FollowUp FollowUpToolDeps
+	Clock    func() time.Time
 }
 
 // New is the extension of every run.
@@ -78,8 +80,9 @@ func New(cfg Config) (runtime.Extension, error) {
 		},
 		Meter:        cfg.Memory.Meter,
 		Scope:        memory.WithRun,
+		Tools:        runTools(cfg.FollowUp),
 		SubRunTools:  []string{"knowledge_search", "knowledge_read", "knowledge_list", "news_search", "feed_discover"},
 		ForgetTool:   "memory_forget",
-		OwnerDecides: ownerDecisions(cfg.Store),
+		OwnerDecides: ownerDecisions(cfg.Store, cfg.Store),
 	}, nil
 }

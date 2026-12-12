@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -486,7 +486,6 @@ func TestNewsSourcesStartOnTrialAndStopOnlyThroughNewsSource(t *testing.T) {
 
 func TestNewsSourceApprovalSaysWhatTheOwnerDecides(t *testing.T) {
 	store := &toolWatchStore{watches: []domain.Watch{{ID: 1, Name: "知乎热榜", Kind: domain.WatchRSS, Mode: domain.WatchModeNews, Section: "热榜", Trial: true}}}
-	describe := ApprovalDescriber{News: store}
 	ctx := context.Background()
 	for args, want := range map[string]string{
 		`{"action":"promote","id":1,"reason":"一周 70 条，3 条 4 分以上"}`: "把新闻源「知乎热榜」（板块：热榜）转正，从下一份早安卡起采用它。理由：一周 70 条，3 条 4 分以上",
@@ -494,12 +493,9 @@ func TestNewsSourceApprovalSaysWhatTheOwnerDecides(t *testing.T) {
 		`{"action":"drop","id":1,"reason":"x"}`:                    "对新闻源「知乎热榜」（板块：热榜）的动作 \"drop\" 既不是 promote 也不是 stop，这次调用会失败。理由：x",
 		`{"action":"promote","id":7,"reason":"x"}`:                 "新闻源 #7 不存在，这次调用会失败。",
 	} {
-		if got, err := describe.DescribeApproval(ctx, "news_source", args); err != nil || got != want {
+		if got, err := NewsSourceApproval(ctx, store, args); err != nil || got != want {
 			t.Fatalf("%s = %q, %v", args, got, err)
 		}
-	}
-	if _, err := describe.DescribeApproval(ctx, "shell", `{}`); err == nil {
-		t.Fatal("a tool the owner does not decide on was described")
 	}
 }
 
@@ -508,7 +504,6 @@ func TestNewsSectionsApprovalShowsTheChange(t *testing.T) {
 		{Name: "国际与财经", Position: 2, Preference: "1. 大国关系"},
 		{Name: "AI", Position: 3},
 	}}
-	describe := ApprovalDescriber{News: store}
 	ctx := context.Background()
 	for args, want := range map[string]string{
 		`{"action":"set","name":"国际与财经","preference":"1. 大国关系\n2. 小国央行少报","reason":"两次少报小国央行"}`: "板块「国际与财经」的偏好改为：\n1. 大国关系\n2. 小国央行少报\n原来是：\n1. 大国关系\n理由：两次少报小国央行",
@@ -521,11 +516,11 @@ func TestNewsSectionsApprovalShowsTheChange(t *testing.T) {
 		`{"action":"set"}`:                                                                      "没有给出板块名，这次调用会失败。",
 		`{"action":"drop","name":"AI"}`:                                                         "对板块「AI」的动作 \"drop\" 既不是 set 也不是 remove，这次调用会失败。",
 	} {
-		if got, err := describe.DescribeApproval(ctx, "news_sections", args); err != nil || got != want {
+		if got, err := NewsSectionsApproval(ctx, store, args); err != nil || got != want {
 			t.Errorf("%s = %q, %v", args, got, err)
 		}
 	}
-	if _, err := describe.DescribeApproval(ctx, "news_sections", `{`); err == nil {
+	if _, err := NewsSectionsApproval(ctx, store, `{`); err == nil {
 		t.Fatal("unreadable arguments were described")
 	}
 }

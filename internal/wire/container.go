@@ -12,6 +12,7 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
+	"github.com/ycvk/acorn/internal/oak/agent"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/memory"
@@ -231,7 +232,7 @@ func buildContainerAppServices(cfg *config.Config, db *store.Store, deps *contai
 	}
 
 	container.runResume = api.NewRunResumeService(db).WithResume(deps.resumeRun)
-	skillService, err := api.NewSkillService(cfg, deps.skills, deps.packageStatus)
+	skillService, err := api.NewSkillService(cfg, deps.skills, deps.packageStatus, agent.ToolNames(deps.workstation != nil))
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +246,15 @@ func buildContainerAppServices(cfg *config.Config, db *store.Store, deps *contai
 	container.runs = api.NewRunService(db, container.threads, deps.executeRun, deps.runController).WithResumer(container.runResume)
 	container.runResume.WithContinue(container.runs.ContinueRun)
 	container.events = api.NewEventService(db, db)
-	container.pendingAction = api.NewPendingActionService(db).WithSkillPackages(db).WithSkillChanges(deps.skills).WithNews(db).WithResumer(container.runResume)
+	newsDetails := map[string]api.ToolDetail{
+		"news_source": func(ctx context.Context, args string) (string, error) {
+			return agent.NewsSourceApproval(ctx, db, args)
+		},
+		"news_sections": func(ctx context.Context, args string) (string, error) {
+			return agent.NewsSectionsApproval(ctx, db, args)
+		},
+	}
+	container.pendingAction = api.NewPendingActionService(db).WithSkillPackages(db).WithSkillChanges(deps.skills).WithToolDetails(newsDetails).WithResumer(container.runResume)
 
 	if container.capabilities, err = api.NewCapabilitiesService(cfg, container.skills.Snapshot, func(ctx context.Context, cfgs []core.ProviderConfig) []core.ProviderInfo {
 		return mcpprovider.Doctor(ctx, cfgs, db)

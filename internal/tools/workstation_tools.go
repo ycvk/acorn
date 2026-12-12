@@ -14,13 +14,12 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/textedit"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
 // WorkstationService is the subset of the workstation client the shell, job,
-// follow_up, files and send_file tools need.
+// files and send_file tools need.
 type WorkstationService interface {
 	StartJob(ctx context.Context, req workstation.JobStartRequest) (workstation.JobResult, error)
 	Jobs(ctx context.Context) ([]workstation.Job, error)
@@ -33,17 +32,13 @@ type WorkstationService interface {
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 }
 
-// WorkstationToolsConfig carries the workstation behind shell, job,
-// follow_up, files and send_file, the follow-ups follow_up sets and the
-// thread files send_file stores into. A nil Service disables the five tools,
-// and DisabledReason says why.
+// WorkstationToolsConfig carries the workstation behind shell, job, files and
+// send_file and the thread files send_file stores into. A nil Service
+// disables the four tools, and DisabledReason says why.
 type WorkstationToolsConfig struct {
 	Service        WorkstationService
 	Files          core.ThreadFiles
-	FollowUps      domain.FollowUpStore
 	Context        core.ToolCallContextBridge
-	Settings       core.RunSettingsReader
-	Clock          func() time.Time
 	MaxOutputBytes int
 	MaxSendBytes   int64
 	DisabledReason string
@@ -135,7 +130,8 @@ func FilesApproval(arguments string) (string, error) {
 	}
 }
 
-func textEdits(edits []TextEdit) []textedit.Edit {
+// TextEdits are the edits as textedit applies them.
+func TextEdits(edits []TextEdit) []textedit.Edit {
 	out := make([]textedit.Edit, 0, len(edits))
 	for _, e := range edits {
 		out = append(out, textedit.Edit{Old: e.Old, New: e.New})
@@ -166,15 +162,15 @@ type FilesOutput struct {
 }
 
 // workstationToolNames are the tools that work on the agent's workstation.
-var workstationToolNames = []string{"shell", "job", "follow_up", "files", "send_file"}
+var workstationToolNames = []string{"shell", "job", "files", "send_file"}
 
 // WorkstationTool reports whether the named local tool needs the workstation.
 func WorkstationTool(name string) bool {
 	return slices.Contains(workstationToolNames, name)
 }
 
-// BuildWorkstationToolSpecs returns the specs for shell, job, follow_up,
-// files and send_file.
+// BuildWorkstationToolSpecs returns the specs for shell, job, files and
+// send_file.
 func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, error) {
 	if cfg.Service == nil {
 		var specs []core.ToolSpec
@@ -190,18 +186,14 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 	if cfg.MaxOutputBytes < 1 || cfg.MaxSendBytes < 1 {
 		return nil, errors.New("workstation tools need a positive MaxOutputBytes and MaxSendBytes")
 	}
-	if cfg.Files == nil || cfg.FollowUps == nil || cfg.Context == nil || cfg.Settings == nil || cfg.Clock == nil {
-		return nil, errors.New("workstation tools need thread files, follow-ups, the tool call context, settings and a clock")
+	if cfg.Files == nil || cfg.Context == nil {
+		return nil, errors.New("workstation tools need thread files and the tool call context")
 	}
 	shell, err := buildShellTool(cfg)
 	if err != nil {
 		return nil, err
 	}
 	job, err := buildJobTool(cfg)
-	if err != nil {
-		return nil, err
-	}
-	followUp, err := buildFollowUpTool(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -213,14 +205,14 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 	if err != nil {
 		return nil, err
 	}
-	return []core.ToolSpec{enabledLocalSpec("shell", shell), enabledLocalSpec("job", job), enabledLocalSpec("follow_up", followUp), enabledLocalSpec("files", files), enabledLocalSpec("send_file", send)}, nil
+	return []core.ToolSpec{enabledLocalSpec("shell", shell), enabledLocalSpec("job", job), enabledLocalSpec("files", files), enabledLocalSpec("send_file", send)}, nil
 }
 
 func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Run a bash command on your own Linux workstation (Debian, user agent with passwordless sudo, internet access). Files under the home directory persist; system packages installed with apt are lost when the workstation is rebuilt. "+
 		"Every command runs as a job: shell waits up to wait_seconds for it, and a command still running then keeps running in the background, for up to %d hours, with its job_id. "+
 		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", workstation.MaxJobSeconds/3600)
-	return inferLocalTool("shell", description, func(ctx context.Context, input ShellInput) (ShellOutput, error) {
+	return LocalTool("shell", description, func(ctx context.Context, input ShellInput) (ShellOutput, error) {
 		if strings.TrimSpace(input.Command) == "" {
 			return ShellOutput{}, errors.New("shell: command is required")
 		}
@@ -260,7 +252,7 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 
 func buildJobTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Check on the jobs shell started on your workstation: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when the workstation restarted.", cfg.MaxOutputBytes)
-	return inferLocalTool("job", description, func(ctx context.Context, input JobInput) (JobToolOutput, error) {
+	return LocalTool("job", description, func(ctx context.Context, input JobInput) (JobToolOutput, error) {
 		if input.Action != "list" && strings.TrimSpace(input.JobID) == "" {
 			return JobToolOutput{}, fmt.Errorf("job: job_id is required for %s", input.Action)
 		}
@@ -308,7 +300,7 @@ func jobView(job workstation.Job) JobView {
 
 func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on your workstation. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.MaxOutputBytes)
-	return inferLocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
+	return LocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
 		switch input.Action {
 		case "read":
 			got, err := cfg.Service.ReadFile(ctx, workstation.ReadRequest{Path: input.Path, MaxBytes: cfg.MaxOutputBytes})
@@ -323,7 +315,7 @@ func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 			}
 			return FilesOutput{Path: got.Path, Bytes: got.Bytes}, nil
 		case "edit":
-			got, err := cfg.Service.EditFile(ctx, workstation.EditRequest{Path: input.Path, Edits: textEdits(input.Edits)})
+			got, err := cfg.Service.EditFile(ctx, workstation.EditRequest{Path: input.Path, Edits: TextEdits(input.Edits)})
 			if err != nil {
 				return FilesOutput{}, err
 			}
@@ -336,7 +328,7 @@ func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 
 func buildSendFileTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Send the owner a file from your workstation, such as a book or document you downloaded or a file you made. It appears under your reply in this conversation, where the owner can open it or save it to their phone; images show inline. Files are at most %d MiB. Say in your reply what you sent.", cfg.MaxSendBytes>>20)
-	return inferLocalTool("send_file", description, func(ctx context.Context, input SendFileInput) (SendFileOutput, error) {
+	return LocalTool("send_file", description, func(ctx context.Context, input SendFileInput) (SendFileOutput, error) {
 		if strings.TrimSpace(input.Path) == "" {
 			return SendFileOutput{}, errors.New("send_file: path is required")
 		}

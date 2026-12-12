@@ -61,7 +61,7 @@ func buildDelegateTool(deps DelegateToolDeps) (einotool.BaseTool, error) {
 	if deps.Delegator == nil {
 		return nil, errors.New("delegate requires a delegator")
 	}
-	return inferLocalTool("delegate",
+	return LocalTool("delegate",
 		"Hand a self-contained piece of work to a sub-agent of your own, such as reading one of several articles, or checking a result before the owner sees it. The sub-agent sees only the brief: objective, deliverables, constraints and acceptance. It can search and fetch the web, use the workstation and read the knowledge base, but cannot talk to the owner or wait for an approval. Several tasks run in parallel. When a task reports, accept its result or send it back with redo and feedback.",
 		func(ctx context.Context, input DelegateInput) (DelegateOutput, error) {
 			switch input.Action {
@@ -186,7 +186,7 @@ func buildSubmitTool(deps SubmitToolDeps) (einotool.BaseTool, error) {
 	if deps.Store == nil || deps.Context == nil {
 		return nil, errors.New("submit requires a store and the tool call context")
 	}
-	return inferLocalTool("submit",
+	return LocalTool("submit",
 		"Hand your result back to the agent that delegated the brief to you: the summary, the evidence for each acceptance criterion, and the limitations. A later submit replaces an earlier one.",
 		func(ctx context.Context, input SubmitInput) (SubmitOutput, error) {
 			runID := deps.Context.CurrentRunID(ctx)

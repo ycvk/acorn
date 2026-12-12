@@ -16,7 +16,6 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/review"
 	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/workstation"
@@ -132,10 +131,7 @@ func gateTool(t *testing.T, name string, ran *[]string, job func(string, *workst
 	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{
 		Service:        gateWorkstation{ran: ran, job: job},
 		Files:          struct{ threadFiles }{},
-		FollowUps:      struct{ domain.FollowUpStore }{},
 		Context:        artifactToolBridge{},
-		Settings:       struct{ core.RunSettingsReader }{},
-		Clock:          time.Now,
 		MaxOutputBytes: 1 << 16,
 		MaxSendBytes:   1 << 20,
 	})

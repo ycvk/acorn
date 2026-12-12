@@ -10,14 +10,8 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/oak/views"
 	corestore "github.com/ycvk/acorn/internal/store"
 )
-
-// stubGoalStore is never called while tools are registered.
-type stubGoalStore struct{ domain.GoalStore }
 
 type stubOperatorStore struct{}
 
@@ -29,7 +23,7 @@ func (stubOperatorStore) AppendEvent(context.Context, string, string, any) (core
 	return core.EventRecord{}, nil
 }
 
-var eagerNativeToolNames = []string{"artifact_list", "artifact_read", "artifact_write", "ask_operator", "concern", "feed_discover", "goal", "keep", "knowledge_edit", "knowledge_list", "knowledge_read", "knowledge_search", "knowledge_write", "memory_correct", "memory_forget", "memory_read", "news_search", "news_sections", "news_source", "notify_owner", "plan", "recall", "schedule_wake", "settle", "show_view", "skill_import", "skill_inspect", "skill_retire", "skill_write", "think", "update_view", "watch_create", "watch_list", "watch_update"}
+var eagerNativeToolNames = []string{"artifact_list", "artifact_read", "artifact_write", "ask_operator", "plan", "skill_import", "skill_inspect", "skill_retire", "skill_write"}
 
 func testNativeToolDeps(t *testing.T) NativeToolDeps {
 	t.Helper()
@@ -38,20 +32,13 @@ func testNativeToolDeps(t *testing.T) NativeToolDeps {
 		t.Fatalf("corestore.NewArtifactService: %v", err)
 	}
 	bridge := fixedArtifactContext{runID: "run_1", sessionID: "session_1", callID: "call_1"}
-	presenceDeps, _ := testPresenceDeps(t, bridge)
 	return NativeToolDeps{
 		ArtifactService: artifactService,
 		ArtifactContext: bridge,
 		OperatorStore:   stubOperatorStore{},
 		OperatorContext: bridge,
-		Plan:            PlanToolDeps{Store: &viewStoreFake{}, Context: bridge},
-		Presence:        presenceDeps,
-		Goals:           GoalToolDeps{Store: stubGoalStore{}, Context: bridge, Clock: time.Now},
-		Notify:          NotifyToolDeps{Notifier: &fakeNotifier{}, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
-		Knowledge:       KnowledgeToolDeps{Vault: &fakeVault{}, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
+		Plan:            PlanToolDeps{Store: stubOperatorStore{}, Context: bridge},
 		Skills:          SkillToolDeps{Library: &fakeSkillLibrary{}, Packages: &fakePackageReader{}, Context: bridge, Settings: fixedRunSettings{Location: time.UTC}},
-		Watch:           WatchToolDeps{Store: &toolWatchStore{}, News: &toolNewsSearcher{}, Feeds: &toolFeedDiscoverer{}, Triggers: triggersFake{}, Checker: &fakeWatchChecker{}, Context: bridge, Clock: time.Now, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
-		Views:           ViewToolDeps{Store: &viewStoreFake{}, Sources: views.Sources{Files: viewFilesFake{}, Links: linkPolicyFake{}}, Triggers: triggersFake{}, Context: bridge},
 	}
 }
 
@@ -78,10 +65,10 @@ func TestRegisterNativeToolsRegistersEagerLocalTools(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]core.ToolCategory{
-		"keep":          core.ToolCategoryMemory,
-		"schedule_wake": core.ToolCategoryMemory,
-		"recall":        core.ToolCategoryRead,
-		"notify_owner":  core.ToolCategoryIntegration,
+		"artifact_read": core.ToolCategoryRead,
+		"skill_write":   core.ToolCategoryWrite,
+		"ask_operator":  core.ToolCategoryIntegration,
+		"plan":          core.ToolCategoryInspect,
 	} {
 		spec, _ := reg.Find(name)
 		if spec.Kind != core.ToolKindNative || spec.Category != want {
@@ -118,8 +105,7 @@ func TestRegisterNativeToolsFailsOnMissingDependency(t *testing.T) {
 		{"ArtifactContext", "artifact_write", func(d *NativeToolDeps) { d.ArtifactContext = nil }},
 		{"OperatorStore", "ask_operator", func(d *NativeToolDeps) { d.OperatorStore = nil }},
 		{"OperatorContext", "ask_operator", func(d *NativeToolDeps) { d.OperatorContext = nil }},
-		{"Presence.Store", "keep", func(d *NativeToolDeps) { d.Presence.Store = nil }},
-		{"Presence.Settings", "keep", func(d *NativeToolDeps) { d.Presence.Settings = nil }},
+		{"Plan.Store", "plan", func(d *NativeToolDeps) { d.Plan.Store = nil }},
 		{"Skills.Library", "skill_write", func(d *NativeToolDeps) { d.Skills.Library = nil }},
 	}
 	for _, tc := range cases {
@@ -150,13 +136,13 @@ func TestRegisterNativeToolsNilRegistry(t *testing.T) {
 // returning (nil, nil) surfaces as an error from both resolve paths.
 func TestRegistryResolveFailsWhenFactoryReturnsNoTool(t *testing.T) {
 	reg := NewToolRegistry()
-	spec := configuredLocalSpec("recall")
+	spec := configuredLocalSpec("plan")
 	spec.Factory = func(context.Context) (einotool.BaseTool, error) { return nil, nil }
 	if err := reg.Register(spec); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	ctx := context.Background()
-	if _, err := reg.Resolve(ctx, []string{"recall"}); err == nil || !strings.Contains(err.Error(), "returned no tool") {
+	if _, err := reg.Resolve(ctx, []string{"plan"}); err == nil || !strings.Contains(err.Error(), "returned no tool") {
 		t.Fatalf("Resolve error = %v, want returned no tool", err)
 	}
 	if _, err := reg.ResolveEnabledSpecs(ctx); err == nil || !strings.Contains(err.Error(), "returned no tool") {
@@ -167,28 +153,6 @@ func TestRegistryResolveFailsWhenFactoryReturnsNoTool(t *testing.T) {
 // Compile-time assertion that the registry returned by NewToolRegistry is
 // usable as a core.ToolRegistry.
 var _ core.ToolRegistry = (*toolRegistry)(nil)
-
-func TestRegisterNativeToolsDisablesNotifyOwnerWithReason(t *testing.T) {
-	deps := testNativeToolDeps(t)
-	deps.Notify = NotifyToolDeps{DisabledReason: "no notification outlet"}
-	reg := NewToolRegistry()
-	if err := RegisterNativeTools(reg, deps); err != nil {
-		t.Fatalf("RegisterNativeTools: %v", err)
-	}
-	spec, ok := reg.Find("notify_owner")
-	if !ok || spec.Enabled() || spec.Health.Reason != deps.Notify.DisabledReason {
-		t.Fatalf("notify_owner spec = %+v", spec)
-	}
-	for _, enabled := range reg.EnabledSpecs() {
-		if enabled.Name == "notify_owner" {
-			t.Fatal("disabled notify_owner must not reach the model")
-		}
-	}
-	deps.Notify.DisabledReason = ""
-	if err := RegisterNativeTools(NewToolRegistry(), deps); err == nil || !strings.Contains(err.Error(), "notify_owner") {
-		t.Fatalf("missing notifier without reason: %v", err)
-	}
-}
 
 func TestRegisterNativeToolsDisablesSkillInspectWithoutAWorkstation(t *testing.T) {
 	deps := testNativeToolDeps(t)

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/tools"
 )
@@ -356,51 +355,31 @@ func TestSkillApprovalsListThePackageManifestBeforeTheText(t *testing.T) {
 	}
 }
 
-type newsStub struct {
-	watches  map[int64]domain.Watch
-	sections []domain.NewsSection
-}
-
-func (s newsStub) LoadWatch(_ context.Context, id int64) (*domain.Watch, error) {
-	w, ok := s.watches[id]
-	if !ok {
-		return nil, fmt.Errorf("%w: %d", domain.ErrWatchNotFound, id)
-	}
-	return &w, nil
-}
-
-func (s newsStub) ListNewsSections(context.Context) ([]domain.NewsSection, error) {
-	return s.sections, nil
-}
-
-func TestNewsSourceApprovalNamesTheSource(t *testing.T) {
-	service := NewPendingActionService(nil).WithNews(newsStub{
-		watches:  map[int64]domain.Watch{12: {ID: 12, Name: "知乎热榜", Target: "hot-lists/zhihu", Section: "热榜"}},
-		sections: []domain.NewsSection{{Name: "国际与财经", Position: 2, Preference: "1. 大国关系"}},
+// The approval of a tool the owner decides on shows the detail given for it;
+// a files call shows the text it writes.
+func TestToolDetailsShowWhatTheOwnerDecides(t *testing.T) {
+	service := NewPendingActionService(nil).WithToolDetails(map[string]ToolDetail{
+		"pick_source": func(_ context.Context, args string) (string, error) { return "采用这个来源：" + args, nil },
 	})
 	ctx := context.Background()
-	args := `{"action":"promote","id":12,"reason":"一周 70 条，3 条 4 分以上"}`
-	if got, err := service.toolDetail(ctx, "news_source", args); err != nil || got != "把新闻源「知乎热榜」（板块：热榜）转正，从下一份早安卡起采用它。理由：一周 70 条，3 条 4 分以上" {
+	args := `{"action":"pick","id":12}`
+	if got, err := service.toolDetail(ctx, "pick_source", args); err != nil || got != "采用这个来源："+args {
 		t.Fatalf("detail = %q, %v", got, err)
-	}
-	sections := `{"action":"set","name":"国际与财经","preference":"1. 大国关系\n2. 小国央行少报","reason":"两次少报小国央行加息"}`
-	if got, err := service.toolDetail(ctx, "news_sections", sections); err != nil || got != "板块「国际与财经」的偏好改为：\n1. 大国关系\n2. 小国央行少报\n原来是：\n1. 大国关系\n理由：两次少报小国央行加息" {
-		t.Fatalf("sections detail = %q, %v", got, err)
 	}
 	write := `{"action":"write","path":"~/.bashrc","content":"umask 077\n"}`
 	if got, err := service.toolDetail(ctx, "files", write); err != nil || got != "写入 ~/.bashrc，全文如下：\n\numask 077\n" {
 		t.Fatalf("files detail = %q, %v", got, err)
 	}
 	// The list and the approval read the description stored with it.
-	payload, err := json.Marshal(map[string]any{"tool_name": "news_source", "arguments": args, "summary": "把新闻源「知乎热榜」（板块：热榜）转正"})
+	payload, err := json.Marshal(map[string]any{"tool_name": "pick_source", "arguments": args, "summary": "采用来源 12"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	summary, err := buildPendingActionSummary(core.PendingActionRecord{
 		ActionID: "action_1", RunID: "run_1", Kind: core.PendingActionKindToolApproval, Status: core.PendingActionStatusPending,
-		Subject: "Approve news_source", PayloadJSON: string(payload),
+		Subject: "Approve pick_source", PayloadJSON: string(payload),
 	}, core.RunRecord{RunID: "run_1", SessionID: "thread_1"})
-	if err != nil || summary.ToolSummary != "把新闻源「知乎热榜」（板块：热榜）转正" {
+	if err != nil || summary.ToolSummary != "采用来源 12" {
 		t.Fatalf("summary = %+v, %v", summary, err)
 	}
 }

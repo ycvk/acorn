@@ -213,3 +213,24 @@ func SkillChangedLines(c skills.Change) string {
 	}
 	return strings.Join(blocks, "\n\n")
 }
+
+// ApprovalDescriber says, in the owner's words, what a call the owner
+// decides on does: the text a files call writes, what a skill_write or
+// skill_import call changes in the stored skills, or which skill a
+// skill_retire call takes out of use.
+type ApprovalDescriber struct {
+	Skills SkillChanges
+}
+
+func (d ApprovalDescriber) DescribeApproval(ctx context.Context, toolName, arguments string) (string, error) {
+	switch toolName {
+	case "files":
+		return FilesApproval(arguments)
+	case "skill_write", "skill_import":
+		return SkillApproval(ctx, d.Skills, toolName, arguments)
+	case "skill_retire":
+		return SkillRetireApproval(ctx, d.Skills, arguments)
+	default:
+		return "", fmt.Errorf("no approval description for %s", toolName)
+	}
+}

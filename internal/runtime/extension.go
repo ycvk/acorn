@@ -47,8 +47,9 @@ type Extension struct {
 type MessageNotes func(ctx context.Context, sessionID string) (map[int64]string, error)
 
 // OwnerDecision says why a call of a tool the owner decides on waits for
-// them; an empty reason runs the call.
-type OwnerDecision func(ctx context.Context, args string) (string, error)
+// them and what the call does, as the owner reads them on the approval; an
+// empty reason runs the call.
+type OwnerDecision func(ctx context.Context, args string) (reason, summary string, err error)
 
 // ContextSource adds a system message after the input of every model call.
 type ContextSource interface {

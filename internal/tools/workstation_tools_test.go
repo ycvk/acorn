@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,6 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -52,8 +50,7 @@ func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.Too
 		t.Fatal(err)
 	}
 	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{
-		Service: client, Files: db, FollowUps: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
-		Settings: fixedRunSettings{Location: time.UTC}, Clock: func() time.Time { return followUpNow },
+		Service: client, Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
 		MaxOutputBytes: 4096, MaxSendBytes: maxSend,
 	})
 	if err != nil {
@@ -73,7 +70,7 @@ func invoke(t *testing.T, spec core.ToolSpec, args string) (string, error) {
 
 func TestWorkstationToolsRunCommandsAndFiles(t *testing.T) {
 	specs := workstationSpecs(t)
-	for _, name := range []string{"shell", "job", "follow_up", "files"} {
+	for _, name := range []string{"shell", "job", "files"} {
 		spec := specs[name]
 		if !spec.Enabled() {
 			t.Fatalf("%s is disabled: %+v", name, spec.Health)
@@ -162,59 +159,6 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 	}
 	if _, err := invoke(t, specs["job"], `{"action":"status","job_id":"job-00000000"}`); err == nil || !strings.Contains(err.Error(), "job not found") {
 		t.Fatalf("missing job err = %v", err)
-	}
-}
-
-var followUpNow = time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
-
-// follow_up waits on a running job or on a path, up to its deadline, and
-// cancels only what still waits.
-func TestFollowUpWaitsOnJobsAndFiles(t *testing.T) {
-	specs, db := workstationSpecsWithFiles(t, 1<<20)
-	out, err := invoke(t, specs["shell"], `{"command":"sleep 30","wait_seconds":0}`)
-	var running ShellOutput
-	if err != nil || json.Unmarshal([]byte(out), &running) != nil {
-		t.Fatalf("shell = %s err = %v", out, err)
-	}
-	out, err = invoke(t, specs["shell"], `{"command":"true"}`)
-	var ended ShellOutput
-	if err != nil || json.Unmarshal([]byte(out), &ended) != nil {
-		t.Fatalf("shell = %s err = %v", out, err)
-	}
-
-	out, err = invoke(t, specs["follow_up"], `{"task":"下载完就整理","job_id":"`+running.JobID+`","output_contains":"100%"}`)
-	var waiting FollowUpOutput
-	if err != nil || json.Unmarshal([]byte(out), &waiting) != nil || waiting.State != domain.FollowUpWaiting || waiting.Deadline != "2026-11-04 Wed 08:00" {
-		t.Fatalf("follow_up = %s err = %v", out, err)
-	}
-	out, err = invoke(t, specs["follow_up"], `{"task":"书到了就读","path":"books/book.epub","within":"3d"}`)
-	var file FollowUpOutput
-	if err != nil || json.Unmarshal([]byte(out), &file) != nil || file.Deadline != "2026-11-06 Fri 08:00" {
-		t.Fatalf("follow_up = %s err = %v", out, err)
-	}
-	for args, want := range map[string]string{
-		`{"task":"x","job_id":"` + ended.JobID + `"}`:                     "already ended",
-		`{"task":"x","job_id":"job-00000000"}`:                            "job not found",
-		`{"task":"x","job_id":"` + running.JobID + `","path":"a"}`:        "either job_id or path",
-		`{"task":"x","path":"a","output_contains":"done"}`:                "needs job_id",
-		`{"task":"x","path":"a","within":"8d"}`:                           "at most",
-		`{"job_id":"` + running.JobID + `"}`:                              "task is required",
-		`{"cancel":` + strconv.FormatInt(waiting.ID, 10) + `,"task":"x"}`: "cancel alone",
-	} {
-		if _, err := invoke(t, specs["follow_up"], args); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("follow_up %s err = %v, want %q", args, err, want)
-		}
-	}
-	all, err := db.WaitingFollowUps(context.Background(), "thread_send")
-	if err != nil || len(all) != 2 || all[0].JobID != running.JobID || all[0].OutputContains != "100%" || all[0].SourceRunID != "run_send" || all[1].Path != "books/book.epub" {
-		t.Fatalf("waiting = %+v, %v", all, err)
-	}
-	out, err = invoke(t, specs["follow_up"], `{"cancel":`+strconv.FormatInt(waiting.ID, 10)+`}`)
-	if err != nil || !strings.Contains(out, `"state":"cancelled"`) {
-		t.Fatalf("cancel = %s err = %v", out, err)
-	}
-	if _, err := invoke(t, specs["follow_up"], `{"cancel":`+strconv.FormatInt(waiting.ID, 10)+`}`); err == nil || !strings.Contains(err.Error(), "not waiting") {
-		t.Fatalf("second cancel err = %v", err)
 	}
 }
 

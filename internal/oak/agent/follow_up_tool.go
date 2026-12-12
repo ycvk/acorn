@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -9,7 +9,9 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
+	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -34,8 +36,8 @@ type FollowUpOutput struct {
 	Deadline string `json:"deadline,omitempty"`
 }
 
-func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	return inferLocalTool("follow_up",
+func buildFollowUpTool(cfg FollowUpToolDeps) (einotool.BaseTool, error) {
+	return tools.LocalTool("follow_up",
 		"Be woken in this conversation when something on your workstation happens: a job ends or prints a text, or a file is ready. Set it and end the run; you wake up in a new run with the task and what happened, and at its deadline in any case. Conditions are checked every half minute, once the conversation is idle.",
 		func(ctx context.Context, input FollowUpInput) (FollowUpOutput, error) {
 			sessionID := cfg.Context.CurrentSessionID(ctx)
@@ -75,7 +77,7 @@ func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 				within = d
 			}
 			if jobID != "" {
-				job, err := cfg.Service.Job(ctx, jobID)
+				job, err := cfg.Jobs.Job(ctx, jobID)
 				if err != nil {
 					return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
 				}
@@ -83,7 +85,7 @@ func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 					return FollowUpOutput{}, fmt.Errorf("follow_up: job %s already ended (%s); read it with job", jobID, job.State)
 				}
 			}
-			loc, err := ownerLocation(ctx, cfg.Settings)
+			loc, err := ownerZone(ctx, cfg.Settings)
 			if err != nil {
 				return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
 			}
@@ -100,6 +102,47 @@ func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 			if err != nil {
 				return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
 			}
-			return FollowUpOutput{ID: f.ID, State: f.State, Deadline: f.DeadlineAt.In(loc).Format(localTimeLayout)}, nil
+			return FollowUpOutput{ID: f.ID, State: f.State, Deadline: f.DeadlineAt.In(loc).Format(tools.LocalTimeLayout)}, nil
 		})
+}
+
+// JobReader reads a workstation job, which follow_up waits on.
+type JobReader interface {
+	Job(ctx context.Context, id string) (workstation.Job, error)
+}
+
+// FollowUpToolDeps are what follow_up needs: the workstation jobs it waits
+// on, the follow-ups it sets, the current run and the owner's time zone.
+// Without Jobs, which is without a workstation, the tool is disabled and
+// DisabledReason says why.
+type FollowUpToolDeps struct {
+	Jobs           JobReader
+	FollowUps      domain.FollowUpStore
+	Context        core.ToolCallContextBridge
+	Settings       domain.SettingsReader
+	Clock          func() time.Time
+	DisabledReason string
+}
+
+// runTools builds the tools each run gets besides the runtime's: follow_up.
+func runTools(deps FollowUpToolDeps) func() ([]core.ToolSpec, error) {
+	return func() ([]core.ToolSpec, error) {
+		spec := toolSpec("follow_up")
+		if deps.Jobs == nil {
+			if deps.DisabledReason == "" {
+				return nil, errors.New("follow_up: no workstation and no disabled reason is given")
+			}
+			spec.Health = core.ToolHealth{State: core.HealthStateDisabled, Reason: deps.DisabledReason}
+			return []core.ToolSpec{spec}, nil
+		}
+		if deps.FollowUps == nil || deps.Context == nil || deps.Settings == nil || deps.Clock == nil {
+			return nil, errors.New("follow_up needs follow-ups, the tool call context, settings and a clock")
+		}
+		tool, err := buildFollowUpTool(deps)
+		if err != nil {
+			return nil, err
+		}
+		spec.Tool = tool
+		return []core.ToolSpec{spec}, nil
+	}
 }

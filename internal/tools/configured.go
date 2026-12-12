@@ -16,40 +16,14 @@ var localToolNames = []string{
 	"artifact_list",
 	"ask_operator",
 	"plan",
-	"keep",
-	"think",
-	"schedule_wake",
-	"settle",
-	"goal",
-	"recall",
-	"memory_read",
-	"memory_correct",
-	"memory_forget",
-	"concern",
-	"notify_owner",
-	"knowledge_write",
-	"knowledge_edit",
-	"knowledge_read",
-	"knowledge_search",
-	"knowledge_list",
 	"skill_write",
 	"skill_retire",
 	"skill_inspect",
 	"skill_import",
-	"watch_create",
-	"watch_update",
-	"watch_list",
-	"news_sections",
-	"news_source",
-	"news_search",
-	"feed_discover",
-	"show_view",
-	"update_view",
 	"web_fetch",
 	"web_search",
 	"shell",
 	"job",
-	"follow_up",
 	"files",
 	"send_file",
 	"delegate",
@@ -61,7 +35,7 @@ var localToolNames = []string{
 // instead of the registry resolving it from wire-time dependencies.
 func runScopedTool(name string) bool {
 	switch name {
-	case "web_fetch", "web_search", "shell", "job", "follow_up", "files", "send_file", "delegate", "submit":
+	case "web_fetch", "web_search", "shell", "job", "files", "send_file", "delegate", "submit":
 		return true
 	}
 	return false
@@ -84,30 +58,27 @@ func ConfiguredLocalSpec(name string) (core.ToolSpec, bool) {
 }
 
 func configuredLocalSpec(name string) core.ToolSpec {
-	spec := core.ToolSpec{
+	category := core.ToolCategoryInspect
+	switch name {
+	case "artifact_read", "artifact_list", "skill_inspect", "web_fetch", "web_search":
+		category = core.ToolCategoryRead
+	case "artifact_write", "skill_write", "skill_retire", "skill_import":
+		category = core.ToolCategoryWrite
+	case "ask_operator", "delegate", "submit", "shell", "job", "files", "send_file":
+		category = core.ToolCategoryIntegration
+	}
+	return LocalSpec(name, category)
+}
+
+// LocalSpec is the spec of a healthy native tool built in Acorn.
+func LocalSpec(name string, category core.ToolCategory) core.ToolSpec {
+	return core.ToolSpec{
 		ToolContract: core.ToolContract{
 			Name:     name,
 			Source:   "local",
 			Kind:     core.ToolKindNative,
-			Category: core.ToolCategoryInspect,
+			Category: category,
 		},
+		Health: core.ToolHealth{State: core.HealthStateHealthy},
 	}
-	switch name {
-	case "artifact_read", "artifact_list":
-		spec.Category = core.ToolCategoryRead
-	case "artifact_write", "knowledge_write", "knowledge_edit", "skill_write", "skill_retire", "skill_import", "watch_create", "watch_update", "news_sections", "news_source":
-		spec.Category = core.ToolCategoryWrite
-	case "ask_operator", "notify_owner", "delegate", "submit":
-		spec.Category = core.ToolCategoryIntegration
-	case "keep", "think", "schedule_wake", "settle", "goal", "memory_correct", "memory_forget", "concern":
-		spec.Category = core.ToolCategoryMemory
-	case "recall", "memory_read", "knowledge_read", "knowledge_search", "knowledge_list", "skill_inspect", "watch_list", "news_search", "feed_discover":
-		spec.Category = core.ToolCategoryRead
-	case "web_fetch", "web_search":
-		spec.Category = core.ToolCategoryRead
-	case "shell", "job", "follow_up", "files", "send_file", "show_view", "update_view":
-		spec.Category = core.ToolCategoryIntegration
-	}
-	spec.Health = core.ToolHealth{State: core.HealthStateHealthy}
-	return spec
 }

@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // Notifier sends or queues an owner notification.
@@ -41,7 +42,7 @@ type NotifyOwnerOutput struct {
 }
 
 func buildNotifyOwnerTool(deps NotifyToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("notify_owner",
+	return tools.LocalTool("notify_owner",
 		"Send a push notification to the owner's phone. Inside quiet hours it waits until they end. Tapping it opens this conversation, or a page in your browser over it with browser_url.",
 		func(ctx context.Context, input NotifyOwnerInput) (NotifyOwnerOutput, error) {
 			title, body := strings.TrimSpace(input.Title), strings.TrimSpace(input.Body)
@@ -71,7 +72,7 @@ func buildNotifyOwnerTool(deps NotifyToolDeps) (einotool.BaseTool, error) {
 			}
 			out := NotifyOwnerOutput{Status: string(n.Status)}
 			if n.Status == domain.NotificationQueued {
-				out.SendAfter = n.SendAfter.In(loc).Format(localTimeLayout)
+				out.SendAfter = n.SendAfter.In(loc).Format(tools.LocalTimeLayout)
 			}
 			return out, nil
 		})

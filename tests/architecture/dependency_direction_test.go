@@ -165,22 +165,16 @@ const testsOnly = "tests"
 // the layering has yet to undo, as "importer -> imported" under internal/;
 // testsOnly marks imports only test files may still make.
 var productImportExceptions = map[string]string{
-	"api -> oak/domain":      "",
-	"api -> oak/knowledge":   testsOnly,
-	"api -> oak/presence":    "",
-	"api -> oak/settings":    "",
-	"api -> oak/views":       "",
-	"api -> oak/wake":        "",
-	"runtime -> oak/domain":  testsOnly,
-	"store -> oak/domain":    "",
-	"store -> oak/memory":    testsOnly,
-	"store -> oak/settings":  testsOnly,
-	"tools -> oak/domain":    "",
-	"tools -> oak/knowledge": "",
-	"tools -> oak/memory":    "",
-	"tools -> oak/settings":  testsOnly,
-	"tools -> oak/views":     "",
-	"tools -> oak/watch":     "",
+	"api -> oak/domain":     "",
+	"api -> oak/knowledge":  testsOnly,
+	"api -> oak/presence":   "",
+	"api -> oak/settings":   "",
+	"api -> oak/views":      "",
+	"api -> oak/wake":       "",
+	"runtime -> oak/domain": testsOnly,
+	"store -> oak/domain":   "",
+	"store -> oak/memory":   testsOnly,
+	"store -> oak/settings": testsOnly,
 }
 
 // TestKernelDoesNotImportProduct keeps the kernel unaware of the product:

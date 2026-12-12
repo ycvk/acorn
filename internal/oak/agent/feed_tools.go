@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/oak/watch"
+	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 
@@ -42,7 +43,7 @@ type FeedDiscoverOutput struct {
 }
 
 func buildFeedDiscoverTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("feed_discover",
+	return tools.LocalTool("feed_discover",
 		"Find the feeds of a site or page: the address itself when it is a feed, the feeds its <link rel=\"alternate\"> tags name, links on it that look like feeds, and common feed paths, each fetched and checked. found_by says which; per_day is the dated entries over the time they span, at least an hour. Use it before adding a source: prefer ranked feeds such as top stories and digests over a feed of hundreds of entries a day in order of time.",
 		func(ctx context.Context, input FeedDiscoverInput) (FeedDiscoverOutput, error) {
 			page := strings.TrimSpace(input.URL)
@@ -76,7 +77,7 @@ func buildFeedDiscoverTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 					PerDay: math.Round(f.PerDay*100) / 100, Samples: f.Samples,
 				}
 				if !f.Latest.IsZero() {
-					feed.Latest = f.Latest.In(loc).Format(localTimeLayout)
+					feed.Latest = f.Latest.In(loc).Format(tools.LocalTimeLayout)
 				}
 				out.Feeds = append(out.Feeds, feed)
 			}

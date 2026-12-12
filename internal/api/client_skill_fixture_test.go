@@ -49,7 +49,7 @@ func newSkillTestEnv(t *testing.T) skillTestEnv {
 	cfg := config.DefaultConfig()
 	cfg.Runtime.StorageDir = t.TempDir()
 	cfg.Workstation.URL = "http://workstation.test:8780"
-	service, err := NewSkillService(cfg, library, status)
+	service, err := NewSkillService(cfg, library, status, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

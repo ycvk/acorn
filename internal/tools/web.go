@@ -38,7 +38,7 @@ func buildWebSearchTool(search WebSearchService, artifactService core.ArtifactSe
 	if bridge == nil {
 		return nil, errors.New("artifact context bridge is required for web_search")
 	}
-	tool, err := inferLocalTool("web_search", "Search public web sources through the configured provider and persist the raw provider response.", func(ctx context.Context, input WebSearchInput) (WebSearchOutput, error) {
+	tool, err := LocalTool("web_search", "Search public web sources through the configured provider and persist the raw provider response.", func(ctx context.Context, input WebSearchInput) (WebSearchOutput, error) {
 		runID, sourceRef, err := toolResultRef(ctx, bridge, "web_search")
 		if err != nil {
 			return WebSearchOutput{}, err
@@ -120,7 +120,7 @@ func buildWebFetchTool(fetcher WebFetchService, artifactService core.ArtifactSer
 	if bridge == nil {
 		return nil, errors.New("artifact context bridge is required for web_fetch")
 	}
-	tool, err := inferLocalTool("web_fetch", "Fetch a public HTTP(S) URL (HTML, plain text, XML or JSON) and return it as Markdown, the first 16000 bytes in the result. A longer page sets next_offset: artifact_read on markdown_artifact_id from that offset reads the rest. An RSS, Atom or JSON feed comes back as its entries with title, link, date and summary.", func(ctx context.Context, input WebFetchInput) (WebFetchOutput, error) {
+	tool, err := LocalTool("web_fetch", "Fetch a public HTTP(S) URL (HTML, plain text, XML or JSON) and return it as Markdown, the first 16000 bytes in the result. A longer page sets next_offset: artifact_read on markdown_artifact_id from that offset reads the rest. An RSS, Atom or JSON feed comes back as its entries with title, link, date and summary.", func(ctx context.Context, input WebFetchInput) (WebFetchOutput, error) {
 		runID, sourceRef, err := toolResultRef(ctx, bridge, "web_fetch")
 		if err != nil {
 			return WebFetchOutput{}, err

@@ -20,7 +20,9 @@ type localTool[I, O any] struct {
 	fn         func(ctx context.Context, input I) (O, error)
 }
 
-func inferLocalTool[I, O any](name string, desc string, fn func(ctx context.Context, input I) (O, error)) (einotool.BaseTool, error) {
+// LocalTool is a tool that decodes its input and encodes its output as JSON,
+// with the input schema inferred from I.
+func LocalTool[I, O any](name string, desc string, fn func(ctx context.Context, input I) (O, error)) (einotool.BaseTool, error) {
 	infoSource, err := toolutils.InferTool(name, desc, fn)
 	if err != nil {
 		return nil, err
@@ -90,7 +92,7 @@ func buildAskOperatorTool(store OperatorQuestionStore, bridge core.ToolCallConte
 	if bridge == nil {
 		return nil, errors.New("operator question context bridge is required")
 	}
-	tool, err := inferLocalTool("ask_operator", "Ask the human operator a blocking question and resume with a structured answer.", func(ctx context.Context, input AskOperatorInput) (AskOperatorOutput, error) {
+	tool, err := LocalTool("ask_operator", "Ask the human operator a blocking question and resume with a structured answer.", func(ctx context.Context, input AskOperatorInput) (AskOperatorOutput, error) {
 		wasInterrupted, hasState, state := einotool.GetInterruptState[AskOperatorState](ctx)
 		if wasInterrupted {
 			return resumeAskOperator(ctx, state, hasState)

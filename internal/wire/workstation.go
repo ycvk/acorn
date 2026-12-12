@@ -10,29 +10,18 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/webaccess"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
-// workstationStore is what the workstation tools keep in the database: the
-// files send_file sends and the follow-ups follow_up sets.
-type workstationStore interface {
-	core.ThreadFiles
-	domain.FollowUpStore
-}
-
-// buildWorkstationTools connects the shell, job, follow_up, files and
-// send_file tools to the configured workstation, or disables them with the
-// reason when none is configured.
-func buildWorkstationTools(cfg *config.Config, client *workstation.Client, db workstationStore, bridge core.ToolCallContextBridge, settings core.RunSettingsReader, clock func() time.Time) tools.WorkstationToolsConfig {
+// buildWorkstationTools connects the shell, job, files and send_file tools to
+// the configured workstation, or disables them with the reason when none is
+// configured; send_file keeps the files it sends in files.
+func buildWorkstationTools(cfg *config.Config, client *workstation.Client, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.WorkstationToolsConfig {
 	out := tools.WorkstationToolsConfig{
-		Files:          db,
-		FollowUps:      db,
+		Files:          files,
 		Context:        bridge,
-		Settings:       settings,
-		Clock:          clock,
 		MaxOutputBytes: workstation.CommandOutputBytes,
 		MaxSendBytes:   cfg.Files.MaxSendBytes(),
 	}

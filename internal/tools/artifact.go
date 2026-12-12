@@ -78,7 +78,7 @@ func toolResultRef(ctx context.Context, bridge core.ToolCallContextBridge, tool 
 }
 
 func buildArtifactWriteTool(service core.ArtifactService, bridge core.ToolCallContextBridge) (einotool.BaseTool, error) {
-	tool, err := inferLocalTool("artifact_write", "Persist run-scoped artifact content and return an opaque artifact id.", func(ctx context.Context, input ArtifactWriteInput) (ArtifactWriteOutput, error) {
+	tool, err := LocalTool("artifact_write", "Persist run-scoped artifact content and return an opaque artifact id.", func(ctx context.Context, input ArtifactWriteInput) (ArtifactWriteOutput, error) {
 		runID, sourceRef, err := toolResultRef(ctx, bridge, "artifact_write")
 		if err != nil {
 			return ArtifactWriteOutput{}, err
@@ -104,7 +104,7 @@ func buildArtifactWriteTool(service core.ArtifactService, bridge core.ToolCallCo
 }
 
 func buildArtifactReadTool(service core.ArtifactService) (einotool.BaseTool, error) {
-	tool, err := inferLocalTool("artifact_read", "Read an explicit byte range from a persisted artifact.", func(ctx context.Context, input ArtifactReadInput) (ArtifactReadOutput, error) {
+	tool, err := LocalTool("artifact_read", "Read an explicit byte range from a persisted artifact.", func(ctx context.Context, input ArtifactReadInput) (ArtifactReadOutput, error) {
 		result, err := service.ReadArtifactRange(ctx, core.ArtifactReadRangeRequest{
 			ArtifactID: input.ArtifactID,
 			Offset:     input.Offset,
@@ -128,7 +128,7 @@ func buildArtifactReadTool(service core.ArtifactService) (einotool.BaseTool, err
 }
 
 func buildArtifactListTool(service core.ArtifactService, bridge core.ToolCallContextBridge) (einotool.BaseTool, error) {
-	tool, err := inferLocalTool("artifact_list", "List artifacts for a run or session.", func(ctx context.Context, input ArtifactListInput) (ArtifactListOutput, error) {
+	tool, err := LocalTool("artifact_list", "List artifacts for a run or session.", func(ctx context.Context, input ArtifactListInput) (ArtifactListOutput, error) {
 		runID := strings.TrimSpace(input.RunID)
 		sessionID := strings.TrimSpace(input.SessionID)
 		if runID != "" && sessionID != "" {

@@ -27,9 +27,8 @@ type SkillPackageReader interface {
 	ReadPackage(ctx context.Context, path string) ([]core.SkillFile, error)
 }
 
-// SkillToolDeps are what the skill tools need. Without Packages, skill_inspect
-// is disabled for PackagesDisabledReason.
-const localTimeLayout = "2006-01-02 Mon 15:04"
+// LocalTimeLayout is how tools write a time in the owner's time zone.
+const LocalTimeLayout = "2006-01-02 Mon 15:04"
 
 // ownerLocation reads the owner's time zone as it is now.
 func ownerLocation(ctx context.Context, settings core.RunSettingsReader) (*time.Location, error) {
@@ -40,6 +39,8 @@ func ownerLocation(ctx context.Context, settings core.RunSettingsReader) (*time.
 	return current.Location, nil
 }
 
+// SkillToolDeps are what the skill tools need. Without Packages, skill_inspect
+// is disabled for PackagesDisabledReason.
 type SkillToolDeps struct {
 	Library                SkillLibrary
 	Packages               SkillPackageReader
@@ -107,7 +108,7 @@ type SkillFileOutput struct {
 }
 
 func buildSkillWriteTool(deps SkillToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("skill_write",
+	return LocalTool("skill_write",
 		"Save a reusable procedure as a skill, or change one. Write one after finishing multi-step work the owner is likely to ask for again, and fix a skill whose steps turned out wrong. A skill holds steps and when they apply, and may carry scripts and reference files; facts about the owner belong in memory. Every write is kept as a new revision, and writing a retired skill brings it back.",
 		func(ctx context.Context, input SkillWriteInput) (SkillWriteOutput, error) {
 			if err := checkRequiredTools(input.Markdown); err != nil {
@@ -132,7 +133,7 @@ func buildSkillWriteTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 }
 
 func buildSkillRetireTool(deps SkillToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("skill_retire",
+	return LocalTool("skill_retire",
 		"Take a skill out of use when it no longer applies or another skill covers it. The skill stays in its history and skill_write brings it back.",
 		func(ctx context.Context, input SkillRetireInput) (SkillWriteOutput, error) {
 			loc, err := ownerLocation(ctx, deps.Settings)
@@ -148,7 +149,7 @@ func buildSkillRetireTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 }
 
 func buildSkillInspectTool(deps SkillToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("skill_inspect",
+	return LocalTool("skill_inspect",
 		"Check a skill package in the Agent Skills format, a directory or .zip with a SKILL.md, that you downloaded or wrote on the workstation. It reports the skill and the sha256 that skill_import takes. Read the package's SKILL.md and scripts before importing it.",
 		func(ctx context.Context, input SkillInspectInput) (SkillInspectOutput, error) {
 			entries, err := deps.Packages.ReadPackage(ctx, input.Path)
@@ -180,7 +181,7 @@ func buildSkillInspectTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 }
 
 func buildSkillImportTool(deps SkillToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("skill_import",
+	return LocalTool("skill_import",
 		"Add a package that skill_inspect checked to your skills, or replace a skill with it. The owner sees the package's SKILL.md and files when approving.",
 		func(ctx context.Context, input SkillImportInput) (SkillWriteOutput, error) {
 			loc, err := ownerLocation(ctx, deps.Settings)
@@ -224,7 +225,7 @@ func skillOutput(skill core.Skill, loc *time.Location) SkillWriteOutput {
 		Revision:    skill.Revision,
 		Retired:     skill.Retired,
 		Files:       len(skill.Files),
-		Updated:     skill.UpdatedAt.In(loc).Format(localTimeLayout),
+		Updated:     skill.UpdatedAt.In(loc).Format(LocalTimeLayout),
 		TakesEffect: skillTakesEffect,
 	}
 }

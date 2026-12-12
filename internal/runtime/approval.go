@@ -216,25 +216,21 @@ func (m *approvalMiddleware) required(toolName, rule string) func(context.Contex
 // of decides when its decision gives a reason.
 func (m *approvalMiddleware) ownerDecision(toolName string) func(context.Context, string) (*approvalRequest, error) {
 	return func(ctx context.Context, args string) (*approvalRequest, error) {
-		var reason string
-		if toolName == "files" {
-			if changesLoginFile(args) {
-				reason = loginFileReason
-			}
-		} else {
-			var err error
-			if reason, err = m.decides[toolName](ctx, args); err != nil {
+		if toolName != "files" {
+			reason, summary, err := m.decides[toolName](ctx, args)
+			if err != nil || reason == "" {
 				return nil, err
 			}
+			return &approvalRequest{reason: reason, summary: summary}, nil
 		}
-		if reason == "" {
+		if !changesLoginFile(args) {
 			return nil, nil
 		}
 		summary, err := m.describe.DescribeApproval(ctx, toolName, args)
 		if err != nil {
 			return nil, fmt.Errorf("describe %s for approval: %w", toolName, err)
 		}
-		return &approvalRequest{reason: reason, summary: summary}, nil
+		return &approvalRequest{reason: loginFileReason, summary: summary}, nil
 	}
 }
 

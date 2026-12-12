@@ -22,31 +22,39 @@ type RunWoken interface {
 }
 
 // ownerDecisions are the news tools whose calls wait for the owner unless
-// approval.allow names them: news_source changes which sources the briefing
-// takes, and news_sections what its sections are and want when Acorn changes
-// them in a run it woke itself; in the owner's conversation the owner asked
-// for it.
-func ownerDecisions(runs RunWoken) map[string]runtime.OwnerDecision {
+// approval.allow names them, with what the call does: news_source changes
+// which sources the briefing takes, and news_sections what its sections are
+// and want when Acorn changes them in a run it woke itself; in the owner's
+// conversation the owner asked for it.
+func ownerDecisions(runs RunWoken, news NewsLoader) map[string]runtime.OwnerDecision {
 	return map[string]runtime.OwnerDecision{
-		"news_source": func(context.Context, string) (string, error) {
-			return ownerDecidesReason, nil
+		"news_source": func(ctx context.Context, args string) (string, string, error) {
+			summary, err := NewsSourceApproval(ctx, news, args)
+			if err != nil {
+				return "", "", fmt.Errorf("describe news_source for approval: %w", err)
+			}
+			return ownerDecidesReason, summary, nil
 		},
-		"news_sections": func(ctx context.Context, args string) (string, error) {
+		"news_sections": func(ctx context.Context, args string) (string, string, error) {
 			if !changesSections(args) {
-				return "", nil
+				return "", "", nil
 			}
 			runID := core.CurrentRunID(ctx)
 			if runID == "" {
-				return "", errors.New("news_sections approval requires a run id in context")
+				return "", "", errors.New("news_sections approval requires a run id in context")
 			}
 			woken, err := runs.RunWoken(ctx, runID)
 			if err != nil {
-				return "", fmt.Errorf("news_sections approval: %w", err)
+				return "", "", fmt.Errorf("news_sections approval: %w", err)
 			}
 			if !woken {
-				return "", nil
+				return "", "", nil
 			}
-			return sectionsReason, nil
+			summary, err := NewsSectionsApproval(ctx, news, args)
+			if err != nil {
+				return "", "", fmt.Errorf("describe news_sections for approval: %w", err)
+			}
+			return sectionsReason, summary, nil
 		},
 	}
 }

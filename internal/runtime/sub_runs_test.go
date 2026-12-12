@@ -235,16 +235,16 @@ func (unusedSubmissions) SubmitSubRun(context.Context, string, core.SubRunSubmis
 func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 	ctx := context.Background()
 	registry := tools.NewToolRegistry()
-	notify, ok := tools.ConfiguredLocalSpec("notify_owner")
+	ask, ok := tools.ConfiguredLocalSpec("ask_operator")
 	if !ok {
-		t.Fatal("notify_owner is not a local tool")
+		t.Fatal("ask_operator is not a local tool")
 	}
-	notify.Tool = namedTool{"notify_owner"}
-	if err := registry.Register(notify); err != nil {
+	ask.Tool = namedTool{"ask_operator"}
+	if err := registry.Register(ask); err != nil {
 		t.Fatal(err)
 	}
 	library := &scannedSyncLibrary{skills: []skills.Spec{
-		{Name: "push", Description: "push", RequiresTools: []string{"notify_owner"}},
+		{Name: "ask", Description: "ask", RequiresTools: []string{"ask_operator"}},
 		{Name: "fan-out", Description: "fan out", RequiresTools: []string{"delegate"}},
 		{Name: "read", Description: "read", RequiresTools: []string{"web_fetch"}},
 	}}
@@ -269,7 +269,7 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 		}
 		return names
 	}
-	if got := eligible(*library.synced); !slices.Equal(got, []string{"push", "fan-out", "read"}) {
+	if got := eligible(*library.synced); !slices.Equal(got, []string{"ask", "fan-out", "read"}) {
 		t.Fatalf("synced skills = %v", got)
 	}
 	if got := eligible(*caps.skillSnapshot); !slices.Equal(got, []string{"read"}) {

@@ -356,11 +356,11 @@ func (t *decidedTool) Info(context.Context) (*schema.ToolInfo, error) {
 // reason; a rule requiring it still wins.
 func TestOwnerDecidedToolsWaitWithTheirReason(t *testing.T) {
 	RegisterTypes()
-	decides := map[string]OwnerDecision{"pick_source": func(_ context.Context, args string) (string, error) {
+	decides := map[string]OwnerDecision{"pick_source": func(_ context.Context, args string) (string, string, error) {
 		if strings.Contains(args, "list") {
-			return "", nil
+			return "", "", nil
 		}
-		return "the owner picks the sources", nil
+		return "the owner picks the sources", "pick source 12", nil
 	}}
 	pick := `{"action":"pick","id":12}`
 	for _, tc := range []struct {
@@ -415,7 +415,7 @@ func TestOwnerDecidedToolsWaitWithTheirReason(t *testing.T) {
 			if err := json.Unmarshal([]byte(store.actions[0].PayloadJSON), &payload); err != nil {
 				t.Fatal(err)
 			}
-			if want := "owner decides pick_source " + tc.args; payload.Summary != want || payload.Message != want {
+			if want := "pick source 12"; payload.Summary != want || payload.Message != want {
 				t.Fatalf("the approval the owner reads = %+v", payload)
 			}
 		})

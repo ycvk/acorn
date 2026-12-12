@@ -7,9 +7,9 @@ import (
 )
 
 // The workstation tools are local tools marked as needing the workstation;
-// the web and view tools are not, and no local tool drives a browser.
+// the web tools and plan are not, and no local tool drives a browser.
 func TestWorkstationToolsAreMarkedAmongLocalTools(t *testing.T) {
-	for name, want := range map[string]bool{"shell": true, "job": true, "follow_up": true, "files": true, "send_file": true, "web_fetch": false, "web_search": false, "show_view": false} {
+	for name, want := range map[string]bool{"shell": true, "job": true, "files": true, "send_file": true, "web_fetch": false, "web_search": false, "plan": false} {
 		if _, ok := tools.ConfiguredLocalSpec(name); !ok {
 			t.Fatalf("%s spec missing", name)
 		}

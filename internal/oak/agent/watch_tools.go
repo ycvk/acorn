@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/watch"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // WatchChecker validates and fetches watches for the watch tools.
@@ -99,7 +100,7 @@ type WatchListOutput struct {
 }
 
 func buildWatchCreateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("watch_create",
+	return tools.LocalTool("watch_create",
 		"Follow a source for the owner: a feed, a GitHub repository, or part of a web page. The first check runs now and becomes the baseline; later checks report only what is new.",
 		func(ctx context.Context, input WatchCreateInput) (WatchCreateOutput, error) {
 			name, target := strings.TrimSpace(input.Name), strings.TrimSpace(input.Target)
@@ -186,7 +187,7 @@ func trialNote(w domain.Watch) string {
 }
 
 func buildWatchUpdateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("watch_update",
+	return tools.LocalTool("watch_update",
 		"Change a watch: rename it, change what part of the page it follows, switch between digest, immediate and news, move a news source to another section, change how often it is checked, or pause and resume it. A news source the briefing takes is stopped only with news_source; a watch switched to news, or a stopped news source resumed, starts on trial.",
 		func(ctx context.Context, input WatchUpdateInput) (WatchOutput, error) {
 			loaded, err := deps.Store.LoadWatch(ctx, input.ID)
@@ -288,7 +289,7 @@ func rebaseline(ctx context.Context, deps WatchToolDeps, w domain.Watch, loc *ti
 }
 
 func buildWatchListTool(deps WatchToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("watch_list", "List the watches with their state, schedule, last error and how many items wait for the morning briefing.",
+	return tools.LocalTool("watch_list", "List the watches with their state, schedule, last error and how many items wait for the morning briefing.",
 		func(ctx context.Context, _ struct{}) (WatchListOutput, error) {
 			watches, err := deps.Store.ListWatches(ctx)
 			if err != nil {
@@ -360,10 +361,10 @@ func watchOutput(w domain.Watch, pending int, loc *time.Location) WatchOutput {
 	out := WatchOutput{
 		ID: w.ID, Name: w.Name, Kind: string(w.Kind), Target: w.Target, Selector: w.Selector,
 		Mode: string(w.Mode), Section: w.Section, Issue: w.Issue, Trial: w.Trial, Every: w.Interval.String(), Status: string(w.Status),
-		NextCheck: w.NextCheckAt.In(loc).Format(localTimeLayout), LastError: w.LastError, Pending: pending,
+		NextCheck: w.NextCheckAt.In(loc).Format(tools.LocalTimeLayout), LastError: w.LastError, Pending: pending,
 	}
 	if !w.LastCheckedAt.IsZero() {
-		out.LastChecked = w.LastCheckedAt.In(loc).Format(localTimeLayout)
+		out.LastChecked = w.LastCheckedAt.In(loc).Format(tools.LocalTimeLayout)
 	}
 	return out
 }

@@ -1,4 +1,4 @@
-package tools
+package agent
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/ycvk/acorn/internal/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/tools"
 )
 
 // ownerZone reads the owner's time zone as it is now.
@@ -39,7 +40,7 @@ type ScheduleWakeOutput struct {
 }
 
 func buildScheduleWakeTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("schedule_wake",
+	return tools.LocalTool("schedule_wake",
 		"Make an appointment with yourself: at the given time you wake up in this conversation with the task as your input. Use it for reminders, follow-ups and anything to do later.",
 		func(ctx context.Context, input ScheduleWakeInput) (ScheduleWakeOutput, error) {
 			task := strings.TrimSpace(input.Task)
@@ -72,7 +73,7 @@ func buildScheduleWakeTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return ScheduleWakeOutput{}, fmt.Errorf("schedule_wake: %w", err)
 			}
-			return ScheduleWakeOutput{ID: item.ID, WakeAt: wakeAt.In(loc).Format(localTimeLayout), Recurrence: item.Recurrence}, nil
+			return ScheduleWakeOutput{ID: item.ID, WakeAt: wakeAt.In(loc).Format(tools.LocalTimeLayout), Recurrence: item.Recurrence}, nil
 		})
 }
 
@@ -114,7 +115,7 @@ func resolveWakeTime(input ScheduleWakeInput, now time.Time, loc *time.Location)
 		return time.Time{}, errors.New("give at, in or recurrence")
 	}
 	if !wakeAt.After(now) {
-		return time.Time{}, fmt.Errorf("wake time %s is not in the future", wakeAt.In(loc).Format(localTimeLayout))
+		return time.Time{}, fmt.Errorf("wake time %s is not in the future", wakeAt.In(loc).Format(tools.LocalTimeLayout))
 	}
 	return wakeAt.UTC(), nil
 }
@@ -159,7 +160,7 @@ type SettleOutput struct {
 }
 
 func buildSettleTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool("settle", "Complete one due appointment with outcome evidence, or cancel a commitment and its future occurrences.", func(ctx context.Context, in SettleInput) (SettleOutput, error) {
+	return tools.LocalTool("settle", "Complete one due appointment with outcome evidence, or cancel a commitment and its future occurrences.", func(ctx context.Context, in SettleInput) (SettleOutput, error) {
 		err := deps.Store.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: in.ID, OccurrenceID: in.OccurrenceID, Action: in.Action, SourceID: in.SourceID, RunID: deps.Context.CurrentRunID(ctx), Now: deps.Clock()})
 		if err != nil {
 			return SettleOutput{}, err

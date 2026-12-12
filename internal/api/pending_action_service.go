@@ -20,8 +20,12 @@ type PendingActionService struct {
 	resumer  runResumer
 	packages skillPackages
 	changes  tools.SkillChanges
-	news     tools.NewsLoader
+	details  map[string]ToolDetail
 }
+
+// ToolDetail is the whole text an approval of a tool acts on, for the tool's
+// arguments.
+type ToolDetail func(ctx context.Context, arguments string) (string, error)
 
 // skillPackages reads the package a skill_import would store and the files a
 // skill_write builds on.
@@ -53,10 +57,10 @@ func (s *PendingActionService) WithSkillChanges(changes tools.SkillChanges) *Pen
 	return s
 }
 
-// WithNews says in their detail which news source a news_source call
-// changes and how a news_sections call changes a section.
-func (s *PendingActionService) WithNews(news tools.NewsLoader) *PendingActionService {
-	s.news = news
+// WithToolDetails gives the detail of the approvals of these tools besides
+// files and the skill tools.
+func (s *PendingActionService) WithToolDetails(details map[string]ToolDetail) *PendingActionService {
+	s.details = details
 	return s
 }
 
@@ -128,14 +132,13 @@ func (s *PendingActionService) Get(ctx context.Context, actionID string) (*Pendi
 // cannot hold it: the text a files call writes, or, for a skill_write or
 // skill_import, what the call changes in the stored skills, what its
 // package's manifest runs, the lines it changes and the skill it stores. A
-// write that would fail says why in place of its changes.
+// write that would fail says why in place of its changes. The details give it
+// for the other tools the owner decides on.
 func (s *PendingActionService) toolDetail(ctx context.Context, toolName, arguments string) (string, error) {
+	if detail, ok := s.details[toolName]; ok {
+		return detail(ctx, arguments)
+	}
 	switch toolName {
-	case "news_source", "news_sections":
-		if s.news == nil {
-			return "", fmt.Errorf("pending action service: news is required to show %s", toolName)
-		}
-		return tools.ApprovalDescriber{News: s.news}.DescribeApproval(ctx, toolName, arguments)
 	case "files":
 		return tools.FilesApproval(arguments)
 	case "skill_retire":

@@ -48,7 +48,7 @@ func buildToolset(ctx context.Context, deps RuntimeDeps) (*tools.Catalog, error)
 }
 
 // buildLocalToolSpecs builds the run-scoped web and workstation tool specs from
-// per-run services.
+// per-run services, and the extension's tools.
 func buildLocalToolSpecs(deps RuntimeDeps) ([]core.ToolSpec, error) {
 	webCfg, err := buildWebToolsConfig(deps)
 	if err != nil {
@@ -62,7 +62,15 @@ func buildLocalToolSpecs(deps RuntimeDeps) ([]core.ToolSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(specs, workstationSpecs...), nil
+	specs = append(specs, workstationSpecs...)
+	if deps.Extension.Tools == nil {
+		return specs, nil
+	}
+	extra, err := deps.Extension.Tools()
+	if err != nil {
+		return nil, err
+	}
+	return append(specs, extra...), nil
 }
 
 // buildWebToolsConfig constructs the per-run web services. web_search stays

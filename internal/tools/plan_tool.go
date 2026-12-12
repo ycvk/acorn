@@ -46,7 +46,7 @@ type PlanOutput struct {
 }
 
 func buildPlanTool(deps PlanToolDeps) (einotool.BaseTool, error) {
-	return inferLocalTool(core.PlanToolName,
+	return LocalTool(core.PlanToolName,
 		"Show the owner your plan for this request as a checklist above your reply, and keep it current. Send the whole list each time, in the same response as the calls it goes with: with the first calls, marking running the steps they carry out, then each time a step ends, with the calls that start the next ones. After your last calls send nothing more: once the run ends with your reply, it marks done every step still running and the step marked reply. A response that calls plan alone makes the owner wait a whole turn; do that only to mark a step failed.",
 		func(ctx context.Context, input PlanInput) (PlanOutput, error) {
 			runID := strings.TrimSpace(deps.Context.CurrentRunID(ctx))
