@@ -45,6 +45,11 @@ func (RuntimeEvents) Live(kind string) bool {
 	return slices.Contains(liveRunEventKinds, kind)
 }
 
+// Kinds lists the kinds of events clients are shown.
+func (RuntimeEvents) Kinds() []string {
+	return slices.Clone(liveRunEventKinds)
+}
+
 // Data maps a live event kind and payload to a typed client data struct.
 func (RuntimeEvents) Data(kind string, payload map[string]any) (any, error) {
 	return runEventData(kind, payload)

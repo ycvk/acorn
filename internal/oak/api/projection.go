@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	kernel "github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -39,6 +40,13 @@ func (e Events) Data(kind string, payload map[string]any) (any, error) {
 	return domain.ViewShownData{View: view}, nil
 }
 
+// Kinds lists the kinds of events clients are shown.
+func (e Events) Kinds() []string {
+	return append(e.RuntimeEvents.Kinds(), viewEventKinds...)
+}
+
+var viewEventKinds = []string{"view.shown", "view.updated"}
+
 func viewEvent(kind string) bool {
-	return kind == "view.shown" || kind == "view.updated"
+	return slices.Contains(viewEventKinds, kind)
 }

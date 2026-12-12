@@ -49,3 +49,40 @@ func TestTheWindowListsTheThreads(t *testing.T) {
 		t.Fatalf("untracked reads: %v", u)
 	}
 }
+
+// A thread chosen in the window shows its conversation, and follows a run
+// the owner starts in it to its reply.
+func TestTheWindowFollowsAChosenThread(t *testing.T) {
+	ctx := context.Background()
+	provider := &fakeOpenAI{replies: []string{textReply("第一次的回复"), streamedReply("第二次", "的回复")}}
+	server := httptest.NewServer(provider)
+	defer server.Close()
+	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	thread, err := c.threads.CreateThread(ctx, "改登录页", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := startOwnerRun(ctx, c, thread.ID, "先看看登录页")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRunStatus(t, c, first.ID, "completed")
+	tt := ui.NewTester(oakui.Main(c.Services()), 1000, 700)
+	t.Cleanup(tt.Close)
+	waitText(t, tt, "改登录页")
+	if err := tt.Click("改登录页"); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "先看看登录页", "第一次的回复")
+	if _, err := startOwnerRun(ctx, c, thread.ID, "再改改按钮"); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "再改改按钮", "第二次的回复")
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked reads: %v", u)
+	}
+}

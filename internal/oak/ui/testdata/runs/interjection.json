@@ -1,0 +1,151 @@
+{
+  "messages": [
+    {
+      "ID": "1",
+      "ThreadID": "session_1797082702235956000",
+      "Role": "user",
+      "Content": {
+        "Type": "text",
+        "Text": "改按钮"
+      },
+      "CreatedAt": "2026-12-12T13:38:22.236148Z",
+      "RunID": "run_1797082702236146000",
+      "Steps": null,
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null
+    },
+    {
+      "ID": "2",
+      "ThreadID": "session_1797082702235956000",
+      "Role": "user",
+      "Content": {
+        "Type": "text",
+        "Text": "顺便把颜色也改了"
+      },
+      "CreatedAt": "2026-12-12T13:38:22.483361Z",
+      "RunID": "run_1797082702236146000",
+      "Steps": null,
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null
+    },
+    {
+      "ID": "3",
+      "ThreadID": "session_1797082702235956000",
+      "Role": "assistant",
+      "Content": {
+        "Type": "text",
+        "Text": "好，也改了颜色。"
+      },
+      "CreatedAt": "2026-12-12T13:38:22.544617Z",
+      "RunID": "run_1797082702236146000",
+      "Steps": [
+        {
+          "ToolName": "shell",
+          "Summary": "true",
+          "Outcome": "succeeded",
+          "Error": ""
+        }
+      ],
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "run_1797082702236146000",
+      "events": [
+        {
+          "sequence": 1,
+          "run_id": "run_1797082702236146000",
+          "kind": "run.started",
+          "payload": {
+            "input": "改按钮"
+          },
+          "created_at": "2026-12-12T13:38:22.236978Z"
+        },
+        {
+          "sequence": 3,
+          "run_id": "run_1797082702236146000",
+          "kind": "assistant.delta",
+          "payload": {
+            "assistant_delta": {
+              "message_id": "run_1797082702236146000:assistant:1797082702441548000:1",
+              "role": "assistant",
+              "sequence": 1,
+              "tool_calls": [
+                {
+                  "arguments_json": "{\"command\":\"true\"}",
+                  "id": "look",
+                  "name": "shell"
+                }
+              ]
+            }
+          },
+          "created_at": "2026-12-12T13:38:22.484225Z"
+        },
+        {
+          "sequence": 6,
+          "run_id": "run_1797082702236146000",
+          "kind": "tool.call.started",
+          "payload": {
+            "arguments": "{\"command\":\"true\"}",
+            "tool_call_id": "look",
+            "tool_name": "shell"
+          },
+          "created_at": "2026-12-12T13:38:22.484735Z"
+        },
+        {
+          "sequence": 7,
+          "run_id": "run_1797082702236146000",
+          "kind": "tool.call.succeeded",
+          "payload": {
+            "output": "{\"job_id\":\"job-11f9e207\",\"state\":\"exited\",\"exit_code\":0,\"seconds\":0,\"output\":\"\",\"output_path\":\"<tmp>/TestTheWindowsRecordedRunsAreCurrentinterjection386825270/001/state/local/jobs/job-11f9e207/output.log\"}",
+            "tool_call_id": "look",
+            "tool_name": "shell"
+          },
+          "created_at": "2026-12-12T13:38:22.500714Z"
+        },
+        {
+          "sequence": 8,
+          "run_id": "run_1797082702236146000",
+          "kind": "run.input",
+          "payload": {
+            "message_id": "2",
+            "queued_id": "1",
+            "text": "顺便把颜色也改了"
+          },
+          "created_at": "2026-12-12T13:38:22.501442Z"
+        },
+        {
+          "sequence": 9,
+          "run_id": "run_1797082702236146000",
+          "kind": "assistant.delta",
+          "payload": {
+            "assistant_delta": {
+              "delta": "好，也改了颜色。",
+              "message_id": "run_1797082702236146000:assistant:1797082702441548000:2",
+              "role": "assistant",
+              "sequence": 1
+            }
+          },
+          "created_at": "2026-12-12T13:38:22.543689Z"
+        },
+        {
+          "sequence": 12,
+          "run_id": "run_1797082702236146000",
+          "kind": "run.completed",
+          "payload": {
+            "message": {
+              "content": "好，也改了颜色。",
+              "role": "assistant"
+            }
+          },
+          "created_at": "2026-12-12T13:38:22.545022Z"
+        }
+      ]
+    }
+  ]
+}

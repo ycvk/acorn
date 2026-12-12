@@ -1,0 +1,44 @@
+{
+  "messages": [
+    {
+      "ID": "1",
+      "ThreadID": "session_1797082703494084000",
+      "Role": "user",
+      "Content": {
+        "Type": "text",
+        "Text": "改一下样式"
+      },
+      "CreatedAt": "2026-12-12T13:38:23.494303Z",
+      "RunID": "run_1797082703494302000",
+      "Steps": null,
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "run_1797082703494302000",
+      "events": [
+        {
+          "sequence": 1,
+          "run_id": "run_1797082703494302000",
+          "kind": "run.started",
+          "payload": {
+            "input": "改一下样式"
+          },
+          "created_at": "2026-12-12T13:38:23.49512Z"
+        },
+        {
+          "sequence": 3,
+          "run_id": "run_1797082703494302000",
+          "kind": "run.failed",
+          "payload": {
+            "error": "[NodeRunError] exceeds max retries: last error: error, status code: 500, status: 500 Internal Server Error, message: invalid character 'o' in literal null (expecting 'u'), body: no scripted reply for request 3\n\n------------------------\nnode path: [node_1, ChatModel]"
+          },
+          "created_at": "2026-12-12T13:38:24.638505Z"
+        }
+      ]
+    }
+  ]
+}
