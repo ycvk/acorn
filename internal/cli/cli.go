@@ -83,7 +83,7 @@ Usage:
   acorn run [-c path] [--json] "task input"
   acorn backup [-c path] [--json]
   acorn restore [-c path] [--json] --from snapshot
-  acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--devtools url] [--keep name=command]`)
+  acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--keep name=command]`)
 }
 
 func runDoctor(ctx context.Context, args []string) error {

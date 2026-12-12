@@ -94,35 +94,6 @@ func (c *Client) EditFile(ctx context.Context, req EditRequest) (EditResult, err
 	return callFor[EditResult](ctx, c, http.MethodPost, "/v1/files/edit", req)
 }
 
-// BrowserTabs lists the pages of the agent's browser.
-func (c *Client) BrowserTabs(ctx context.Context) ([]Tab, error) {
-	out, err := callFor[struct {
-		Tabs []Tab `json:"tabs"`
-	}](ctx, c, http.MethodGet, "/v1/browser/tabs", nil)
-	return out.Tabs, err
-}
-
-// BrowserInput performs one input in the agent's browser.
-func (c *Client) BrowserInput(ctx context.Context, in Input) error {
-	var out struct{}
-	return c.call(ctx, http.MethodPost, "/v1/browser/input", in, &out)
-}
-
-// BrowserFrames opens a tab's frame stream as server-sent events, laid out
-// for viewport when it is set. The caller closes the body.
-func (c *Client) BrowserFrames(ctx context.Context, tab string, viewport Viewport) (io.ReadCloser, error) {
-	query := url.Values{"tab": {tab}}
-	if viewport != (Viewport{}) {
-		query.Set("width", strconv.Itoa(viewport.Width))
-		query.Set("height", strconv.Itoa(viewport.Height))
-	}
-	resp, err := c.openStream(ctx, "/v1/browser/frames", query)
-	if err != nil {
-		return nil, err
-	}
-	return resp.Body, nil
-}
-
 // openStream starts a GET of path whose body the caller reads and closes. A
 // status other than 200 comes back as the workstation's error.
 func (c *Client) openStream(ctx context.Context, path string, query url.Values) (*http.Response, error) {

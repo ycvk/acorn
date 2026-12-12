@@ -20,13 +20,12 @@ import (
 // packages' MCP servers run under the same supervisor.
 func runWorkstation(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] != "serve" {
-		return errors.New("usage: acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--devtools url] [--keep name=command]")
+		return errors.New("usage: acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--keep name=command]")
 	}
 	fs := newFlagSet("workstation serve")
 	listen := fs.String("listen", "0.0.0.0:7810", "listen address")
 	home := fs.String("home", os.Getenv("HOME"), "home directory for relative paths and commands")
 	chromium := fs.String("chromium", "", "browser executable that renders pages; empty turns render off")
-	devtools := fs.String("devtools", "", "DevTools URL of the agent's browser, for the owner's view; empty turns the view off")
 	var companions []workstation.Companion
 	fs.Func("keep", "keep a process running, as name=command; repeatable", func(spec string) error {
 		c, err := workstation.ParseCompanion(spec)
@@ -39,13 +38,6 @@ func runWorkstation(ctx context.Context, args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	var view *workstation.View
-	if *devtools != "" {
-		var err error
-		if view, err = workstation.NewView(*devtools, &http.Client{Timeout: 10 * time.Second}); err != nil {
-			return err
-		}
-	}
 	host, _, err := net.SplitHostPort(*listen)
 	if err != nil {
 		return fmt.Errorf("listen address %q: %w", *listen, err)
@@ -57,7 +49,7 @@ func runWorkstation(ctx context.Context, args []string) error {
 		return err
 	}
 	supervisor := workstation.NewSupervisor(os.Stdout)
-	server, err := workstation.NewServer(workstation.ServerConfig{Home: *home, Token: token, RefuseLocal: !loopback, Chromium: *chromium, View: view, Supervisor: supervisor})
+	server, err := workstation.NewServer(workstation.ServerConfig{Home: *home, Token: token, RefuseLocal: !loopback, Chromium: *chromium, Supervisor: supervisor})
 	if err != nil {
 		return err
 	}
