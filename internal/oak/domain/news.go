@@ -105,7 +105,6 @@ type StoryReaction struct {
 	Section  string
 	Title    string
 	Sources  []int64
-	DeviceID string
 	At       time.Time
 }
 
@@ -286,7 +285,7 @@ type NewsStore interface {
 	ClaimBriefingPush(ctx context.Context, runID string, at time.Time) (bool, error)
 	// ReactToNewsStory records the owner's reaction to a story, replacing
 	// an earlier one, else ErrNewsStoryNotFound.
-	ReactToNewsStory(ctx context.Context, storyID int64, reaction NewsReaction, deviceID string, at time.Time) error
+	ReactToNewsStory(ctx context.Context, storyID int64, reaction NewsReaction, at time.Time) error
 	// ClearNewsReaction drops the owner's reaction to a story.
 	ClearNewsReaction(ctx context.Context, storyID int64) error
 	// NewsReactions lists the reactions since since, newest first.

@@ -29,7 +29,6 @@ type PersonaDTO struct {
 	Content  string    `json:"content"`
 	SHA256   string    `json:"sha256"`
 	Author   string    `json:"author"`
-	DeviceID string    `json:"device_id,omitempty"`
 	SavedAt  time.Time `json:"saved_at"`
 }
 
@@ -38,7 +37,6 @@ type PersonaRevisionSummaryDTO struct {
 	Revision int64     `json:"revision"`
 	SHA256   string    `json:"sha256"`
 	Author   string    `json:"author"`
-	DeviceID string    `json:"device_id,omitempty"`
 	SavedAt  time.Time `json:"saved_at"`
 }
 
@@ -81,7 +79,7 @@ func (s *PersonaService) Revisions(ctx context.Context) (PersonaRevisionListResp
 	}
 	out := PersonaRevisionListResponse{Revisions: make([]PersonaRevisionSummaryDTO, 0, len(revisions))}
 	for _, r := range revisions {
-		out.Revisions = append(out.Revisions, PersonaRevisionSummaryDTO{Revision: r.Revision, SHA256: r.SHA256, Author: string(r.Author), DeviceID: r.DeviceID, SavedAt: r.At})
+		out.Revisions = append(out.Revisions, PersonaRevisionSummaryDTO{Revision: r.Revision, SHA256: r.SHA256, Author: string(r.Author), SavedAt: r.At})
 	}
 	return out, nil
 }
@@ -95,5 +93,5 @@ func (s *PersonaService) Revision(ctx context.Context, revision int64) (PersonaD
 }
 
 func personaDTO(r domain.PersonaRevision) PersonaDTO {
-	return PersonaDTO{Revision: r.Revision, Content: r.Content, SHA256: r.SHA256, Author: string(r.Author), DeviceID: r.DeviceID, SavedAt: r.At}
+	return PersonaDTO{Revision: r.Revision, Content: r.Content, SHA256: r.SHA256, Author: string(r.Author), SavedAt: r.At}
 }

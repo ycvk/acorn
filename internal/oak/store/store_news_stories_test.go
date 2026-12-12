@@ -344,7 +344,7 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, story.ID, domain.NewsReactionLess, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, story.ID, domain.NewsReactionLess, watchTestNow); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := s.NewsSourceStats(ctx, watchTestNow.Add(-time.Hour))

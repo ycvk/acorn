@@ -10,13 +10,6 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-// addSkillTriggers (13 to 14) adds the schedules and events of package
-// triggers, registering events as memory sources.
-func addSkillTriggers(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, skillTriggerTables+memoryTriggerEventTrigger)
-	return err
-}
-
 func (s *Store) ListTriggers(ctx context.Context) ([]core.TriggerState, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT skill, name, schedule, status, next_at, failures, last_error, last_run_at FROM skill_triggers ORDER BY skill, name`)
 	if err != nil {

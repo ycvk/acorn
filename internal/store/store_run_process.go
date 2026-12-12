@@ -31,13 +31,6 @@ const runProcessesTable = `CREATE TABLE IF NOT EXISTS run_processes (
 // unlocked has stopped.
 const processesDir = "processes"
 
-// addRunProcesses (11 to 12) records which process executes each running run.
-// Runs left running before it have no process and count as abandoned.
-func addRunProcesses(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, runProcessesTable)
-	return err
-}
-
 // holdProcessLock creates and locks the lock file of a new process. The file
 // is locked before it gets its name, so another process never finds it
 // unlocked while this one runs.

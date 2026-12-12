@@ -48,13 +48,6 @@ func RegisterSource(ctx context.Context, q Querier, source core.MemorySource) er
 			return err
 		}
 	}
-	// Only the owner's own words are extracted automatically. Tool results,
-	// external documents and watch items stay registered as sources that
-	// evidence can cite, but nothing is extracted from them.
-	if source.Speaker == "owner" && source.Kind != core.MemoryRequestSource {
-		_, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO memory_jobs(operation,object_id,version,available_at,created_at) VALUES('extract',?,?,?,?)`, source.ID, source.Version, FormatTimestamp(source.RecordedAt), FormatTimestamp(source.RecordedAt))
-		return err
-	}
 	return nil
 }
 

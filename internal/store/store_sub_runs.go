@@ -34,12 +34,6 @@ func notSubRun(alias string) string {
 	return `NOT EXISTS(SELECT 1 FROM sub_runs WHERE sub_runs.run_id = ` + alias + `.run_id)`
 }
 
-// addSubRuns (33 to 34) records the sub-runs runs delegate.
-func addSubRuns(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, subRunsTable)
-	return err
-}
-
 const subRunColumns = `s.run_id, s.parent_run_id, s.task, s.attempt, s.brief, s.submission, s.verdict, s.feedback, s.delivered, s.created_at, r.status, r.output_text, r.error_text, r.finished_at`
 
 // StartSubRun implements core.SubRunStore.

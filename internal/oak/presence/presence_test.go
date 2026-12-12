@@ -109,7 +109,7 @@ func (m *memoryPersonaStore) WritePersona(_ context.Context, w domain.PersonaWri
 	if int64(len(m.revisions)) != w.BaseRevision {
 		return domain.PersonaRevision{}, domain.ErrPersonaConflict
 	}
-	r := domain.PersonaRevision{Revision: w.BaseRevision + 1, Content: w.Content, Author: w.Author, DeviceID: w.DeviceID, At: w.At}
+	r := domain.PersonaRevision{Revision: w.BaseRevision + 1, Content: w.Content, Author: w.Author, At: w.At}
 	m.revisions = append(m.revisions, r)
 	return r, nil
 }

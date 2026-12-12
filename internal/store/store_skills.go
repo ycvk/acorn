@@ -324,13 +324,6 @@ func (s *Store) DeleteStagedSkillPackage(ctx context.Context, sha string) error 
 	})
 }
 
-// addSkillSecrets (12 to 13) adds the values of the secrets skill packages
-// declare.
-func addSkillSecrets(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, skillSecretsTable)
-	return err
-}
-
 // SetSkillSecret stores the value of one secret of a skill, replacing any
 // earlier value.
 func (s *Store) SetSkillSecret(ctx context.Context, skill, name, value string, at time.Time) error {

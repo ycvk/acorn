@@ -73,11 +73,11 @@ func (f *nowStoreFake) BriefingStories(_ context.Context, runID string) ([]domai
 	return f.stories[runID], nil
 }
 
-func (f *nowStoreFake) ReactToNewsStory(_ context.Context, storyID int64, reaction domain.NewsReaction, deviceID string, at time.Time) error {
+func (f *nowStoreFake) ReactToNewsStory(_ context.Context, storyID int64, reaction domain.NewsReaction, at time.Time) error {
 	if storyID != 41 {
 		return fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, storyID)
 	}
-	f.reactions[storyID] = domain.StoryReaction{StoryID: storyID, Reaction: reaction, DeviceID: deviceID, At: at}
+	f.reactions[storyID] = domain.StoryReaction{StoryID: storyID, Reaction: reaction, At: at}
 	return nil
 }
 

@@ -24,7 +24,7 @@ func (s *Store) WritePersona(ctx context.Context, w domain.PersonaWrite) (domain
 		return domain.PersonaRevision{}, fmt.Errorf("write persona: unknown author %q", w.Author)
 	}
 	sum := sha256.Sum256([]byte(w.Content))
-	revision := domain.PersonaRevision{Content: w.Content, SHA256: hex.EncodeToString(sum[:]), Author: w.Author, DeviceID: w.DeviceID, At: w.At}
+	revision := domain.PersonaRevision{Content: w.Content, SHA256: hex.EncodeToString(sum[:]), Author: w.Author, At: w.At}
 	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		var current int64
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(revision), 0) FROM persona_revisions`).Scan(&current); err != nil {
@@ -34,8 +34,8 @@ func (s *Store) WritePersona(ctx context.Context, w domain.PersonaWrite) (domain
 			return fmt.Errorf("%w: the persona is at revision %d, not %d", domain.ErrPersonaConflict, current, w.BaseRevision)
 		}
 		revision.Revision = current + 1
-		_, err := tx.ExecContext(ctx, `INSERT INTO persona_revisions (revision, content, content_sha256, author, device_id, at) VALUES (?, ?, ?, ?, ?, ?)`,
-			revision.Revision, revision.Content, revision.SHA256, string(revision.Author), revision.DeviceID, kernel.FormatTimestamp(revision.At))
+		_, err := tx.ExecContext(ctx, `INSERT INTO persona_revisions (revision, content, content_sha256, author, at) VALUES (?, ?, ?, ?, ?)`,
+			revision.Revision, revision.Content, revision.SHA256, string(revision.Author), kernel.FormatTimestamp(revision.At))
 		return err
 	})
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Store) PersonaRevision(ctx context.Context, revision int64) (domain.Per
 // queryPersonaRevisions reads revisions with content as the selected content
 // expression; tail filters and orders them.
 func queryPersonaRevisions(ctx context.Context, q kernel.Querier, content, tail string, args ...any) ([]domain.PersonaRevision, error) {
-	rows, err := q.QueryContext(ctx, `SELECT revision, `+content+`, content_sha256, author, device_id, at FROM persona_revisions`+tail, args...)
+	rows, err := q.QueryContext(ctx, `SELECT revision, `+content+`, content_sha256, author, at FROM persona_revisions`+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func queryPersonaRevisions(ctx context.Context, q kernel.Querier, content, tail 
 			revision   domain.PersonaRevision
 			author, at string
 		)
-		if err := scan(&revision.Revision, &revision.Content, &revision.SHA256, &author, &revision.DeviceID, &at); err != nil {
+		if err := scan(&revision.Revision, &revision.Content, &revision.SHA256, &author, &at); err != nil {
 			return err
 		}
 		revision.Author = domain.PersonaAuthor(author)

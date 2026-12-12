@@ -58,3 +58,36 @@ func TestSkillLoadsSinceCountsSkillToolCalls(t *testing.T) {
 		t.Fatalf("loads with a night reflection's own = %v, %v", loads, err)
 	}
 }
+
+func TestSchemaFiveSkillsAdoptTheAgentSkillsFormat(t *testing.T) {
+	dir := t.TempDir()
+	raw := openRaw(t, dir)
+	old := "---\nid: skill.shop_orders\nsummary: Look up recent orders.\ntrigger_hints: [订单, orders]\nrequires:\n  tools: [shell]\n---\n\n# Shop orders\n\n1. Open the page.\n"
+	at := "2026-10-01T00:00:00.000000000Z"
+	if _, err := raw.Exec(readLayout(t, 5)+`PRAGMA user_version = 5;
+INSERT INTO skills (id, markdown, revision, retired, seed_sha256, created_at, updated_at) VALUES ('skill.shop_orders', ?, 2, 1, '', ?, ?);
+INSERT INTO skill_revisions (id, revision, markdown, markdown_sha256, retired, author, run_id, at) VALUES ('skill.shop_orders', 1, ?, 'x', 0, 'agent', 'run_1', ?), ('skill.shop_orders', 2, ?, 'x', 1, 'agent', 'run_2', ?);`,
+		old, at, at, old, at, old, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	got, err := s.Skill(context.Background(), "shop-orders")
+	if err != nil || got.Revision != 3 || !got.Retired || got.Author != core.SkillAuthorRelease {
+		t.Fatalf("adopted = %+v, %v", got, err)
+	}
+	want := "---\nname: shop-orders\ndescription: 'Look up recent orders. Use for: 订单; orders.'\nmetadata:\n    acorn-requires-tools: shell\n---\n# Shop orders\n\n1. Open the page.\n"
+	if got.Markdown != want {
+		t.Fatalf("markdown = %q", got.Markdown)
+	}
+	var revisions int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM skill_revisions WHERE id = 'shop-orders'`).Scan(&revisions); err != nil || revisions != 3 {
+		t.Fatalf("revisions = %d, %v", revisions, err)
+	}
+}

@@ -110,19 +110,19 @@ func TestBriefingPicksAreRecordedOnceAndReactionsOutliveThem(t *testing.T) {
 		t.Fatalf("recorded unmatched = %d, %v", unmatched, err)
 	}
 
-	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, watchTestNow); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionLess, "device_2", watchTestNow.Add(time.Minute)); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionLess, watchTestNow.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, storyID+100, domain.NewsReactionLess, "device_2", watchTestNow); !errors.Is(err, domain.ErrNewsStoryNotFound) {
+	if err := s.ReactToNewsStory(ctx, storyID+100, domain.NewsReactionLess, watchTestNow); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("reacting to a missing story err = %v", err)
 	}
-	if err := s.ReactToNewsStory(ctx, storyID, "like", "device_2", watchTestNow); err == nil {
+	if err := s.ReactToNewsStory(ctx, storyID, "like", watchTestNow); err == nil {
 		t.Fatal("a reaction other than more or less was stored")
 	}
-	want := domain.StoryReaction{StoryID: storyID, Reaction: domain.NewsReactionLess, Section: "国际", Title: "菲律宾央行加息", Sources: []int64{bbc.ID, ft.ID}, DeviceID: "device_2", At: watchTestNow.Add(time.Minute)}
+	want := domain.StoryReaction{StoryID: storyID, Reaction: domain.NewsReactionLess, Section: "国际", Title: "菲律宾央行加息", Sources: []int64{bbc.ID, ft.ID}, At: watchTestNow.Add(time.Minute)}
 	if got, err := s.NewsReactions(ctx, watchTestNow); err != nil || !reflect.DeepEqual(got, []domain.StoryReaction{want}) {
 		t.Fatalf("reactions = %+v, %v", got, err)
 	}
@@ -138,7 +138,7 @@ func TestBriefingPicksAreRecordedOnceAndReactionsOutliveThem(t *testing.T) {
 
 	// Deleting the Briefings thread takes its briefings' picks with it; a
 	// reaction belongs to the story and stays until it is pruned.
-	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, watchTestNow); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteThread(ctx, "thread_b"); err != nil {

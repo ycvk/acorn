@@ -57,10 +57,8 @@ type SettingsReader interface {
 
 // StoredSetting is one setting the owner saved, as JSON.
 type StoredSetting struct {
-	Key   string
-	Value string
-	// DeviceID is the device the owner saved it from; empty for the CLI.
-	DeviceID  string
+	Key       string
+	Value     string
 	UpdatedAt time.Time
 }
 

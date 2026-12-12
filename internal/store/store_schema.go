@@ -1,38 +1,11 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 )
-
-// createSchema lays out an empty database at schemaVersion in one
-// transaction.
-func createSchema(ctx context.Context, db *sql.DB) (err error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer RollbackOnErr(tx, &err, "create sqlite schema")
-	for _, step := range []struct{ name, ddl string }{
-		{"tables", storeBootstrapTables},
-		{"memory tables", memorySchema},
-		{"portrait", portraitSchema},
-		{"memory indexes", memoryQueryIndexes},
-		{"memory triggers", memorySourceTriggers},
-		{"indexes", storeBootstrapIndexes},
-	} {
-		if _, err := tx.ExecContext(ctx, step.ddl); err != nil {
-			return fmt.Errorf("create sqlite schema (%s): %w", step.name, err)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-		return fmt.Errorf("record schema version: %w", err)
-	}
-	return tx.Commit()
-}
 
 // configure puts the database file in WAL mode.
 func (s *Store) configure() error {

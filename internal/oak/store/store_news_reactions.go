@@ -228,18 +228,18 @@ func finishBriefingPiece(piece *domain.BriefingPiece, status core.RunStatus, fin
 
 // ReactToNewsStory keeps the story's section, title and the sources of its
 // items with the reaction.
-func (s *Store) ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, deviceID string, at time.Time) error {
+func (s *Store) ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, at time.Time) error {
 	if !reaction.Valid() {
 		return fmt.Errorf("react to news story: reaction %q must be more or less", reaction)
 	}
 	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO news_reactions (story_id, reaction, section, title, sources, device_id, created_at)
+		`INSERT INTO news_reactions (story_id, reaction, section, title, sources, created_at)
 		 SELECT st.id, ?, st.section, st.title, (
 		   SELECT json_group_array(watch_id) FROM (SELECT DISTINCT i.watch_id FROM news_scores s JOIN watch_items i ON i.id = s.item_id WHERE s.story_id = st.id ORDER BY i.watch_id)),
-		   ?, ? FROM news_stories st WHERE st.id = ?
+		   ? FROM news_stories st WHERE st.id = ?
 		 ON CONFLICT(story_id) DO UPDATE SET reaction = excluded.reaction, section = excluded.section, title = excluded.title,
-		   sources = excluded.sources, device_id = excluded.device_id, created_at = excluded.created_at`,
-		string(reaction), deviceID, kernel.FormatTimestamp(at), storyID)
+		   sources = excluded.sources, created_at = excluded.created_at`,
+		string(reaction), kernel.FormatTimestamp(at), storyID)
 	if err != nil {
 		return fmt.Errorf("react to news story %d: %w", storyID, err)
 	}
@@ -262,7 +262,7 @@ func (s *Store) ClearNewsReaction(ctx context.Context, storyID int64) error {
 
 func (s *Store) NewsReactions(ctx context.Context, since time.Time) ([]domain.StoryReaction, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT story_id, reaction, section, title, sources, device_id, created_at FROM news_reactions WHERE created_at >= ? ORDER BY created_at DESC, story_id DESC`, kernel.FormatTimestamp(since))
+		`SELECT story_id, reaction, section, title, sources, created_at FROM news_reactions WHERE created_at >= ? ORDER BY created_at DESC, story_id DESC`, kernel.FormatTimestamp(since))
 	if err != nil {
 		return nil, fmt.Errorf("news reactions: %w", err)
 	}
@@ -272,7 +272,7 @@ func (s *Store) NewsReactions(ctx context.Context, since time.Time) ([]domain.St
 			r                     domain.StoryReaction
 			reaction, sources, at string
 		)
-		if err := scan(&r.StoryID, &reaction, &r.Section, &r.Title, &sources, &r.DeviceID, &at); err != nil {
+		if err := scan(&r.StoryID, &reaction, &r.Section, &r.Title, &sources, &at); err != nil {
 			return err
 		}
 		r.Reaction = domain.NewsReaction(reaction)

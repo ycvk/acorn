@@ -27,13 +27,6 @@ const queuedMessagesTable = `CREATE TABLE IF NOT EXISTS queued_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_queued_messages_session ON queued_messages(session_id, id);`
 
-// addQueuedMessages (30 to 31) adds the owner messages that wait for the run
-// of their conversation.
-func addQueuedMessages(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, queuedMessagesTable)
-	return err
-}
-
 // ownerMessageSendsTable is shared with the migration that adds it. A row is
 // the client's id for an owner message it sent, typed or asked from a
 // story, with the message while it waits (queued_id) or once it is in the
@@ -47,12 +40,6 @@ const ownerMessageSendsTable = `CREATE TABLE IF NOT EXISTS owner_message_sends (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_owner_message_sends_queued ON owner_message_sends(queued_id) WHERE queued_id IS NOT NULL;`
-
-// addOwnerMessageSends (40 to 41) adds the client ids of owner messages.
-func addOwnerMessageSends(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, ownerMessageSendsTable)
-	return err
-}
 
 // SendOwnerMessage implements core.SessionStore.
 func (s *Store) SendOwnerMessage(ctx context.Context, message core.OwnerMessage) (core.SentOwnerMessage, error) {

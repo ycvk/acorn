@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/config"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -98,7 +99,7 @@ func Backup(ctx context.Context, cfg *config.Config, now time.Time) (_ BackupRep
 	if err := store.SnapshotDatabase(ctx, cfg.Runtime.StorageDir, database); err != nil {
 		return BackupReport{}, err
 	}
-	if err := store.VerifyDatabase(ctx, database); err != nil {
+	if err := store.VerifyDatabase(ctx, database, oakstore.Schema); err != nil {
 		return BackupReport{}, err
 	}
 	report := BackupReport{Snapshot: final}
@@ -144,7 +145,7 @@ func Restore(ctx context.Context, cfg *config.Config, snapshot string) (RestoreR
 		return RestoreReport{}, err
 	}
 	report := RestoreReport{Snapshot: snapshot}
-	err = store.RestoreStorage(ctx, cfg.Runtime.StorageDir, filepath.Join(snapshot, "acorn.db"), func() error {
+	err = store.RestoreStorage(ctx, cfg.Runtime.StorageDir, filepath.Join(snapshot, "acorn.db"), []store.Module{oakstore.Schema}, func() error {
 		for _, name := range mirroredDirs {
 			n, err := mirrorFiles(filepath.Join(dir, name), filepath.Join(cfg.Runtime.StorageDir, name))
 			if err != nil {

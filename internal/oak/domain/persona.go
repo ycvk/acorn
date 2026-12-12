@@ -25,14 +25,12 @@ const (
 	PersonaAuthorRelease PersonaAuthor = "release"
 )
 
-// PersonaRevision is one saved persona. DeviceID is the paired device it was
-// saved from, empty for the CLI and the release. Listings leave Content empty.
+// PersonaRevision is one saved persona. Listings leave Content empty.
 type PersonaRevision struct {
 	Revision int64
 	Content  string
 	SHA256   string
 	Author   PersonaAuthor
-	DeviceID string
 	At       time.Time
 }
 
@@ -41,7 +39,6 @@ type PersonaRevision struct {
 type PersonaWrite struct {
 	Content      string
 	Author       PersonaAuthor
-	DeviceID     string
 	At           time.Time
 	BaseRevision int64
 }

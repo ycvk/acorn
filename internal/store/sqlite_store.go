@@ -53,6 +53,9 @@ type OpenOptions struct {
 	// Extension is the layer above the kernel; opening already upgrades
 	// through it.
 	Extension Extension
+	// UpgradeLegacy brings a database from before schema modules to version
+	// 43; without it such a database is refused.
+	UpgradeLegacy func(context.Context, *Store) error
 }
 
 func Open(dir string, options ...OpenOptions) (*Store, error) {
@@ -116,7 +119,7 @@ func Open(dir string, options ...OpenOptions) (*Store, error) {
 	if err := store.configure(); err != nil {
 		return nil, err
 	}
-	if err := store.openSchema(context.Background()); err != nil {
+	if err := store.openSchema(context.Background(), opts.UpgradeLegacy); err != nil {
 		return nil, err
 	}
 	read, err := openReadPool(filepath.Join(dir, "acorn.db"))

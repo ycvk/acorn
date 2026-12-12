@@ -13,7 +13,7 @@ var _ domain.SettingsStore = (*Store)(nil)
 
 // StoredSettings reads every setting the owner saved.
 func (s *Store) StoredSettings(ctx context.Context) ([]domain.StoredSetting, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, value, device_id, updated_at FROM owner_settings ORDER BY key`)
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value, updated_at FROM owner_settings ORDER BY key`)
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
@@ -23,7 +23,7 @@ func (s *Store) StoredSettings(ctx context.Context) ([]domain.StoredSetting, err
 			setting domain.StoredSetting
 			at      string
 		)
-		if err := scan(&setting.Key, &setting.Value, &setting.DeviceID, &at); err != nil {
+		if err := scan(&setting.Key, &setting.Value, &at); err != nil {
 			return err
 		}
 		var err error
@@ -52,9 +52,9 @@ func (s *Store) SaveSettings(ctx context.Context, change domain.SettingsChange) 
 		if setting.Key == "" || setting.UpdatedAt.IsZero() {
 			return errors.New("save settings: a setting needs a key and a time")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO owner_settings (key, value, device_id, updated_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value, device_id = excluded.device_id, updated_at = excluded.updated_at`,
-			setting.Key, setting.Value, setting.DeviceID, kernel.FormatTimestamp(setting.UpdatedAt)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO owner_settings (key, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			setting.Key, setting.Value, kernel.FormatTimestamp(setting.UpdatedAt)); err != nil {
 			return fmt.Errorf("save setting %s: %w", setting.Key, err)
 		}
 	}

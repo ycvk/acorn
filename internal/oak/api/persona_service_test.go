@@ -37,7 +37,7 @@ func TestPersonaEditsAreRevisionsFromTheOwner(t *testing.T) {
 	}
 
 	saved, err := personas.Save(ctx, "  你是 Acorn，说话随意点。\n", 1)
-	if err != nil || saved.Revision != 2 || saved.Content != "你是 Acorn，说话随意点。" || saved.Author != "owner" || saved.DeviceID != "" || !saved.SavedAt.Equal(now) {
+	if err != nil || saved.Revision != 2 || saved.Content != "你是 Acorn，说话随意点。" || saved.Author != "owner" || !saved.SavedAt.Equal(now) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
 	if _, err := personas.Save(ctx, "stale", 1); !errors.Is(err, domain.ErrPersonaConflict) {

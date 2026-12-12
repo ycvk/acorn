@@ -13,11 +13,11 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-// A recorded layout is the schema a released version creates. Layouts are
-// written once, when their version is new: set ACORN_RECORD_SCHEMA=1 and run
-// TestOpenCreatesTheRecordedLayout.
+// recordedLayoutPath is the layout a kernel-only database has at a kernel
+// version. Layouts are written once, when their version is new: set
+// ACORN_RECORD_SCHEMA=1 and run TestOpenCreatesTheRecordedLayout.
 func recordedLayoutPath(version int) string {
-	return filepath.Join("testdata", "schema", fmt.Sprintf("v%d.sql", version))
+	return filepath.Join("testdata", "schema", fmt.Sprintf("kernel-v%d.sql", version))
 }
 
 // layoutStatements lists the CREATE statements of a database in creation
@@ -63,7 +63,7 @@ func readLayout(t *testing.T, version int) string {
 	t.Helper()
 	data, err := os.ReadFile(recordedLayoutPath(version))
 	if err != nil {
-		t.Fatalf("recorded layout v%d: %v", version, err)
+		t.Fatalf("recorded layout kernel-v%d: %v", version, err)
 	}
 	return string(data)
 }
@@ -80,53 +80,29 @@ func openRaw(t *testing.T, dir string) *sql.DB {
 
 func TestOpenCreatesTheRecordedLayout(t *testing.T) {
 	s := openTestStore(t)
-	var version int
+	var version, kernel int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("user_version=%d err=%v, want %d", version, err, schemaVersion)
 	}
+	if err := s.db.QueryRow(`SELECT version FROM schema_modules WHERE module = 'kernel'`).Scan(&kernel); err != nil || kernel != kernelModule.Version() {
+		t.Fatalf("kernel schema version=%d err=%v, want %d", kernel, err, kernelModule.Version())
+	}
 	layout := strings.Join(layoutStatements(t, s.db), "\n") + "\n"
-	path := recordedLayoutPath(schemaVersion)
+	path := recordedLayoutPath(kernelModule.Version())
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && os.Getenv("ACORN_RECORD_SCHEMA") == "1" {
 		if err := os.WriteFile(path, []byte(layout), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if recorded := readLayout(t, schemaVersion); layout != recorded {
-		t.Fatalf("the schema differs from %s; a layout change needs schemaVersion bumped, a migration from the previous version, and the new layout recorded", path)
-	}
-}
-
-func TestMigrationsReachEveryRecordedLayout(t *testing.T) {
-	if len(new(Store).migrations()) != schemaVersion-1 {
-		t.Fatalf("%d migrations for schema version %d", len(new(Store).migrations()), schemaVersion)
-	}
-	want := readLayout(t, schemaVersion)
-	for version := 1; version <= schemaVersion; version++ {
-		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
-			dir := t.TempDir()
-			raw := openRaw(t, dir)
-			if _, err := raw.Exec(readLayout(t, version) + fmt.Sprintf("PRAGMA user_version = %d;", version)); err != nil {
-				t.Fatalf("build v%d: %v", version, err)
-			}
-			if err := raw.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err := Open(dir)
-			if err != nil {
-				t.Fatalf("open v%d: %v", version, err)
-			}
-			t.Cleanup(func() { _ = s.Close() })
-			if got := strings.Join(layoutStatements(t, s.db), "\n") + "\n"; got != want {
-				t.Fatalf("v%d upgraded to a layout that differs from a new database", version)
-			}
-		})
+	if recorded := readLayout(t, kernelModule.Version()); layout != recorded {
+		t.Fatalf("the kernel schema differs from %s; a layout change needs a kernel migration and the new layout recorded", path)
 	}
 }
 
 func TestOpenRefusesDatabasesItCannotRead(t *testing.T) {
 	for name, setup := range map[string]string{
-		"no version":    `CREATE TABLE sessions(session_id TEXT PRIMARY KEY);`,
-		"newer version": fmt.Sprintf(`CREATE TABLE sessions(session_id TEXT PRIMARY KEY); PRAGMA user_version = %d;`, schemaVersion+1),
+		"no schema modules": `CREATE TABLE sessions(session_id TEXT PRIMARY KEY); PRAGMA user_version = 42;`,
+		"newer kernel":      fmt.Sprintf(`CREATE TABLE schema_modules (module TEXT PRIMARY KEY, version INTEGER NOT NULL); INSERT INTO schema_modules VALUES('kernel', %d);`, kernelModule.Version()+1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -144,11 +120,14 @@ func TestOpenRefusesDatabasesItCannotRead(t *testing.T) {
 	}
 }
 
-func TestMigrateSchemaCommitsEachStepWithItsVersion(t *testing.T) {
-	raw := openRaw(t, t.TempDir())
-	raw.SetMaxOpenConns(1)
+// A module is laid out once; an upgrade commits each step with its version,
+// so a failed step leaves the module at the version before it and the next
+// open resumes there.
+func TestOpenModuleCommitsEachStepWithItsVersion(t *testing.T) {
+	s := openTestStore(t)
 	ctx := context.Background()
-	if _, err := raw.Exec(`CREATE TABLE notes(id INTEGER PRIMARY KEY); PRAGMA user_version = 1;`); err != nil {
+	notes := Module{Name: "notes", Create: `CREATE TABLE notes(id INTEGER PRIMARY KEY);`}
+	if err := s.OpenModule(ctx, notes); err != nil {
 		t.Fatal(err)
 	}
 	var applied []int
@@ -164,39 +143,52 @@ func TestMigrateSchemaCommitsEachStepWithItsVersion(t *testing.T) {
 			return nil
 		}
 	}
-	err := migrateSchema(ctx, raw, 1, []func(context.Context, *sql.Tx) error{step(1, false), step(2, true), step(3, false)})
-	if err == nil || !strings.Contains(err.Error(), "migrate schema 2 to 3") {
-		t.Fatalf("migrate = %v, want the failing step named", err)
+	notes.Migrations = []func(context.Context, *sql.Tx) error{step(1, false), step(2, true), step(3, false)}
+	err := s.OpenModule(ctx, notes)
+	if err == nil || !strings.Contains(err.Error(), "migrate notes schema 2 to 3") {
+		t.Fatalf("open = %v, want the failing step named", err)
 	}
-	var version int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 2 {
-		t.Fatalf("user_version=%d err=%v, want 2 after the first step", version, err)
+	version := func() int {
+		var v int
+		if err := s.db.QueryRow(`SELECT version FROM schema_modules WHERE module = 'notes'`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := version(); got != 2 {
+		t.Fatalf("notes schema at %d, want 2 after the first step", got)
 	}
 	var c2 int
-	if err := raw.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name='c2'`).Scan(&c2); err != nil || c2 != 0 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name='c2'`).Scan(&c2); err != nil || c2 != 0 {
 		t.Fatalf("failed step left column c2: %d %v", c2, err)
 	}
 	applied = nil
-	if err := migrateSchema(ctx, raw, 2, []func(context.Context, *sql.Tx) error{step(1, false), step(2, false), step(3, false)}); err != nil {
+	notes.Migrations[1] = step(2, false)
+	if err := s.OpenModule(ctx, notes); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 || fmt.Sprint(applied) != "[2 3]" {
-		t.Fatalf("resumed upgrade: version=%d applied=%v err=%v", version, applied, err)
+	if got := version(); got != 4 || fmt.Sprint(applied) != "[2 3]" {
+		t.Fatalf("resumed upgrade: version=%d applied=%v", got, applied)
+	}
+	notes.Migrations = notes.Migrations[:1]
+	if err := s.OpenModule(ctx, notes); !errors.Is(err, core.ErrUnsupportedStorageSchema) {
+		t.Fatalf("open a newer module = %v, want unsupported schema", err)
 	}
 }
 
-func TestMigrateSchemaRejectsBrokenForeignKeys(t *testing.T) {
-	raw := openRaw(t, t.TempDir())
-	raw.SetMaxOpenConns(1)
-	if _, err := raw.Exec(`CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(parent_id INTEGER REFERENCES parent(id)); PRAGMA user_version = 1;`); err != nil {
+func TestOpenModuleRejectsBrokenForeignKeys(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	family := Module{Name: "family", Create: `CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(parent_id INTEGER REFERENCES parent(id));`}
+	if err := s.OpenModule(ctx, family); err != nil {
 		t.Fatal(err)
 	}
-	err := migrateSchema(context.Background(), raw, 1, []func(context.Context, *sql.Tx) error{func(ctx context.Context, tx *sql.Tx) error {
+	family.Migrations = []func(context.Context, *sql.Tx) error{func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO child(parent_id) VALUES(7)`)
 		return err
-	}})
-	if err == nil || !strings.Contains(err.Error(), "broken foreign keys") {
-		t.Fatalf("migrate = %v, want broken foreign keys", err)
+	}}
+	if err := s.OpenModule(ctx, family); err == nil || !strings.Contains(err.Error(), "broken foreign keys") {
+		t.Fatalf("open = %v, want broken foreign keys", err)
 	}
 }
 
@@ -227,52 +219,41 @@ func TestSchemaUpgradeWaitsForOtherProcessesToClose(t *testing.T) {
 	}
 }
 
-func TestVerifyDatabaseRequiresTheCurrentVersion(t *testing.T) {
+func TestVerifyDatabaseRequiresTheCurrentVersions(t *testing.T) {
+	ctx := context.Background()
+	notes := Module{Name: "notes", Create: `CREATE TABLE notes(id INTEGER PRIMARY KEY);`}
 	dir := t.TempDir()
-	raw := openRaw(t, dir)
-	if _, err := raw.Exec(fmt.Sprintf(`CREATE TABLE sessions(session_id TEXT PRIMARY KEY); PRAGMA user_version = %d;`, schemaVersion+1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := VerifyDatabase(context.Background(), filepath.Join(dir, "acorn.db")); err == nil || !strings.Contains(err.Error(), "schema version") {
-		t.Fatalf("verify = %v, want a version mismatch", err)
-	}
-}
-
-// Upgrading from version 37 keeps the story messages and marks the recorded
-// briefings as pushed, with no pieces to start.
-func TestUpgradeTo38MarksRecordedBriefingsDone(t *testing.T) {
-	dir := t.TempDir()
-	raw := openRaw(t, dir)
-	seed := `INSERT INTO briefing_picks(run_id,briefed_at,unmatched) VALUES('run_b','2026-10-03T07:00:00Z',1);
-INSERT INTO news_story_messages(message_id,session_id,story_id,intent,story,created_at) VALUES(7,'thread_s',3,'follow','{"title":"菲律宾央行意外加息"}','2026-10-03T08:00:00Z');
-PRAGMA user_version = 37;`
-	if _, err := raw.Exec(readLayout(t, 37) + seed); err != nil {
-		t.Fatalf("build v37: %v", err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
 	s, err := Open(dir)
 	if err != nil {
-		t.Fatalf("open v37: %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	var piecesAt, pushedAt string
-	var unmatched int
-	if err := s.db.QueryRow(`SELECT pieces_at, pushed_at, unmatched FROM briefing_picks WHERE run_id = 'run_b'`).Scan(&piecesAt, &pushedAt, &unmatched); err != nil {
 		t.Fatal(err)
 	}
-	if piecesAt != "2026-10-03T07:00:00Z" || pushedAt != "2026-10-03T07:00:00Z" || unmatched != 1 {
-		t.Fatalf("recorded briefing after the upgrade: pieces_at %q, pushed_at %q, unmatched %d", piecesAt, pushedAt, unmatched)
-	}
-	var session, intent, story string
-	if err := s.db.QueryRow(`SELECT session_id, intent, story FROM news_story_messages WHERE message_id = 7 AND story_id = 3`).Scan(&session, &intent, &story); err != nil {
+	if err := s.OpenModule(ctx, notes); err != nil {
 		t.Fatal(err)
 	}
-	if session != "thread_s" || intent != "follow" || story != `{"title":"菲律宾央行意外加息"}` {
-		t.Fatalf("story message after the upgrade: %s %s %s", session, intent, story)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "acorn.db")
+	if err := VerifyDatabase(ctx, path, notes); err != nil {
+		t.Fatalf("verify the current versions = %v", err)
+	}
+	for name, modules := range map[string][]Module{
+		"an unknown module": nil,
+		"an older module":   {{Name: "notes", Migrations: []func(context.Context, *sql.Tx) error{nil}}},
+		"a missing module":  {notes, {Name: "todos"}},
+	} {
+		if err := VerifyDatabase(ctx, path, modules...); err == nil || !strings.Contains(err.Error(), "schema") {
+			t.Errorf("verify against %s = %v, want a schema mismatch", name, err)
+		}
+	}
+	raw := openRaw(t, dir)
+	if _, err := raw.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, schemaVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyDatabase(ctx, path, notes); err == nil || !strings.Contains(err.Error(), "schema version") {
+		t.Fatalf("verify = %v, want a version mismatch", err)
 	}
 }

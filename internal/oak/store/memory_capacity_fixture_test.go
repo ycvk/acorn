@@ -141,9 +141,10 @@ func seedCapacityCorpus(t *testing.T, db *Store, count, dimensions int) capacity
 			previous = previous[1:]
 		}
 	}
-	// A populated index also has its completed durable processing history.
+	// A populated index also has its completed durable processing history; the
+	// owner's sources were queued for extraction when they were registered.
 	for _, statement := range []string{
-		`INSERT INTO memory_jobs(operation,object_id,version,state,available_at,created_at,completed_at) SELECT 'extract',id,version,'done',recorded_at,recorded_at,recorded_at FROM memory_sources`,
+		`UPDATE memory_jobs SET state='done',completed_at=created_at WHERE operation='extract'`,
 		`INSERT INTO memory_jobs(operation,object_id,version,state,available_at,created_at,completed_at) SELECT 'embed',record_id,CAST(revision AS TEXT),'done',at,at,at FROM memory_revisions`,
 		`INSERT INTO memory_jobs(operation,object_id,version,state,available_at,created_at,completed_at) SELECT 'consolidate',v.record_id,CAST(v.revision AS TEXT),'done',v.at,v.at,v.at FROM memory_revisions v JOIN memory_records r ON r.id=v.record_id WHERE r.kind='fact'`,
 	} {

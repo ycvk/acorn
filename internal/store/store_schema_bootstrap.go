@@ -1,7 +1,7 @@
 package store
 
-// storeBootstrapTables creates the tables of an empty database outside the
-// memory schema.
+// storeBootstrapTables creates the kernel's tables outside the memory
+// schema.
 const storeBootstrapTables = `
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
@@ -89,32 +89,6 @@ CREATE TABLE IF NOT EXISTS context_snapshots (
     created_at TEXT NOT NULL
 );
 
-` + notificationsTable + `
-
-CREATE TABLE IF NOT EXISTS knowledge_notes (
-    path TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    tags TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL,
-    revision INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS knowledge_revisions (
-    path TEXT NOT NULL REFERENCES knowledge_notes(path),
-    revision INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    tags TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL,
-    body_sha256 TEXT NOT NULL,
-    run_id TEXT NOT NULL DEFAULT '',
-    at TEXT NOT NULL,
-    PRIMARY KEY (path, revision)
-);
-
 ` + skillsTables + `
 
 ` + skillPackageTables + `
@@ -123,66 +97,20 @@ CREATE TABLE IF NOT EXISTS knowledge_revisions (
 
 ` + skillTriggerTables + `
 
-` + personaTable + `
-
-` + ownerTable + `
-
-` + ownerSettingsTable + `
-
 ` + threadFilesTable + `
 
-` + threadViewsTable + `
-
-` + threadViewActionsTable + `
-
 ` + runProcessesTable + `
-
-` + newsSectionsTable + `
-
-` + watchesTable + `
-
-` + newsStoriesTables + `
-
-` + briefingPicksTables + `
-
-` + newsStoryMessagesTable + `
 
 ` + queuedMessagesTable + `
 
 ` + ownerMessageSendsTable + `
 
-` + followUpsTable + `
-
-` + goalsTable + `
-
 ` + subRunsTable + `
 
-CREATE TABLE IF NOT EXISTS watch_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    watch_id INTEGER NOT NULL,
-    item_key TEXT NOT NULL,
-    title TEXT NOT NULL,
-    url TEXT NOT NULL DEFAULT '',
-    summary TEXT NOT NULL DEFAULT '',
-    published_at TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL,
-    run_id TEXT NOT NULL DEFAULT '',
-    seen_at TEXT NOT NULL,
-    UNIQUE(watch_id, item_key)
-);
-
-CREATE TABLE IF NOT EXISTS routine_runs (
-    routine TEXT NOT NULL,
-    slot TEXT NOT NULL,
-    thread_id TEXT NOT NULL DEFAULT '',
-    run_id TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (routine, slot)
-);
 `
 
-// storeBootstrapIndexes creates the indexes, full-text tables and their sync
-// triggers once every table exists.
+// storeBootstrapIndexes creates the kernel's indexes, full-text table and its
+// sync triggers once every table exists.
 const storeBootstrapIndexes = `
 CREATE INDEX IF NOT EXISTS idx_session_messages_run_id ON session_messages(run_id);
 CREATE INDEX IF NOT EXISTS idx_session_messages_session_turn ON session_messages(session_id, turn_index);
@@ -193,10 +121,6 @@ CREATE INDEX IF NOT EXISTS idx_pending_actions_run_id_status ON pending_actions(
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_actions_interrupt_id ON pending_actions(interrupt_id) WHERE interrupt_id <> '';
 CREATE INDEX IF NOT EXISTS idx_artifacts_run ON artifacts(run_id, created_at ASC, artifact_id ASC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id, created_at ASC, artifact_id ASC);
-` + notificationsDueIndex + `
-CREATE INDEX IF NOT EXISTS idx_knowledge_notes_updated ON knowledge_notes(updated_at);
-CREATE INDEX IF NOT EXISTS idx_watches_due ON watches(status, next_check_at);
-CREATE INDEX IF NOT EXISTS idx_watch_items_status ON watch_items(status, seen_at);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS runs_fts USING fts5(run_id UNINDEXED, input_text, output_text, tokenize='trigram');
 CREATE TRIGGER IF NOT EXISTS runs_fts_ai AFTER INSERT ON runs BEGIN
@@ -207,8 +131,6 @@ CREATE TRIGGER IF NOT EXISTS runs_fts_au AFTER UPDATE OF input_text, output_text
   INSERT INTO runs_fts(run_id, input_text, output_text) VALUES (new.run_id, new.input_text, new.output_text);
 END;
 ` + runsFTSDeleteTrigger + `
-
-CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_notes_fts USING fts5(path UNINDEXED, title, tags, body, tokenize='trigram');
 `
 
 // runsFTSDeleteTrigger is shared with the migration that adds it.
@@ -310,51 +232,3 @@ CREATE TABLE IF NOT EXISTS skill_threads (
     skill TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL
 );`
-
-// personaTable is shared with the migration that adds it. The newest
-// revision is the current persona.
-const personaTable = `CREATE TABLE IF NOT EXISTS persona_revisions (
-    revision INTEGER PRIMARY KEY,
-    content TEXT NOT NULL,
-    content_sha256 TEXT NOT NULL,
-    author TEXT NOT NULL,
-    device_id TEXT NOT NULL DEFAULT '',
-    at TEXT NOT NULL
-);`
-
-// ownerTable is shared with the migration that adds it. Its one row holds
-// what Acorn calls the owner; no row means the owner is unnamed.
-const ownerTable = `CREATE TABLE IF NOT EXISTS owner (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    name TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);`
-
-// ownerSettingsTable is shared with the migration that adds it. Each row is
-// a setting the owner saved, as JSON; settings without a row are at their
-// defaults.
-const ownerSettingsTable = `CREATE TABLE IF NOT EXISTS owner_settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    device_id TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL
-);`
-
-// notificationsTable is shared with the migrations that rebuild the table, so
-// an upgraded database and a new one store the same definition.
-const notificationsTable = `CREATE TABLE IF NOT EXISTS notifications (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    thread_id TEXT NOT NULL DEFAULT '',
-    run_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL,
-    send_after TEXT NOT NULL,
-    error_text TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    sent_at TEXT NOT NULL DEFAULT '',
-    action_id TEXT NOT NULL DEFAULT '',
-    browser_url TEXT NOT NULL DEFAULT ''
-);`
-
-const notificationsDueIndex = `CREATE INDEX IF NOT EXISTS idx_notifications_due ON notifications(status, send_after);`

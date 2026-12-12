@@ -41,10 +41,10 @@ func openRaw(t *testing.T, dir string) *sql.DB {
 	return db
 }
 
-// readLayout reads a layout the kernel store recorded.
+// readLayout reads the recorded layout of a version of the single schema.
 func readLayout(t *testing.T, version int) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "store", "testdata", "schema", fmt.Sprintf("v%d.sql", version)))
+	data, err := os.ReadFile(filepath.Join("testdata", "schema", fmt.Sprintf("v%d.sql", version)))
 	if err != nil {
 		t.Fatalf("recorded layout v%d: %v", version, err)
 	}

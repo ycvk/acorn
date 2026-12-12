@@ -30,7 +30,7 @@ type nowStore interface {
 	LatestRoutineOutput(ctx context.Context, routine string) (domain.RoutineOutput, error)
 	Panels(ctx context.Context) ([]domain.Panel, error)
 	BriefingStories(ctx context.Context, runID string) ([]domain.BriefingStory, error)
-	ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, deviceID string, at time.Time) error
+	ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, at time.Time) error
 	ClearNewsReaction(ctx context.Context, storyID int64) error
 }
 
@@ -317,7 +317,7 @@ func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction d
 	if !reaction.Valid() {
 		return fmt.Errorf("%w: reaction must be more or less", kernel.ErrInvalidRequest)
 	}
-	return s.store.ReactToNewsStory(ctx, storyID, reaction, "", s.clock())
+	return s.store.ReactToNewsStory(ctx, storyID, reaction, s.clock())
 }
 
 // ClearStoryReaction drops the owner's reaction to a story.

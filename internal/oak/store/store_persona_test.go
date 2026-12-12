@@ -20,7 +20,7 @@ func TestPersonaWritesAreRevisionsBasedOnTheCurrentOne(t *testing.T) {
 	if err != nil || first.Revision != 1 || first.SHA256 == "" {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
-	second, err := s.WritePersona(ctx, domain.PersonaWrite{Content: "你是 Acorn。", Author: domain.PersonaAuthorOwner, DeviceID: "device_1", At: day.Add(time.Hour), BaseRevision: 1})
+	second, err := s.WritePersona(ctx, domain.PersonaWrite{Content: "你是 Acorn。", Author: domain.PersonaAuthorOwner, At: day.Add(time.Hour), BaseRevision: 1})
 	if err != nil || second.Revision != 2 {
 		t.Fatalf("second = %+v, %v", second, err)
 	}
@@ -35,7 +35,7 @@ func TestPersonaWritesAreRevisionsBasedOnTheCurrentOne(t *testing.T) {
 	}
 
 	current, err := s.Persona(ctx)
-	if err != nil || current.Revision != 2 || current.Content != "你是 Acorn。" || current.Author != domain.PersonaAuthorOwner || current.DeviceID != "device_1" || !current.At.Equal(day.Add(time.Hour)) {
+	if err != nil || current.Revision != 2 || current.Content != "你是 Acorn。" || current.Author != domain.PersonaAuthorOwner || !current.At.Equal(day.Add(time.Hour)) {
 		t.Fatalf("current = %+v, %v", current, err)
 	}
 	old, err := s.PersonaRevision(ctx, 1)

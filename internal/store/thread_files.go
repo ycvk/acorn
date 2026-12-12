@@ -239,9 +239,3 @@ func purgeThreadFiles(ctx context.Context, tx *sql.Tx, sessionID string) ([]stri
 	}
 	return ids, nil
 }
-
-// addThreadFiles (9 to 10) adds the files of conversations.
-func addThreadFiles(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, threadFilesTable)
-	return err
-}

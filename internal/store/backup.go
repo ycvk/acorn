@@ -30,9 +30,10 @@ func SnapshotDatabase(ctx context.Context, storageDir, dest string) error {
 	return nil
 }
 
-// VerifyDatabase checks that a database copy is intact and at the schema
-// version this build reads.
-func VerifyDatabase(ctx context.Context, path string) error {
+// VerifyDatabase checks that a database copy is intact, at the schema
+// version this build writes, and holds exactly the kernel module and modules
+// at the versions this build reads.
+func VerifyDatabase(ctx context.Context, path string, modules ...Module) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("database copy: %w", err)
 	}
@@ -56,14 +57,47 @@ func VerifyDatabase(ctx context.Context, path string) error {
 	if version != schemaVersion {
 		return fmt.Errorf("database copy %s is at schema version %d; this build reads %d", path, version, schemaVersion)
 	}
+	want := map[string]int{kernelModule.Name: kernelModule.Version()}
+	for _, m := range modules {
+		want[m.Name] = m.Version()
+	}
+	rows, err := db.QueryContext(ctx, `SELECT module, version FROM schema_modules`)
+	if err != nil {
+		return fmt.Errorf("read database copy schema modules: %w", err)
+	}
+	found := map[string]int{}
+	if err := scanRows(rows, func(scan func(...any) error) error {
+		var name string
+		var v int
+		if err := scan(&name, &v); err != nil {
+			return err
+		}
+		found[name] = v
+		return nil
+	}); err != nil {
+		return fmt.Errorf("read database copy schema modules: %w", err)
+	}
+	for name, v := range found {
+		if _, ok := want[name]; !ok {
+			return fmt.Errorf("database copy %s has the %s schema, which this build does not read", path, name)
+		}
+		if v != want[name] {
+			return fmt.Errorf("database copy %s has the %s schema at version %d; this build reads %d", path, name, v, want[name])
+		}
+	}
+	for name := range want {
+		if _, ok := found[name]; !ok {
+			return fmt.Errorf("database copy %s lacks the %s schema", path, name)
+		}
+	}
 	return nil
 }
 
-// RestoreStorage replaces the database in storageDir with a verified copy
-// and then runs restoreFiles, all under the exclusive storage lock, so no
-// Acorn process may have the storage open.
-func RestoreStorage(ctx context.Context, storageDir, copyPath string, restoreFiles func() error) error {
-	if err := VerifyDatabase(ctx, copyPath); err != nil {
+// RestoreStorage replaces the database in storageDir with a copy verified
+// to hold modules and then runs restoreFiles, all under the exclusive storage
+// lock, so no Acorn process may have the storage open.
+func RestoreStorage(ctx context.Context, storageDir, copyPath string, modules []Module, restoreFiles func() error) error {
+	if err := VerifyDatabase(ctx, copyPath, modules...); err != nil {
 		return err
 	}
 	lock, err := lockStorage(storageDir, true)
