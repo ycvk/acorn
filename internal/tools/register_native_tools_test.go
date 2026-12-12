@@ -169,7 +169,7 @@ var _ core.ToolRegistry = (*toolRegistry)(nil)
 
 func TestRegisterNativeToolsDisablesNotifyOwnerWithReason(t *testing.T) {
 	deps := testNativeToolDeps(t)
-	deps.Notify = NotifyToolDeps{DisabledReason: "notify.fcm.service_account_file is not configured"}
+	deps.Notify = NotifyToolDeps{DisabledReason: "no notification outlet"}
 	reg := NewToolRegistry()
 	if err := RegisterNativeTools(reg, deps); err != nil {
 		t.Fatalf("RegisterNativeTools: %v", err)

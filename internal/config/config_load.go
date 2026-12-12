@@ -61,11 +61,6 @@ func Load(path string) (*Config, error) {
 			return nil, err
 		}
 	}
-	if cfg.Notify.FCM.ServiceAccountFile != "" {
-		if cfg.Notify.FCM.ServiceAccountFile, err = resolveDir(cfg.ConfigDir, cfg.Notify.FCM.ServiceAccountFile); err != nil {
-			return nil, err
-		}
-	}
 	for i := range cfg.MCP.Providers {
 		provider := &cfg.MCP.Providers[i]
 		if provider.WorkDir, err = resolveDir(cfg.ConfigDir, provider.WorkDir); err != nil {

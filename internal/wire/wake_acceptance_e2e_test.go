@@ -2,17 +2,9 @@ package wire
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
-	"io"
-	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +12,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/notify"
 	"github.com/ycvk/acorn/internal/settings"
 )
 
@@ -40,90 +33,37 @@ func (c *testClock) Set(now time.Time) {
 	c.now = now
 }
 
-// fakeFCM accepts FCM HTTP v1 sends and records each message.
-type fakeFCM struct {
+// fakePusher records every notification the sender hands it.
+type fakePusher struct {
 	mu       sync.Mutex
-	messages []map[string]any
+	messages []notify.Message
 }
 
-func (f *fakeFCM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-		http.Error(w, "missing bearer token", http.StatusUnauthorized)
-		return
-	}
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	// FCM refuses a message over 4096 bytes.
-	if len(raw) > 4096 {
-		http.Error(w, `{"error":{"code":400,"message":"Message is too large. The maximum is 4K (4096 bytes).","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest)
-		return
-	}
-	var body struct {
-		Message map[string]any `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	f.mu.Lock()
-	f.messages = append(f.messages, body.Message)
-	f.mu.Unlock()
-	_, _ = io.WriteString(w, `{"name":"projects/p/messages/1"}`)
-}
-
-func (f *fakeFCM) sent() []map[string]any {
+func (f *fakePusher) Send(_ context.Context, msg notify.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]map[string]any(nil), f.messages...)
+	f.messages = append(f.messages, msg)
+	return nil
+}
+
+func (f *fakePusher) sent() []notify.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]notify.Message(nil), f.messages...)
 }
 
 type pushHarness struct {
-	clock *testClock
-	fcm   *fakeFCM
-	opts  buildOptions
+	clock  *testClock
+	pusher *fakePusher
+	opts   buildOptions
 }
 
-// newPushHarness serves a fake OAuth token endpoint and FCM, and writes a
-// service account file whose token_uri points at the fake.
-func newPushHarness(t *testing.T, start time.Time) (*pushHarness, string) {
-	t.Helper()
-	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"fake-access","token_type":"Bearer","expires_in":3600}`)
-	}))
-	t.Cleanup(tokens.Close)
-	fcm := &fakeFCM{}
-	fcmServer := httptest.NewServer(fcm)
-	t.Cleanup(fcmServer.Close)
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	account, err := json.Marshal(map[string]string{
-		"project_id":   "acorn-test",
-		"client_email": "acorn@acorn-test.iam.gserviceaccount.com",
-		"private_key":  string(keyPEM),
-		"token_uri":    tokens.URL,
-	})
-	if err != nil {
-		t.Fatalf("marshal service account: %v", err)
-	}
-	accountPath := filepath.Join(t.TempDir(), "fcm.json")
-	if err := os.WriteFile(accountPath, account, 0o600); err != nil {
-		t.Fatalf("write service account: %v", err)
-	}
+// newPushHarness builds containers on a test clock that hand notifications
+// to a fake pusher.
+func newPushHarness(start time.Time) *pushHarness {
 	clock := &testClock{now: start}
-	extra := fmt.Sprintf("notify:\n  fcm:\n    service_account_file: %s\n", accountPath)
-	return &pushHarness{
-		clock: clock,
-		fcm:   fcm,
-		opts:  buildOptions{clock: clock.Now, fcmEndpoint: fcmServer.URL},
-	}, extra
+	pusher := &fakePusher{}
+	return &pushHarness{clock: clock, pusher: pusher, opts: buildOptions{clock: clock.Now, pusher: pusher}}
 }
 
 func (h *pushHarness) open(t *testing.T, cfg *config.Config) *Container {
@@ -137,14 +77,6 @@ func (h *pushHarness) open(t *testing.T, cfg *config.Config) *Container {
 
 // briefingOff keeps the morning briefing out of tests about commitments.
 var briefingOff = ownerSettings{settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`}
-
-func registerPushInstallation(t *testing.T, c *Container, fid string) {
-	t.Helper()
-	ctx := context.Background()
-	if err := c.store.SetPushInstallation(ctx, "device_phone", fid); err != nil {
-		t.Fatalf("set push installation: %v", err)
-	}
-}
 
 func toolCallChunk(callID, name string, args any) string {
 	encoded, err := json.Marshal(args)
@@ -221,7 +153,7 @@ func waitNewRun(t *testing.T, c *Container, threadID, previousRunID string) *cor
 
 func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	start := time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC)
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_w", "schedule_wake", map[string]string{"in": "72h", "task": "提醒 owner 看 X"}),
 		textReply("好的"),
@@ -231,11 +163,10 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, briefingOff)
+	cfg := writeTestConfig(t, server.URL, "", briefingOff)
 	ctx := context.Background()
 
 	first := harness.open(t, cfg)
-	registerPushInstallation(t, first, "fid_phone")
 	thread, err := first.threads.CreateThread(ctx, "x")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
@@ -297,13 +228,12 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 		t.Fatalf("thread roles = %v, want the wake input shown as wake", roles)
 	}
 
-	sent := harness.fcm.sent()
+	sent := harness.pusher.sent()
 	if len(sent) != 1 {
-		t.Fatalf("fcm messages = %v, want 1", sent)
+		t.Fatalf("pushes = %+v, want 1", sent)
 	}
-	data, _ := sent[0]["data"].(map[string]any)
-	if sent[0]["fid"] != "fid_phone" || data["thread_id"] != thread.ID || data["run_id"] != woken.RunID {
-		t.Fatalf("fcm message = %v, want thread %s run %s", sent[0], thread.ID, woken.RunID)
+	if got := sent[0]; got.ThreadID != thread.ID || got.RunID != woken.RunID {
+		t.Fatalf("push = %+v, want thread %s run %s", got, thread.ID, woken.RunID)
 	}
 	item, err := second.store.LoadCommitment(ctx, 1)
 	if err != nil {
@@ -326,18 +256,17 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 
 func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 	start := time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC)
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_n", "notify_owner", map[string]string{"title": "提醒", "body": "明早看 X"}),
 		textReply("明早提醒你"),
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, briefingOff)
+	cfg := writeTestConfig(t, server.URL, "", briefingOff)
 	ctx := context.Background()
 	c := harness.open(t, cfg)
 	defer func() { _ = c.Close() }()
-	registerPushInstallation(t, c, "fid_phone")
 	thread, err := c.threads.CreateThread(ctx, "quiet")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
@@ -350,7 +279,7 @@ func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 	if result, _ := toolMessageFor(provider.request(1), "call_n"); !strings.Contains(result, "queued") {
 		t.Fatalf("notify_owner result = %q, want queued", result)
 	}
-	if sent := harness.fcm.sent(); len(sent) != 0 {
+	if sent := harness.pusher.sent(); len(sent) != 0 {
 		t.Fatalf("sent during quiet hours: %v", sent)
 	}
 
@@ -358,12 +287,12 @@ func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 	if err := c.WakeScheduler().Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
-	sent := harness.fcm.sent()
+	sent := harness.pusher.sent()
 	if len(sent) != 1 {
-		t.Fatalf("fcm messages after quiet hours = %v, want 1", sent)
+		t.Fatalf("pushes after quiet hours = %+v, want 1", sent)
 	}
-	if data, _ := sent[0]["data"].(map[string]any); data["thread_id"] != thread.ID {
-		t.Fatalf("fcm data = %v, want thread %s", data, thread.ID)
+	if got := sent[0]; got.ThreadID != thread.ID {
+		t.Fatalf("push = %+v, want thread %s", got, thread.ID)
 	}
 }
 

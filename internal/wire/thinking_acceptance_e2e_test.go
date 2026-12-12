@@ -20,11 +20,11 @@ func withUsage(reply string, total int) string {
 func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 9, 19, 0, 0, 0, time.UTC)
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `"03:00"`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `"03:00"`})
 	c := h.open(t, cfg)
 	defer c.Close()
 	source, err := c.store.RegisterMemorySource(ctx, core.MemorySource{ID: "night-origin", Kind: "fixture", ObjectID: "night-origin", Version: "1", Speaker: "owner", Body: "review this idea", RecordedAt: start.Add(-72 * time.Hour)})
@@ -75,7 +75,7 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != 3 || len(h.fcm.sent()) != 0 {
+	if provider.requestCount() != 3 || len(h.pusher.sent()) != 0 {
 		t.Fatal("night repeated or pushed")
 	}
 }
@@ -83,17 +83,16 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 9, 23, 0, 0, 0, time.UTC)
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("push", "notify_owner", map[string]string{"title": "早安", "body": "今天要交电费"}),
 		textReply("## 今天\n- 18:00 交电费"),
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+watchTestConfig, watchTestSettings, ownerSettings{settings.KeyNightAt: `""`})
+	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings, ownerSettings{settings.KeyNightAt: `""`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	registerPushInstallation(t, c, "fid_phone")
 	thread, err := c.threads.CreateThread(ctx, "bills")
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +120,8 @@ func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 	if notes, err := c.store.CountKnowledgeNotes(ctx); err != nil || notes != 0 {
 		t.Fatalf("the briefing wrote %d notes, %v", notes, err)
 	}
-	if len(h.fcm.sent()) != 1 {
-		t.Fatalf("pushes=%v", h.fcm.sent())
+	if len(h.pusher.sent()) != 1 {
+		t.Fatalf("pushes=%v", h.pusher.sent())
 	}
 }
 
@@ -130,11 +129,11 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), now.Day(), 1, 0, 0, 0, time.UTC)
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{withUsage(textReply("first wake"), 150), withUsage(textReply("## 今天\n- 交电费"), 150), withUsage(textReply("next day"), 150)}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyWakeDailyTokens: `100`, settings.KeyBriefingAt: `"08:00"`, settings.KeyNightAt: `""`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyWakeDailyTokens: `100`, settings.KeyBriefingAt: `"08:00"`, settings.KeyNightAt: `""`})
 	c := h.open(t, cfg)
 	defer c.Close()
 	thread, err := c.threads.CreateThread(ctx, "budget")

@@ -24,66 +24,6 @@ func registerPushByInstallation(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// SetPushInstallation binds fid to deviceID. An FID names one app install,
-// so it moves off any device that held it before: re-pairing the same phone
-// must not deliver every notification twice.
-func (s *Store) SetPushInstallation(ctx context.Context, deviceID, fid string) (err error) {
-	if strings.TrimSpace(deviceID) == "" || strings.TrimSpace(fid) == "" {
-		return errors.New("set push installation: device id and fid are required")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("set push installation for %s: begin: %w", deviceID, err)
-	}
-	defer rollbackOnErr(tx, &err, "set push installation")
-	if _, err := tx.ExecContext(ctx, `DELETE FROM push_installations WHERE fid = ? AND device_id <> ?`, fid, deviceID); err != nil {
-		return fmt.Errorf("set push installation for %s: release from other devices: %w", deviceID, err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO push_installations(device_id, fid, updated_at) VALUES(?, ?, ?)
-		 ON CONFLICT(device_id) DO UPDATE SET fid = excluded.fid, updated_at = excluded.updated_at`,
-		deviceID, fid, formatTimestamp(time.Now().UTC())); err != nil {
-		return fmt.Errorf("set push installation for %s: %w", deviceID, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("set push installation for %s: commit: %w", deviceID, err)
-	}
-	return nil
-}
-
-func (s *Store) ListPushInstallations(ctx context.Context) ([]core.PushInstallation, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT device_id, fid, updated_at FROM push_installations ORDER BY device_id ASC`)
-	if err != nil {
-		return nil, fmt.Errorf("list push installations: %w", err)
-	}
-	var installations []core.PushInstallation
-	err = scanRows(rows, func(scan func(...any) error) error {
-		var (
-			p       core.PushInstallation
-			updated string
-		)
-		if err := scan(&p.DeviceID, &p.FID, &updated); err != nil {
-			return err
-		}
-		var err error
-		p.UpdatedAt, err = parseTimestamp(updated, "push_installations.updated_at")
-		installations = append(installations, p)
-		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list push installations: %w", err)
-	}
-	return installations, nil
-}
-
-func (s *Store) DeletePushInstallation(ctx context.Context, deviceID string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM push_installations WHERE device_id = ?`, deviceID); err != nil {
-		return fmt.Errorf("delete push installation for %s: %w", deviceID, err)
-	}
-	return nil
-}
-
 const notificationColumns = `id, title, body, thread_id, run_id, action_id, browser_url, status, send_after, error_text, created_at, sent_at`
 
 func (s *Store) QueueNotification(ctx context.Context, n core.Notification, perHour int) (core.Notification, error) {

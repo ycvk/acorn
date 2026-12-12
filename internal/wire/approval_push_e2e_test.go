@@ -10,18 +10,16 @@ import (
 	"github.com/ycvk/acorn/internal/settings"
 )
 
-// The call here is far larger than an FCM message may be: the push announces
-// the action without carrying what it asks.
+// The push announces the action and the conversation it waits in.
 func TestInterruptedRunPushesItsPendingAction(t *testing.T) {
 	largeCall := strings.Replace(recallCallStream, "probe", strings.Repeat("probe ", 1200), 1)
 	provider := &fakeOpenAI{replies: []string{sseChunks(largeCall, toolCallsFinish)}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	harness, extra := newPushHarness(t, time.Date(2026, 10, 11, 14, 0, 0, 0, time.UTC))
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyApprovalRequire: `["recall"]`}, briefingOff)
+	harness := newPushHarness(time.Date(2026, 10, 11, 14, 0, 0, 0, time.UTC))
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyApprovalRequire: `["recall"]`}, briefingOff)
 	c := harness.open(t, cfg)
 	defer func() { _ = c.Close() }()
-	registerPushInstallation(t, c, "fid_phone")
 
 	ctx := context.Background()
 	thread, err := c.threads.CreateThread(ctx, "approval")
@@ -39,19 +37,15 @@ func TestInterruptedRunPushesItsPendingAction(t *testing.T) {
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
-	for len(harness.fcm.sent()) == 0 && time.Now().Before(deadline) {
+	for len(harness.pusher.sent()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	sent := harness.fcm.sent()
+	sent := harness.pusher.sent()
 	if len(sent) != 1 {
-		t.Fatalf("fcm messages = %v, want 1", sent)
+		t.Fatalf("pushes = %+v, want 1", sent)
 	}
-	if _, shown := sent[0]["notification"]; shown {
-		t.Fatalf("pending action push carries a system notification: %v", sent[0])
-	}
-	data, _ := sent[0]["data"].(map[string]any)
-	if data["type"] != "pending_action" || data["action_id"] != actions[0].ActionID || data["thread_id"] != thread.ID || data["run_id"] != run.ID {
-		t.Fatalf("fcm data = %v, want action %s thread %s run %s", data, actions[0].ActionID, thread.ID, run.ID)
+	if got := sent[0]; got.ActionID != actions[0].ActionID || got.ThreadID != thread.ID || got.RunID != run.ID {
+		t.Fatalf("push = %+v, want action %s thread %s run %s", got, actions[0].ActionID, thread.ID, run.ID)
 	}
 }
 
@@ -61,11 +55,10 @@ func TestApprovalTheOwnerWaitsForPushesInsideQuietHours(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{sseChunks(recallCallStream, toolCallsFinish)}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	harness, extra := newPushHarness(t, time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC))
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyApprovalRequire: `["recall"]`}, briefingOff)
+	harness := newPushHarness(time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC))
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyApprovalRequire: `["recall"]`}, briefingOff)
 	c := harness.open(t, cfg)
 	defer func() { _ = c.Close() }()
-	registerPushInstallation(t, c, "fid_phone")
 
 	ctx := context.Background()
 	thread, err := c.threads.CreateThread(ctx, "approval at night")
@@ -78,14 +71,14 @@ func TestApprovalTheOwnerWaitsForPushesInsideQuietHours(t *testing.T) {
 	}
 	waitRunStatus(t, c, run.ID, "interrupted")
 	deadline := time.Now().Add(5 * time.Second)
-	for len(harness.fcm.sent()) == 0 && time.Now().Before(deadline) {
+	for len(harness.pusher.sent()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	sent := harness.fcm.sent()
+	sent := harness.pusher.sent()
 	if len(sent) != 1 {
-		t.Fatalf("fcm messages inside quiet hours = %v, want the approval", sent)
+		t.Fatalf("pushes inside quiet hours = %+v, want the approval", sent)
 	}
-	if data, _ := sent[0]["data"].(map[string]any); data["type"] != "pending_action" || data["run_id"] != run.ID {
-		t.Fatalf("fcm data = %v, want the pending action of run %s", data, run.ID)
+	if got := sent[0]; got.ActionID == "" || got.RunID != run.ID {
+		t.Fatalf("push = %+v, want the pending action of run %s", got, run.ID)
 	}
 }

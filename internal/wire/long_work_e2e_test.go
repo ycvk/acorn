@@ -32,14 +32,13 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	defer ws.Close()
 	wsServer := httptest.NewServer(ws.Handler())
 	defer wsServer.Close()
-	h, extra := newPushHarness(t, time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
+	h := newPushHarness(time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), briefingOff)
+	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), briefingOff)
 	c := h.open(t, cfg)
 	defer c.Close()
-	registerPushInstallation(t, c, "fid_phone")
 	thread, err := c.threads.CreateThread(ctx, "下书")
 	if err != nil {
 		t.Fatal(err)
@@ -118,14 +117,12 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sent := h.fcm.sent()
+	sent := h.pusher.sent()
 	if len(sent) != 1 {
 		t.Fatalf("pushes = %v, want only the agent's own", sent)
 	}
-	notification, _ := sent[0]["notification"].(map[string]any)
-	data, _ := sent[0]["data"].(map[string]any)
-	if notification["title"] != "书整理好了" || notification["body"] != "笔记《第一章》写好了" || data["thread_id"] != thread.ID {
-		t.Fatalf("push = %v", sent[0])
+	if got := sent[0]; got.Title != "书整理好了" || got.Body != "笔记《第一章》写好了" || got.ThreadID != thread.ID {
+		t.Fatalf("push = %+v", got)
 	}
 	if provider.requestCount() != calls+3 {
 		t.Fatalf("model requests = %d, want no run after the goal ended", provider.requestCount())

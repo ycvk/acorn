@@ -15,6 +15,7 @@ import (
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
 	"github.com/ycvk/acorn/internal/memory"
 	"github.com/ycvk/acorn/internal/news"
+	"github.com/ycvk/acorn/internal/notify"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/settings"
 	"github.com/ycvk/acorn/internal/skills"
@@ -58,8 +59,9 @@ type Container struct {
 type buildOptions struct {
 	// clock drives presence, commitments and notifications.
 	clock func() time.Time
-	// fcmEndpoint, when set, replaces the FCM API send endpoint.
-	fcmEndpoint string
+	// pusher shows notifications to the owner; without one the sender is
+	// off and notify_owner is disabled.
+	pusher notify.Pusher
 	// githubAPI, when set, replaces the GitHub API base URL for watches.
 	githubAPI string
 }

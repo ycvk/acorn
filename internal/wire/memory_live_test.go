@@ -41,7 +41,6 @@ func TestMemoryLiveRuntime(t *testing.T) {
 	}
 	cfg.Memory.Embedding.APIKey = strings.TrimSpace(string(key))
 	cfg.Runtime.StorageDir = t.TempDir()
-	cfg.Notify.FCM.ServiceAccountFile = ""
 	cfg.MCP.Providers = nil
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()

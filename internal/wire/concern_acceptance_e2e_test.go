@@ -23,11 +23,11 @@ import (
 func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
 
@@ -133,14 +133,13 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	wsServer := httptest.NewServer(ws.Handler())
 	defer wsServer.Close()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
+	cfg := writeTestConfig(t, server.URL, fmt.Sprintf("workstation:\n  url: %s\n  token: %s\n", wsServer.URL, fileTestToken), ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	registerPushInstallation(t, c, "fid_phone")
 
 	thread, err := c.threads.CreateThread(ctx, "X 的版本变化")
 	if err != nil {
@@ -219,7 +218,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatalf("the command ran before approval: %q, %v", written, err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(h.fcm.sent()) == 0 && time.Now().Before(deadline) {
+	for len(h.pusher.sent()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	decide(t, c, actions[0].ActionID, "accept")
@@ -246,12 +245,11 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatalf("files delivered in the owner's conversation = %+v", delivered)
 	}
 	var approvals, pushes int
-	for _, sent := range h.fcm.sent() {
-		data, _ := sent["data"].(map[string]any)
-		if data["thread_id"] != thread.ID || data["run_id"] != advance.RunID {
-			t.Fatalf("push outside the advance: %v", sent)
+	for _, sent := range h.pusher.sent() {
+		if sent.ThreadID != thread.ID || sent.RunID != advance.RunID {
+			t.Fatalf("push outside the advance: %+v", sent)
 		}
-		if data["type"] == "pending_action" {
+		if sent.ActionID != "" {
 			approvals++
 		} else {
 			pushes++
@@ -286,8 +284,8 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	if open, err := c.store.ListConcerns(ctx, true); err != nil || len(open) != 0 {
 		t.Fatalf("open concerns after the owner's confirmation = %+v, %v", open, err)
 	}
-	if got := len(h.fcm.sent()); got != 2 {
-		t.Fatalf("fcm messages after the confirmation = %d, want 2", got)
+	if got := len(h.pusher.sent()); got != 2 {
+		t.Fatalf("pushes after the confirmation = %d, want 2", got)
 	}
 }
 

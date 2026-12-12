@@ -41,20 +41,8 @@ type Notification struct {
 	SentAt     time.Time
 }
 
-// PushInstallation is the Firebase installation ID (FID) under which a
-// device's app is registered with FCM.
-type PushInstallation struct {
-	DeviceID  string
-	FID       string
-	UpdatedAt time.Time
-}
-
-// NotificationStore persists push installations and notification delivery records.
+// NotificationStore persists notification delivery records.
 type NotificationStore interface {
-	SetPushInstallation(ctx context.Context, deviceID, fid string) error
-	// ListPushInstallations returns installations of devices that are not revoked.
-	ListPushInstallations(ctx context.Context) ([]PushInstallation, error)
-	DeletePushInstallation(ctx context.Context, deviceID string) error
 	// QueueNotification stores n unless perHour notifications were made in
 	// the hour before n.CreatedAt, which is ErrNotificationCapReached; the
 	// count and the insert are one step, so notifications made at once

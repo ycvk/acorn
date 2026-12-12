@@ -19,14 +19,13 @@ import (
 func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	registerPushInstallation(t, c, "fid_phone")
 	thread, err := c.threads.CreateThread(ctx, "Qwen")
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +89,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	if err != nil || len(commitments) != 1 || commitments[0].SessionID != thread.ID || commitments[0].Content != "Qwen 4 发布了吗" {
 		t.Fatalf("commitments = %+v, %v", commitments, err)
 	}
-	if sent := h.fcm.sent(); len(sent) != 0 {
+	if sent := h.pusher.sent(); len(sent) != 0 {
 		t.Fatalf("the check pushed: %v", sent)
 	}
 
@@ -116,10 +115,10 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 		t.Fatalf("messages = %v", lines)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(h.fcm.sent()) == 0 && time.Now().Before(deadline) {
+	for len(h.pusher.sent()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if sent := h.fcm.sent(); len(sent) != 1 {
+	if sent := h.pusher.sent(); len(sent) != 1 {
 		t.Fatalf("pushes = %v", sent)
 	}
 	if open, err := c.store.ListCommitments(ctx, true); err != nil || len(open) != 0 {

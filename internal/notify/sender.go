@@ -1,3 +1,5 @@
+// Package notify records owner notifications, holds them through quiet
+// hours and the hourly cap, and hands them to a Pusher.
 package notify
 
 import (
@@ -10,16 +12,21 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-var (
-	// ErrNoPushInstallation means no paired device has registered for push.
-	ErrNoPushInstallation = errors.New("no device has registered for push notifications")
-	// ErrTooLarge means the notification does not fit in one FCM message.
-	ErrTooLarge = errors.New("notification is too large to push")
-)
+// Message is one notification to the owner. ThreadID and RunID name the
+// conversation it comes from, and BrowserURL a page in the agent's browser.
+// A message with ActionID announces a pending action.
+type Message struct {
+	Title      string
+	Body       string
+	ThreadID   string
+	RunID      string
+	ActionID   string
+	BrowserURL string
+}
 
-// Pusher sends one message to one app installation.
+// Pusher shows one message to the owner.
 type Pusher interface {
-	Send(ctx context.Context, fid string, msg Message) error
+	Send(ctx context.Context, msg Message) error
 }
 
 // quietEnd returns when the quiet window q containing t ends, and whether t
@@ -79,8 +86,8 @@ func NewSender(cfg SenderConfig) (*Sender, error) {
 	return &Sender{cfg: cfg}, nil
 }
 
-// Notify enforces the hourly cap, refuses a notification too large to push,
-// then sends n now or queues it until quiet hours end. The returned
+// Notify enforces the hourly cap, then sends n now or queues it until quiet
+// hours end. The returned
 // notification carries the resulting status.
 func (s *Sender) Notify(ctx context.Context, n core.Notification) (core.Notification, error) {
 	return s.notify(ctx, n, false)
@@ -98,16 +105,6 @@ func (s *Sender) notify(ctx context.Context, n core.Notification, awaited bool) 
 		return core.Notification{}, err
 	}
 	now := s.cfg.Clock()
-	installations, err := s.cfg.Store.ListPushInstallations(ctx)
-	if err != nil {
-		return core.Notification{}, err
-	}
-	if len(installations) == 0 {
-		return core.Notification{}, ErrNoPushInstallation
-	}
-	if err := fits(n, installations); err != nil {
-		return core.Notification{}, err
-	}
 	n.CreatedAt = now
 	n.SendAfter = now
 	end, quiet := quietEnd(settings.QuietHours, now.In(settings.Location))
@@ -125,20 +122,13 @@ func (s *Sender) notify(ctx context.Context, n core.Notification, awaited bool) 
 	if quiet {
 		return queued, nil
 	}
-	return s.deliver(ctx, queued, installations)
+	return s.deliver(ctx, queued)
 }
 
 // FlushDue delivers queued notifications whose time has come. A push for a
 // pending action the owner already decided is dropped.
 func (s *Sender) FlushDue(ctx context.Context) error {
 	due, err := s.cfg.Store.ListDueNotifications(ctx, s.cfg.Clock())
-	if err != nil {
-		return err
-	}
-	if len(due) == 0 {
-		return nil
-	}
-	installations, err := s.cfg.Store.ListPushInstallations(ctx)
 	if err != nil {
 		return err
 	}
@@ -155,7 +145,7 @@ func (s *Sender) FlushDue(ctx context.Context) error {
 			}
 			continue
 		}
-		if _, err := s.deliver(ctx, n, installations); err != nil {
+		if _, err := s.deliver(ctx, n); err != nil {
 			errs = append(errs, fmt.Errorf("notification %d: %w", n.ID, err))
 		}
 	}
@@ -178,61 +168,22 @@ func (s *Sender) decided(ctx context.Context, n core.Notification) (string, erro
 	return fmt.Sprintf("pending action %s is %s", action.ActionID, action.Status), nil
 }
 
-// message is the push that delivers n.
+// message is what the pusher shows for n.
 func message(n core.Notification) Message {
 	return Message{Title: n.Title, Body: n.Body, ThreadID: n.ThreadID, RunID: n.RunID, ActionID: n.ActionID, BrowserURL: n.BrowserURL}
 }
 
-// fits returns ErrTooLarge when FCM would refuse n for its size. Checked
-// before n is queued, it reaches whoever asked for the push; a queued push
-// that fails later reaches nobody.
-func fits(n core.Notification, installations []core.PushInstallation) error {
-	msg := message(n)
-	for _, installation := range installations {
-		body, err := encode(installation.FID, msg)
-		if err != nil {
-			return err
-		}
-		if len(body) > maxMessageBytes {
-			return fmt.Errorf("%w: it takes %d bytes and the limit is %d; shorten the title or body", ErrTooLarge, len(body), maxMessageBytes)
-		}
-	}
-	return nil
-}
-
-// deliver sends n to every installation. An installation FCM no longer knows
-// is removed. The notification counts as sent when at least one device
-// received it.
-func (s *Sender) deliver(ctx context.Context, n core.Notification, installations []core.PushInstallation) (core.Notification, error) {
-	msg := message(n)
-	delivered := 0
-	var errs []error
-	for _, installation := range installations {
-		err := s.cfg.Pusher.Send(ctx, installation.FID, msg)
-		switch {
-		case err == nil:
-			delivered++
-		case errors.Is(err, ErrUnregistered):
-			if delErr := s.cfg.Store.DeletePushInstallation(ctx, installation.DeviceID); delErr != nil {
-				errs = append(errs, delErr)
-			}
-			errs = append(errs, fmt.Errorf("device %s: %w", installation.DeviceID, err))
-		default:
-			errs = append(errs, fmt.Errorf("device %s: %w", installation.DeviceID, err))
-		}
-	}
+// deliver hands n to the pusher and records whether it went out.
+func (s *Sender) deliver(ctx context.Context, n core.Notification) (core.Notification, error) {
+	err := s.cfg.Pusher.Send(ctx, message(n))
 	now := s.cfg.Clock()
-	if delivered == 0 {
-		if len(errs) == 0 {
-			errs = append(errs, ErrNoPushInstallation)
+	if err != nil {
+		if finishErr := s.cfg.Store.FinishNotification(ctx, n.ID, core.NotificationFailed, flatten(err), now); finishErr != nil {
+			return core.Notification{}, errors.Join(err, finishErr)
 		}
-		cause := errors.Join(errs...)
-		if err := s.cfg.Store.FinishNotification(ctx, n.ID, core.NotificationFailed, flatten(cause), now); err != nil {
-			return core.Notification{}, errors.Join(cause, err)
-		}
-		return core.Notification{}, cause
+		return core.Notification{}, err
 	}
-	if err := s.cfg.Store.FinishNotification(ctx, n.ID, core.NotificationSent, flatten(errors.Join(errs...)), now); err != nil {
+	if err := s.cfg.Store.FinishNotification(ctx, n.ID, core.NotificationSent, "", now); err != nil {
 		return core.Notification{}, err
 	}
 	n.Status, n.SentAt = core.NotificationSent, now

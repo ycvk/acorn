@@ -33,7 +33,7 @@ type containerRuntimeDeps struct {
 	executeRun    func(context.Context, core.ExecuteRequest, core.StreamSink) (*runtime.Result, error)
 	resumeRun     func(context.Context, string, map[string]any, core.StreamSink) (*runtime.Result, error)
 	settings      *settings.Service
-	// notifier is nil when push notifications are not configured.
+	// notifier is nil without a notification outlet.
 	notifier     *notify.Sender
 	vault        *knowledge.Vault
 	watchChecker *watch.Checker
@@ -45,26 +45,13 @@ type containerRuntimeDeps struct {
 	packageStatus *skills.Status
 }
 
-// buildNotifier returns the push sender, or nil and the reason push is off.
-func buildNotifier(cfg *config.Config, db *store.Store, owner core.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
-	file := cfg.Notify.FCM.ServiceAccountFile
-	if file == "" {
-		return nil, "notify.fcm.service_account_file is not configured", nil
+// buildNotifier returns the notification sender, or nil and the reason
+// notifications are off.
+func buildNotifier(db *store.Store, owner core.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
+	if options.pusher == nil {
+		return nil, "no notification outlet", nil
 	}
-	account, err := config.LoadFCMServiceAccount(file)
-	if err != nil {
-		return nil, "", err
-	}
-	var client *notify.FCMClient
-	if options.fcmEndpoint != "" {
-		client, err = notify.NewFCMClientAt(notify.ServiceAccount(account), options.fcmEndpoint)
-	} else {
-		client, err = notify.NewFCMClient(notify.ServiceAccount(account))
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	sender, err := notify.NewSender(notify.SenderConfig{Store: db, Actions: db, Pusher: client, Clock: options.clock, Settings: owner})
+	sender, err := notify.NewSender(notify.SenderConfig{Store: db, Actions: db, Pusher: options.pusher, Clock: options.clock, Settings: owner})
 	return sender, "", err
 }
 
@@ -94,9 +81,9 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 	if err != nil {
 		return nil, err
 	}
-	notifier, notifyDisabled, err := buildNotifier(cfg, db, ownerSettings, options)
+	notifier, notifyDisabled, err := buildNotifier(db, ownerSettings, options)
 	if err != nil {
-		return nil, fmt.Errorf("push notifications: %w", err)
+		return nil, fmt.Errorf("notifications: %w", err)
 	}
 	notifyDeps := tools.NotifyToolDeps{Context: ctxBridge, Settings: ownerSettings, DisabledReason: notifyDisabled}
 	if notifier != nil {

@@ -73,7 +73,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	web := newPrivateNetworkServer(t, src)
 	defer web.Close()
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC) // 04:00 on the 5th in Shanghai
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_feed", "watch_create", map[string]string{"name": "Go blog", "kind": "rss", "target": web.URL + "/feed"}),
 		toolCallChunk("call_price", "watch_create", map[string]string{"name": "phone price", "kind": "web", "target": web.URL + "/phone", "selector": ".price", "mode": "immediate"}),
@@ -86,11 +86,10 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+watchTestConfig, watchTestSettings)
+	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()
-	registerPushInstallation(t, c, "fid_phone")
 
 	thread, err := c.threads.CreateThread(ctx, "watch")
 	if err != nil {
@@ -157,15 +156,12 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	if provider.requestCount() != requests {
 		t.Fatal("the briefing ran twice on one day")
 	}
-	sent := harness.fcm.sent()
+	sent := harness.pusher.sent()
 	if len(sent) != 1 {
 		t.Fatalf("pushes = %v", sent)
 	}
-	if n, _ := sent[0]["notification"].(map[string]any); n["title"] != "早安" || n["body"] != "Go 博客有新文章 go1.27。" {
-		t.Fatalf("push = %v", sent[0])
-	}
-	if data, _ := sent[0]["data"].(map[string]any); data["thread_id"] != briefingThread {
-		t.Fatalf("push data = %v, want the briefings thread %s", data, briefingThread)
+	if got := sent[0]; got.Title != "早安" || got.Body != "Go 博客有新文章 go1.27。" || got.ThreadID != briefingThread {
+		t.Fatalf("push = %+v, want the briefing in thread %s", got, briefingThread)
 	}
 
 	// The next briefing sees only its own input: the night reflection stays
@@ -208,12 +204,12 @@ func TestBriefingListsReleasesAndFailingWatches(t *testing.T) {
 	web := newPrivateNetworkServer(t, src)
 	defer web.Close()
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC)
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	harness.opts.githubAPI = web.URL
 	provider := &fakeOpenAI{replies: []string{textReply("早")}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+watchTestConfig, watchTestSettings)
+	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()
@@ -256,10 +252,10 @@ func TestOwnerEditsDuringACheckStand(t *testing.T) {
 	web := newPrivateNetworkServer(t, src)
 	defer web.Close()
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC)
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	server := httptest.NewServer(&fakeOpenAI{})
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+watchTestConfig, watchTestSettings)
+	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()

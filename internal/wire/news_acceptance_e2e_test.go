@@ -3,7 +3,6 @@ package wire
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -136,7 +135,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	defer web.Close()
 	src.base = web.URL
 	start := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC) // 20:00 on the 4th in Shanghai
-	harness, extra := newPushHarness(t, start)
+	harness := newPushHarness(start)
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_s1", "news_sections", map[string]string{"action": "set", "name": "国内要闻", "preference": "1. 政策与民生"}),
 		toolCallChunk("call_s2", "news_sections", map[string]string{"action": "set", "name": "AI 与科技前沿"}),
@@ -158,11 +157,10 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	}}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra+watchTestConfig, watchTestSettings)
+	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()
-	registerPushInstallation(t, c, "fid_phone")
 
 	thread, err := c.threads.CreateThread(ctx, "news")
 	if err != nil {
@@ -240,9 +238,9 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	}
 	briefingPushes := func() []string {
 		var bodies []string
-		for _, push := range harness.fcm.sent() {
-			if n, _ := push["notification"].(map[string]any); n != nil && n["title"] == "早安" {
-				bodies = append(bodies, fmt.Sprint(n["body"]))
+		for _, push := range harness.pusher.sent() {
+			if push.Title == "早安" {
+				bodies = append(bodies, push.Body)
 			}
 		}
 		return bodies
@@ -269,7 +267,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 		}
 	}
 	if pushed := briefingPushes(); len(pushed) != 1 || pushed[0] != "国务院常务会议" {
-		t.Fatalf("briefing pushes = %q: %v", pushed, harness.fcm.sent())
+		t.Fatalf("briefing pushes = %q: %v", pushed, harness.pusher.sent())
 	}
 	pieceMessages := requestMessages(provider.request(11))
 	pieceInput := chatContentText(pieceMessages[len(pieceMessages)-4]["content"])

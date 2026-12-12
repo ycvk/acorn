@@ -9,7 +9,6 @@ type Config struct {
 	WebAccess   WebAccessConfig   `yaml:"web_access"`
 	MCP         MCPConfig         `yaml:"mcp"`
 	Memory      MemoryConfig      `yaml:"memory"`
-	Notify      NotifyConfig      `yaml:"notify"`
 	Watch       WatchConfig       `yaml:"watch"`
 	Backup      BackupConfig      `yaml:"backup"`
 	Workstation WorkstationConfig `yaml:"workstation"`

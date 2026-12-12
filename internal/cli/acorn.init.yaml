@@ -43,11 +43,6 @@ memory:
     model: voyage-4
     dimensions: 1024
 
-notify:
-  fcm:
-    # Firebase service account key file; empty disables push notifications.
-    service_account_file: ""
-
 watch:
   # Your RSSHub, for rsshub:/route watches (see the onboarding guide); its
   # address is reached even on loopback, such as http://127.0.0.1:1200.

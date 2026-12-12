@@ -2,16 +2,8 @@ package notify
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -20,188 +12,10 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-func testFCM(t *testing.T, handler http.HandlerFunc) *FCMClient {
-	t.Helper()
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	c := newFCMClient(server.Client(), server.URL)
-	c.backoff = func(int) time.Duration { return time.Millisecond }
-	return c
-}
-
-func TestFCMSendBuildsMessage(t *testing.T) {
-	var got map[string]map[string]any
-	c := testFCM(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(body, &got); err != nil {
-			t.Errorf("decode: %v", err)
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	if err := c.Send(context.Background(), "fid_1", Message{Title: "提醒", Body: "该看 X 了", ThreadID: "thread_1", RunID: "run_1"}); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	msg := got["message"]
-	if msg["fid"] != "fid_1" || msg["token"] != nil {
-		t.Fatalf("target = fid %v token %v, want fid fid_1", msg["fid"], msg["token"])
-	}
-	if n := msg["notification"].(map[string]any); n["title"] != "提醒" || n["body"] != "该看 X 了" {
-		t.Fatalf("notification = %v", n)
-	}
-	// A tap opens the app only through the activity other apps cannot start.
-	if a := msg["android"].(map[string]any); a["priority"] != "high" || a["notification"].(map[string]any)["click_action"] != "io.ycvk.acorn.OPEN_NOTIFICATION" {
-		t.Fatalf("android = %v", a)
-	}
-	if d := msg["data"].(map[string]any); d["thread_id"] != "thread_1" || d["run_id"] != "run_1" || d["browser_url"] != nil {
-		t.Fatalf("data = %v", d)
-	}
-	if err := c.Send(context.Background(), "fid_1", Message{Title: "需要登录", Body: "在浏览器里登录 GitHub", ThreadID: "thread_1", RunID: "run_1", BrowserURL: "https://github.com/login"}); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if d := got["message"]["data"].(map[string]any); d["thread_id"] != "thread_1" || d["browser_url"] != "https://github.com/login" {
-		t.Fatalf("data = %v", d)
-	}
-}
-
-func TestFCMClientAuthenticatesWithServiceAccount(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil || r.Form.Get("assertion") == "" {
-			t.Errorf("token request without assertion: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"fcm-access","token_type":"Bearer","expires_in":3600}`)
-	}))
-	t.Cleanup(tokenServer.Close)
-	var auth string
-	fcmServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth = r.Header.Get("Authorization")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(fcmServer.Close)
-
-	client, err := NewFCMClientAt(ServiceAccount{ProjectID: "p", ClientEmail: "acorn@p.iam.gserviceaccount.com", PrivateKey: string(keyPEM), TokenURI: tokenServer.URL}, fcmServer.URL)
-	if err != nil {
-		t.Fatalf("client: %v", err)
-	}
-	if err := client.Send(context.Background(), "t", Message{Title: "a", Body: "b"}); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if auth != "Bearer fcm-access" {
-		t.Fatalf("authorization = %q", auth)
-	}
-	if _, err := NewFCMClient(ServiceAccount{ProjectID: "p"}); err == nil {
-		t.Fatal("incomplete service account must fail")
-	}
-}
-
-func TestFCMSendGivesUpOnATokenEndpointThatDoesNotAnswer(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	hung := make(chan struct{})
-	tokenServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-hung }))
-	t.Cleanup(tokenServer.Close)
-	t.Cleanup(func() { close(hung) })
-	client, err := newServiceAccountClient(ServiceAccount{ProjectID: "p", ClientEmail: "acorn@p.iam.gserviceaccount.com", PrivateKey: string(keyPEM), TokenURI: tokenServer.URL}, "http://127.0.0.1:1/send", 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- client.Send(context.Background(), "t", Message{Title: "a", Body: "b"}) }()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "cannot fetch token") {
-			t.Fatalf("send = %v, want the token request's failure", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("send still waits for the token endpoint")
-	}
-}
-
-func TestFCMSendRetriesThenSucceeds(t *testing.T) {
-	var calls int
-	c := testFCM(t, func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		if calls < 3 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	if err := c.Send(context.Background(), "t", Message{Title: "a", Body: "b"}); err != nil || calls != 3 {
-		t.Fatalf("send: err=%v calls=%d", err, calls)
-	}
-}
-
-func TestFCMSendSurfacesFailures(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		body   string
-		want   error
-		calls  int
-	}{
-		{"unregistered", http.StatusNotFound, `{"error":{"status":"NOT_FOUND"}}`, ErrUnregistered, 1},
-		{"unregistered detail", http.StatusBadRequest, `{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}`, ErrUnregistered, 1},
-		{"bad request", http.StatusBadRequest, `{"error":"bad"}`, nil, 1},
-		{"server down", http.StatusInternalServerError, `oops`, nil, fcmMaxAttempts},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			calls := 0
-			c := testFCM(t, func(w http.ResponseWriter, _ *http.Request) {
-				calls++
-				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, tc.body)
-			})
-			err := c.Send(context.Background(), "t", Message{Title: "a", Body: "b"})
-			if err == nil || calls != tc.calls {
-				t.Fatalf("err=%v calls=%d, want %d calls", err, calls, tc.calls)
-			}
-			if tc.want != nil && !errors.Is(err, tc.want) {
-				t.Fatalf("err = %v, want %v", err, tc.want)
-			}
-		})
-	}
-}
-
 // memNotifications is an in-memory core.NotificationStore.
 type memNotifications struct {
 	mu    sync.Mutex
-	fids  map[string]string
 	notes []core.Notification
-}
-
-func (m *memNotifications) SetPushInstallation(_ context.Context, deviceID, fid string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.fids[deviceID] = fid
-	return nil
-}
-
-func (m *memNotifications) ListPushInstallations(context.Context) ([]core.PushInstallation, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []core.PushInstallation
-	for _, id := range []string{"dev_a", "dev_b"} {
-		if fid, ok := m.fids[id]; ok {
-			out = append(out, core.PushInstallation{DeviceID: id, FID: fid})
-		}
-	}
-	return out, nil
-}
-
-func (m *memNotifications) DeletePushInstallation(_ context.Context, deviceID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.fids, deviceID)
-	return nil
 }
 
 func (m *memNotifications) QueueNotification(_ context.Context, n core.Notification, perHour int) (core.Notification, error) {
@@ -240,19 +54,21 @@ func (m *memNotifications) FinishNotification(_ context.Context, id int64, statu
 	return nil
 }
 
+// recordingPusher records the title of every message it shows, or fails
+// with err when set.
 type recordingPusher struct {
 	mu   sync.Mutex
 	sent []string
-	errs map[string]error
+	err  error
 }
 
-func (p *recordingPusher) Send(_ context.Context, fid string, msg Message) error {
+func (p *recordingPusher) Send(_ context.Context, msg Message) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.errs[fid]; err != nil {
-		return err
+	if p.err != nil {
+		return p.err
 	}
-	p.sent = append(p.sent, fid+":"+msg.Title)
+	p.sent = append(p.sent, msg.Title)
 	return nil
 }
 
@@ -282,8 +98,8 @@ func newSenderHarness(t *testing.T, quiet core.QuietHours) *senderHarness {
 		t.Fatal(err)
 	}
 	h := &senderHarness{
-		store:    &memNotifications{fids: map[string]string{"dev_a": "fid_a"}},
-		pusher:   &recordingPusher{errs: map[string]error{}},
+		store:    &memNotifications{},
+		pusher:   &recordingPusher{},
 		now:      time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC), // 12:00 Shanghai
 		settings: core.Settings{Location: loc, MaxPushesPerHour: 2, QuietHours: quiet},
 		actions:  map[string]core.PendingActionStatus{},
@@ -413,7 +229,7 @@ func TestFlushDropsQueuedPushesForDecidedActions(t *testing.T) {
 	if err := h.sender.FlushDue(ctx); err != nil {
 		t.Fatalf("flush: %v", err)
 	}
-	if want := []string{"fid_a:operator_question", "fid_a:夜里"}; strings.Join(h.pusher.sent, ",") != strings.Join(want, ",") {
+	if want := []string{"operator_question", "夜里"}; strings.Join(h.pusher.sent, ",") != strings.Join(want, ",") {
 		t.Fatalf("sent = %v, want %v", h.pusher.sent, want)
 	}
 	if n := h.store.notes[0]; n.Status != core.NotificationDropped || !strings.Contains(n.Error, "rejected") {
@@ -449,95 +265,17 @@ func TestQuietHoursWindows(t *testing.T) {
 	}
 }
 
-func TestNotifyFailsWithoutDevices(t *testing.T) {
+// A message the pusher could not show is recorded as failed with why, and
+// whoever asked for it gets the error.
+func TestNotifyRecordsAFailedSend(t *testing.T) {
 	h := newSenderHarness(t, core.QuietHours{})
-	h.store.fids = map[string]string{}
-	if _, err := h.sender.Notify(context.Background(), core.Notification{Title: "t", Body: "b"}); !errors.Is(err, ErrNoPushInstallation) {
-		t.Fatalf("err = %v", err)
+	h.pusher.err = errors.New("notification center refused")
+	_, err := h.sender.Notify(context.Background(), core.Notification{Title: "t", Body: "b"})
+	if err == nil || !strings.Contains(err.Error(), "notification center refused") {
+		t.Fatalf("failed notify = %v", err)
 	}
-}
-
-func TestDeliverDropsUnregisteredInstallations(t *testing.T) {
-	h := newSenderHarness(t, core.QuietHours{})
-	ctx := context.Background()
-	h.store.fids["dev_b"] = "fid_b"
-	h.pusher.errs["fid_a"] = ErrUnregistered
-	n, err := h.sender.Notify(ctx, core.Notification{Title: "t", Body: "b"})
-	if err != nil || n.Status != core.NotificationSent || len(h.pusher.sent) != 1 {
-		t.Fatalf("notify = %+v err=%v sent=%v", n, err, h.pusher.sent)
-	}
-	if _, ok := h.store.fids["dev_a"]; ok {
-		t.Fatal("unregistered installation must be deleted")
-	}
-	h.pusher.errs["fid_b"] = errors.New("fcm down")
-	_, err = h.sender.Notify(ctx, core.Notification{Title: "t", Body: "b"})
-	if err == nil || !strings.Contains(err.Error(), "fcm down") {
-		t.Fatalf("all-failed notify = %v", err)
-	}
-	if last := h.store.notes[len(h.store.notes)-1]; last.Status != core.NotificationFailed || !strings.Contains(last.Error, "fcm down") {
+	if last := h.store.notes[len(h.store.notes)-1]; last.Status != core.NotificationFailed || !strings.Contains(last.Error, "notification center refused") {
 		t.Fatalf("failed notification = %+v", last)
-	}
-}
-
-// A pending action push carries what the app needs to load the action and
-// none of the action's own text, so it fits in an FCM message whatever the
-// action asks.
-func TestFCMSendsPendingActionsAsData(t *testing.T) {
-	var got map[string]map[string]any
-	c := testFCM(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if len(body) > 4096 {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, `{"error":{"code":400,"message":"Message is too large. The maximum is 4K (4096 bytes).","status":"INVALID_ARGUMENT"}}`)
-			return
-		}
-		if err := json.Unmarshal(body, &got); err != nil {
-			t.Errorf("decode: %v", err)
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	wholeSkill := "skill_write wants to run with arguments:\n" + strings.Repeat("下载视频后删掉一天前的文件。", 400)
-	if err := c.Send(context.Background(), "fid_1", Message{Title: "Approve skill_write", Body: wholeSkill, ThreadID: "thread_1", RunID: "run_1", ActionID: "action_1"}); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	msg := got["message"]
-	if _, ok := msg["notification"]; ok {
-		t.Fatalf("pending action push has a notification block: %v", msg)
-	}
-	d := msg["data"].(map[string]any)
-	if d["type"] != "pending_action" || d["action_id"] != "action_1" || d["thread_id"] != "thread_1" || d["run_id"] != "run_1" || d["title"] != "Approve skill_write" {
-		t.Fatalf("data = %v", d)
-	}
-	if _, ok := d["body"]; ok {
-		t.Fatalf("pending action push carries the action's text: %d bytes", len(d["body"].(string)))
-	}
-}
-
-// A push FCM would refuse is refused when it is asked for, inside quiet
-// hours too, so whoever asked learns of it then; nothing is queued. An
-// announcement of a pending action is sent whatever its stored text.
-func TestNotifyRefusesAPushOverTheFCMLimit(t *testing.T) {
-	h := newSenderHarness(t, overnight)
-	ctx := context.Background()
-	long := strings.Repeat("长", 1400)
-	for _, hour := range []int{4, 16} { // 12:00 and 00:00 Shanghai
-		h.now = time.Date(2026, 10, 5, hour, 0, 0, 0, time.UTC)
-		_, err := h.sender.Notify(ctx, core.Notification{Title: "进展", Body: long, ThreadID: "thread_1"})
-		if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "4096") {
-			t.Fatalf("notify at %d:00 UTC = %v, want too large with the limit", hour, err)
-		}
-	}
-	if len(h.store.notes) != 0 || len(h.pusher.sent) != 0 {
-		t.Fatalf("refused pushes left notes %+v, sent %v", h.store.notes, h.pusher.sent)
-	}
-	h.now = time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC)
-	h.actions["action_1"] = core.PendingActionStatusPending
-	n, err := h.sender.Notify(ctx, core.Notification{Title: "Approve skill_write", Body: long, ThreadID: "thread_1", ActionID: "action_1"})
-	if err != nil || n.Status != core.NotificationSent {
-		t.Fatalf("announce a large action: %+v err=%v", n, err)
-	}
-	if n, err := h.sender.Notify(ctx, core.Notification{Title: "进展", Body: strings.Repeat("长", 1200), ThreadID: "thread_1"}); err != nil || n.Status != core.NotificationSent {
-		t.Fatalf("notify under the limit: %+v err=%v", n, err)
 	}
 }
 

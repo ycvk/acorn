@@ -105,11 +105,11 @@ func cardStory(t *testing.T, c *Container) api.NowBriefingStoryDTO {
 func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
-	h, extra := newPushHarness(t, start)
+	h := newPushHarness(start)
 	provider := &fakeOpenAI{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
-	cfg := writeTestConfig(t, server.URL, extra, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
+	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
 	story := briefedNewsStory(t, c, start)
