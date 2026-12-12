@@ -115,20 +115,15 @@ func (c *Container) DeviceAuth() *api.DeviceAuthService {
 	return c.deviceAuth
 }
 
-// Handler is the /v1 client API over this container's services.
-func (c *Container) Handler(logger *slog.Logger) (http.Handler, error) {
-	var browser api.BrowserView
-	if c.workstation != nil {
-		browser = c.workstation
-	}
-	return api.NewHandler(api.Dependencies{
+// Services is the set of services this container assembled.
+func (c *Container) Services() api.Services {
+	return api.Services{
 		Threads:       c.threads,
 		Runs:          c.runs,
 		Events:        c.events,
 		PendingAction: c.pendingAction,
 		Skills:        c.skills,
 		Capabilities:  c.capabilities,
-		DeviceAuth:    c.deviceAuth,
 		Inbox:         c.inbox,
 		Knowledge:     c.knowledge,
 		Memories:      c.memories,
@@ -137,10 +132,16 @@ func (c *Container) Handler(logger *slog.Logger) (http.Handler, error) {
 		Owner:         c.owner,
 		Settings:      c.settings,
 		Now:           c.now,
-		Browser:       browser,
-		Config:        c.cfg,
-		Logger:        logger,
-	})
+	}
+}
+
+// Handler is the /v1 client API over this container's services.
+func (c *Container) Handler(logger *slog.Logger) (http.Handler, error) {
+	var browser api.BrowserView
+	if c.workstation != nil {
+		browser = c.workstation
+	}
+	return api.NewHandler(c.Services(), c.deviceAuth, browser, logger, c.cfg)
 }
 
 // KnowledgeStatus reports the knowledge base for acorn doctor.

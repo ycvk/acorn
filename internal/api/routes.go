@@ -8,9 +8,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+
+	"github.com/ycvk/acorn/internal/config"
 )
 
-func NewHandler(deps Dependencies) (http.Handler, error) {
+// NewHandler serves services over /v1. browser is nil when no workstation is
+// configured.
+func NewHandler(deps Services, deviceAuth *DeviceAuthService, browser BrowserView, logger *slog.Logger, cfg *config.Config) (http.Handler, error) {
 	if deps.Threads == nil {
 		return nil, errors.New("web thread service is required")
 	}
@@ -29,7 +33,7 @@ func NewHandler(deps Dependencies) (http.Handler, error) {
 	if deps.Capabilities == nil {
 		return nil, errors.New("web capabilities service is required")
 	}
-	if deps.DeviceAuth == nil {
+	if deviceAuth == nil {
 		return nil, errors.New("web device auth service is required")
 	}
 	if deps.Inbox == nil {
@@ -57,10 +61,9 @@ func NewHandler(deps Dependencies) (http.Handler, error) {
 	if deps.Now == nil {
 		return nil, errors.New("web now service is required")
 	}
-	if deps.Config == nil {
+	if cfg == nil {
 		return nil, errors.New("config is required")
 	}
-	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -72,7 +75,7 @@ func NewHandler(deps Dependencies) (http.Handler, error) {
 		pendingAction: deps.PendingAction,
 		skills:        deps.Skills,
 		capabilities:  deps.Capabilities,
-		deviceAuth:    deps.DeviceAuth,
+		deviceAuth:    deviceAuth,
 		inbox:         deps.Inbox,
 		knowledge:     deps.Knowledge,
 		memories:      deps.Memories,
@@ -81,9 +84,9 @@ func NewHandler(deps Dependencies) (http.Handler, error) {
 		owner:         deps.Owner,
 		settings:      deps.Settings,
 		now:           deps.Now,
-		browser:       deps.Browser,
+		browser:       browser,
 		logger:        logger,
-		cfg:           deps.Config,
+		cfg:           cfg,
 	}
 
 	router := chi.NewRouter()

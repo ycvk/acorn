@@ -7,14 +7,15 @@ import (
 	"github.com/ycvk/acorn/internal/settings"
 )
 
-type Dependencies struct {
+// Services is the set of services an interface calls to work with threads,
+// runs, approvals and the owner's data.
+type Services struct {
 	Threads       *ThreadService
 	Runs          *RunService
 	Events        *EventService
 	PendingAction *PendingActionService
 	Skills        *SkillService
 	Capabilities  *CapabilitiesService
-	DeviceAuth    *DeviceAuthService
 	Inbox         *InboxService
 	Knowledge     *KnowledgeService
 	Memories      *MemoryService
@@ -23,10 +24,6 @@ type Dependencies struct {
 	Owner         *OwnerService
 	Settings      *settings.Service
 	Now           *NowService
-	// Browser is nil when no workstation is configured.
-	Browser BrowserView
-	Logger  *slog.Logger
-	Config  *config.Config
 }
 
 type Server struct {
