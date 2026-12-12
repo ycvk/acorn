@@ -3,12 +3,15 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // newThreadPage is what the window shows in place of a thread while the
@@ -87,8 +90,44 @@ func (a *App) View() {
 			case newThreadPage:
 				newThreadForm(m, a.desktop, page)
 			default:
-				conversationPane(m, m.thread(id))
+				threadPane(m, id)
 			}
 		})
 	}).Style(fill)
+}
+
+// threadPane shows a thread: a coding thread with the panel of its changes
+// and terminal beside the conversation, other threads with the
+// conversation alone.
+func threadPane(m *model, id string) {
+	st := m.thread(id)
+	ui.Errored(func(err error, _ func()) {
+		ui.Text(err.Error()).Style(muted, danger)
+	}, func() {
+		ui.Loading(func() {}, func() {
+			coded := ui.NewAsync[struct{}](nil, func(ctx context.Context, _ struct{}) (codingThread, error) {
+				thread, err := m.services.Coding.Thread(ctx, id)
+				if errors.Is(err, domain.ErrCodingThreadNotFound) {
+					return codingThread{}, nil
+				}
+				return codingThread{thread: thread, ok: err == nil}, err
+			})
+			ui.DynamicOn(func() bool { return coded.Get().ok }, func(ok bool) {
+				if !ok {
+					conversationPane(m, st)
+					return
+				}
+				panelWidth := ui.NewSignal[float32](520)
+				ui.Split(panelWidth, func() { conversationPane(m, st) }, func() {
+					codingPanel(m, st, coded.Peek().thread)
+				}).Second().Style(fill)
+			})
+		})
+	})
+}
+
+// codingThread is what makes a thread a coding thread, when ok.
+type codingThread struct {
+	thread domain.CodingThread
+	ok     bool
 }

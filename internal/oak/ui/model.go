@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/ycvk/acorn/internal/api"
@@ -104,10 +105,18 @@ type threadState struct {
 	queued       *ui.Signal[[]api.QueuedMessage]
 	draft        *ui.Signal[string]
 	failure      *ui.Signal[string]
+	// changed counts the calls that succeeded and the runs that ended, for
+	// what shows the thread's files to read them again.
+	changed *ui.Signal[int]
 	// following is set while a goroutine follows the thread's runs, and
 	// again when a run started meanwhile, so it looks once more.
 	following bool
 	again     bool
+	// term is the thread's terminal once opened; exited says its shell
+	// ended, and reopened counts the times the owner opened it again.
+	term     *terminal.Terminal
+	exited   *ui.Signal[bool]
+	reopened *ui.Signal[int]
 }
 
 // newModel makes the window's model in the view being made, and starts
@@ -115,7 +124,6 @@ type threadState struct {
 func newModel(services oakapi.Services) *model {
 	c := ui.Current()
 	ctx, cancel := context.WithCancel(context.Background())
-	ui.OnCleanup(cancel)
 	m := &model{
 		services:  services,
 		ctx:       ctx,
@@ -125,8 +133,41 @@ func newModel(services oakapi.Services) *model {
 		listError: ui.NewSignal(""),
 		opened:    map[string]*threadState{},
 	}
+	ui.OnCleanup(func() {
+		cancel()
+		for _, st := range m.opened {
+			m.closeTerminal(st)
+		}
+	})
 	m.refreshList()
 	return m
+}
+
+// terminal is the thread's terminal, opened in dir the first time: the
+// owner's login shell, kept until the thread goes or Oak quits.
+func (m *model) terminal(st *threadState, dir string) (*terminal.Terminal, error) {
+	if st.term != nil {
+		return st.term, nil
+	}
+	term, err := terminal.New(terminal.Options{Dir: dir, OnExit: func(int) {
+		m.post(func() { st.exited.Set(true) })
+	}})
+	if err != nil {
+		return nil, err
+	}
+	st.term = term
+	return term, nil
+}
+
+// closeTerminal closes the thread's terminal, if it has one.
+func (m *model) closeTerminal(st *threadState) {
+	if st.term == nil {
+		return
+	}
+	if err := st.term.Close(); err != nil {
+		st.failure.Set(err.Error())
+	}
+	st.term = nil
 }
 
 // refreshList reads the list now, and again every listRefreshInterval.
@@ -195,6 +236,9 @@ func (m *model) thread(id string) *threadState {
 		queued:       ui.NewSignalFunc([]api.QueuedMessage(nil), nil),
 		draft:        ui.NewSignal(""),
 		failure:      ui.NewSignal(""),
+		changed:      ui.NewSignal(0),
+		exited:       ui.NewSignal(false),
+		reopened:     ui.NewSignal(0),
 	}
 	m.opened[id] = st
 	m.follow(st)
@@ -278,6 +322,12 @@ func (m *model) apply(st *threadState, event api.RunEvent) {
 		return
 	}
 	st.conversation.Set(c)
+	switch event.Data.(type) {
+	case api.ToolCallData, api.RunCompletedData, api.RunFailedData:
+		if event.Type != "tool.call.started" && event.Type != "tool.call.failed" {
+			st.changed.Update(func(n int) int { return n + 1 })
+		}
+	}
 	switch event.Data.(type) {
 	case api.ToolApprovalData, api.OperatorQuestionData, api.ElicitationData, api.RunInputData, api.RunInterruptedData:
 		go func() {

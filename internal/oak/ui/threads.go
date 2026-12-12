@@ -82,6 +82,9 @@ func threadList(m *model, desktop Desktop, page *ui.Signal[string]) {
 										c.Toast(err.Error())
 										return
 									}
+									if st, ok := m.opened[item.ID]; ok {
+										m.closeTerminal(st)
+									}
 									delete(m.opened, item.ID)
 									if page.Peek() == item.ID {
 										page.Set("")
