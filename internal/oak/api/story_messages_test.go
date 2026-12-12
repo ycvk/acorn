@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	kernel "github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -31,12 +32,14 @@ func (f *storyMessagesFake) WriteStoryPiece(_ context.Context, in domain.StoryPi
 // A piece is written by a woken run that is neither the owner's nor
 // autonomous, bound to its wake input in the story's conversation.
 func TestAStoryPieceStartsAWokenRunInTheStorysConversation(t *testing.T) {
-	stub := &hotPathFixture{}
-	threads, runs, _ := newClientHotPathServices(stub)
+	_, runs, started := testRuns(t, "thread_story")
 	stories := &storyMessagesFake{briefed: "菲律宾央行意外加息"}
-	threads.stories = stories
+	service, err := NewStoryService(runs, stories)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	run, err := runs.StartStoryPiece(context.Background(), 41, "2026-10-11")
+	run, err := service.StartStoryPiece(context.Background(), 41, "2026-10-11")
 	if err != nil || run.ThreadID != "thread_story" {
 		t.Fatalf("piece run = %+v, %v", run, err)
 	}
@@ -44,18 +47,18 @@ func TestAStoryPieceStartsAWokenRunInTheStorysConversation(t *testing.T) {
 	if got := stories.pieces[0]; got.NewThreadID == "" || got.Text != want.Text || got.Title != want.Title || !reflect.DeepEqual(got.Story, want.Story) {
 		t.Fatalf("piece write = %+v", got)
 	}
-	if req := stub.createRunRequest; req.SessionID != "thread_story" || req.BoundMessageID != 71 || req.Input != want.Text || req.Wake != "briefing piece 2026-10-11" || req.Autonomous || req.Standalone {
+	if req := started.last(); req.SessionID != "thread_story" || req.BoundMessageID != 71 || req.Input != want.Text || req.Wake != "briefing piece 2026-10-11" || req.Autonomous || req.Standalone {
 		t.Fatalf("piece run request = %+v", req)
 	}
 
-	if _, err := runs.StartStoryPiece(context.Background(), 7, "2026-10-11"); !errors.Is(err, domain.ErrNewsStoryNotFound) {
+	if _, err := service.StartStoryPiece(context.Background(), 7, "2026-10-11"); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("a piece about a pruned story err = %v", err)
 	}
 	stories.busy = true
-	if _, err := runs.StartStoryPiece(context.Background(), 41, "2026-10-11"); !errors.Is(err, core.ErrThreadBusy) {
+	if _, err := service.StartStoryPiece(context.Background(), 41, "2026-10-11"); !errors.Is(err, core.ErrThreadBusy) {
 		t.Fatalf("a piece in a busy conversation err = %v", err)
 	}
-	if _, err := runs.StartStoryPiece(context.Background(), 41, " "); err == nil {
+	if _, err := service.StartStoryPiece(context.Background(), 41, " "); err == nil {
 		t.Fatal("a piece without its briefing's day was started")
 	}
 }
@@ -84,10 +87,12 @@ func (f *storyMessagesFake) SendStoryMessage(_ context.Context, in domain.StoryM
 }
 
 func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
-	stub := &hotPathFixture{}
-	threads, runs, _ := newClientHotPathServices(stub)
+	_, runs, started := testRuns(t, "thread_story")
 	stories := &storyMessagesFake{}
-	threads.stories = stories
+	service, err := NewStoryService(runs, stories)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := t.Context()
 
 	// The message and the conversation take the title the owner saw on the
@@ -102,17 +107,16 @@ func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
 		{"菲律宾央行意外加息", domain.StoryFollow, "菲律宾央行意外加息", "持续跟进：菲律宾央行意外加息"},
 		{"", domain.StoryDiscuss, "菲律宾央行加息", "展开讲讲：菲律宾央行加息"},
 	} {
-		stub.run = Run{}
 		stories.briefed = tc.briefed
-		got, err := runs.SendStoryMessage(ctx, 41, tc.intent, "ask-1")
+		got, err := service.SendStoryMessage(ctx, 41, tc.intent, "ask-1")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.intent, err)
 		}
 		if got.Repeat || got.ThreadID != "thread_story" || got.Text != tc.text || got.Run.ID == "" || got.Run.ThreadID != "thread_story" {
 			t.Fatalf("%s result = %+v", tc.intent, got)
 		}
-		if stub.createRunThreadID != "thread_story" {
-			t.Fatalf("%s started a run in %q", tc.intent, stub.createRunThreadID)
+		if started.last().SessionID != "thread_story" {
+			t.Fatalf("%s started a run in %q", tc.intent, started.last().SessionID)
 		}
 		write := stories.writes[len(stories.writes)-1]
 		if write.Intent != tc.intent || write.Text != tc.text || write.Title != tc.title || write.NewThreadID == "" || write.ClientID != "ask-1" || !reflect.DeepEqual(write.Story, domain.SnapshotOf(storyFixture)) {
@@ -129,9 +133,9 @@ func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
 	}{
 		{41, domain.StoryFollow, "ask-2", core.ErrThreadBusy},
 		{7, domain.StoryDiscuss, "ask-2", domain.ErrNewsStoryNotFound},
-		{41, domain.StoryDiscuss, "", ErrInvalidRequest},
+		{41, domain.StoryDiscuss, "", kernel.ErrInvalidRequest},
 	} {
-		if _, err := runs.SendStoryMessage(ctx, tc.story, tc.intent, tc.clientID); !errors.Is(err, tc.want) {
+		if _, err := service.SendStoryMessage(ctx, tc.story, tc.intent, tc.clientID); !errors.Is(err, tc.want) {
 			t.Errorf("%s story %d under %q: err = %v, want %v", tc.intent, tc.story, tc.clientID, err, tc.want)
 		}
 	}

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/store"
 )
@@ -79,7 +79,7 @@ memory:
 	if err := Run(ctx, []string{"settings", "set", "-c", path, "briefing.at", "8am"}); err == nil || !strings.Contains(err.Error(), "briefing.at") {
 		t.Fatalf("a bad time = %v", err)
 	}
-	var shown api.SettingsDTO
+	var shown oakapi.SettingsDTO
 	if err := json.Unmarshal(captureStdout(t, func() error { return Run(ctx, []string{"settings", "show", "-c", path, "--json"}) }), &shown); err != nil {
 		t.Fatal(err)
 	}

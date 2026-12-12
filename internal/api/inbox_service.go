@@ -179,7 +179,7 @@ func buildAcceptDeclinePendingActionSummary(record core.PendingActionRecord, run
 		summary.ToolName = topLevelString(payload, "tool_name")
 		summary.ToolSummary = toolCallSummary(topLevelString(payload, "arguments"))
 		if reviewed := topLevelString(payload, "summary"); reviewed != "" {
-			summary.ToolSummary = clip(reviewed, reviewSummaryRunes)
+			summary.ToolSummary = Clip(reviewed, reviewSummaryRunes)
 		}
 	}
 	return summary, nil
@@ -291,7 +291,7 @@ func runSummaryThreadTitle(session core.SessionRecord, run core.RunRecord) strin
 	}
 	title = strings.TrimSpace(run.Input)
 	if title != "" {
-		return truncateRunes(compactWhitespace(title), runSummaryTitleMaxRunes)
+		return truncateRunes(CompactWhitespace(title), runSummaryTitleMaxRunes)
 	}
 	return "Untitled thread"
 }
@@ -320,10 +320,11 @@ func runSummaryPreview(record core.RunRecord) string {
 }
 
 func previewText(value string) string {
-	return truncateRunes(compactWhitespace(value), runSummaryPreviewMaxRunes)
+	return truncateRunes(CompactWhitespace(value), runSummaryPreviewMaxRunes)
 }
 
-func compactWhitespace(value string) string {
+// CompactWhitespace joins the words of value with single spaces.
+func CompactWhitespace(value string) string {
 	return strings.Join(strings.Fields(value), " ")
 }
 

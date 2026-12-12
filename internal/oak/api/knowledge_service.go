@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -74,7 +76,7 @@ type KnowledgeNoteDTO struct {
 // ListNotes searches with query, or lists notes under prefix by update time.
 func (s *KnowledgeService) ListNotes(ctx context.Context, query, prefix string, limit int) (KnowledgeNoteListResponse, error) {
 	if limit < 1 || limit > maxKnowledgeListLimit {
-		return KnowledgeNoteListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRequest, maxKnowledgeListLimit)
+		return KnowledgeNoteListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", kernel.ErrInvalidRequest, maxKnowledgeListLimit)
 	}
 	var (
 		hits []domain.KnowledgeHit

@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
@@ -90,8 +91,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if err != nil || len(shown) != 1 || shown[0].Source != "repo-releases/check" {
 		t.Fatalf("views = %+v, %v", shown, err)
 	}
-	threads := c.Services().Threads
-	now := func() api.NowResponse {
+	now := func() oakapi.NowResponse {
 		t.Helper()
 		return loadNow(t, c)
 	}
@@ -104,7 +104,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if page := now(); len(page.Panels) != 0 {
 		t.Fatalf("panels before pinning = %+v", page.Panels)
 	}
-	pinned, err := threads.PinView(ctx, thread.ID, shown[0].ID)
+	pinned, err := c.Services().Views.PinView(ctx, thread.ID, shown[0].ID)
 	if err != nil {
 		t.Fatalf("pin view: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatalf("rejected data reached the panel: %s", panel.View.Data)
 	}
 
-	unpinned, err := threads.UnpinView(ctx, thread.ID, shown[0].ID)
+	unpinned, err := c.Services().Views.UnpinView(ctx, thread.ID, shown[0].ID)
 	if err != nil {
 		t.Fatalf("unpin view: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if view, err := c.store.ThreadView(ctx, thread.ID, shown[0].ID); err != nil || !strings.Contains(string(view.Data), "v0.9.22") {
 		t.Fatalf("an unpinned view was fed: %s, %v", view.Data, err)
 	}
-	_, err = threads.PinView(ctx, thread.ID, "view_00000000000000000000000000000000")
+	_, err = c.Services().Views.PinView(ctx, thread.ID, "view_00000000000000000000000000000000")
 	wantErr(t, "pin an unknown view", err, domain.ErrThreadViewNotFound)
 	if n := provider.requestCount(); n != calls {
 		t.Fatalf("the trigger called the model %d times", n-calls)

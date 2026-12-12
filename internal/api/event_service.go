@@ -28,16 +28,19 @@ type ArtifactSummary struct {
 type EventService struct {
 	store     core.SessionStore
 	artifacts core.ArtifactService
+	events    RunEventProjection
 }
 
 // eventPollInterval is how often a followed run's stream checks for new events.
 const eventPollInterval = 100 * time.Millisecond
 
-// NewEventService constructs an EventService backed by the given store.
-func NewEventService(store core.SessionStore, artifacts core.ArtifactService) *EventService {
+// NewEventService constructs an EventService backed by the given store; events
+// projects the events clients are shown.
+func NewEventService(store core.SessionStore, artifacts core.ArtifactService, events RunEventProjection) *EventService {
 	return &EventService{
 		store:     store,
 		artifacts: artifacts,
+		events:    events,
 	}
 }
 
@@ -49,7 +52,7 @@ func (s *EventService) LoadRunEventsAfter(ctx context.Context, runID string, aft
 	if err != nil {
 		return nil, fmt.Errorf("load run %s events: %w", runID, err)
 	}
-	events, err := projectLiveEvents(records)
+	events, err := projectLiveEvents(records, s.events)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +74,7 @@ func (s *EventService) LoadRunEventsForDetail(ctx context.Context, runID string)
 	if err != nil {
 		return nil, fmt.Errorf("load run %s events: %w", runID, err)
 	}
-	events, err := projectLiveEvents(records)
+	events, err := projectLiveEvents(records, s.events)
 	if err != nil {
 		return nil, err
 	}
@@ -135,13 +138,13 @@ func (s *EventService) Follow(ctx context.Context, runID string, afterSeq int64,
 
 // projectLiveEvents projects the records of the kinds clients are shown,
 // leaving out the calls of the plan tool, whose plans they get instead.
-func projectLiveEvents(records []core.EventRecord) ([]RunEvent, error) {
+func projectLiveEvents(records []core.EventRecord, projection RunEventProjection) ([]RunEvent, error) {
 	events := make([]RunEvent, 0, len(records))
 	for _, record := range records {
-		if !IsLiveRunEventKind(record.Kind) || planToolCall(record) {
+		if !projection.Live(record.Kind) || planToolCall(record) {
 			continue
 		}
-		event, err := ProjectRunEvent(record)
+		event, err := ProjectRunEvent(record, projection)
 		if err != nil {
 			return nil, fmt.Errorf("project persisted run event %d: %w", record.Sequence, err)
 		}

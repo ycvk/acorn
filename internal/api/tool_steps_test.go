@@ -17,7 +17,7 @@ import (
 func TestProjectToolCallEventsCarrySummaryNotOutput(t *testing.T) {
 	started, err := ProjectRunEvent(core.EventRecord{RunID: "run_1", Sequence: 5, Kind: "tool.call.started", Payload: map[string]any{
 		"tool_call_id": "call_1", "tool_name": "web_search", "arguments": `{"limit":5,"query":"  go 1.28\n release  "}`,
-	}})
+	}}, RuntimeEvents{})
 	if err != nil {
 		t.Fatalf("project started: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestProjectToolCallEventsCarrySummaryNotOutput(t *testing.T) {
 
 	succeeded, err := ProjectRunEvent(core.EventRecord{RunID: "run_1", Sequence: 6, Kind: "tool.call.succeeded", Payload: map[string]any{
 		"tool_call_id": "call_1", "tool_name": "web_search", "output": "secret search results",
-	}})
+	}}, RuntimeEvents{})
 	if err != nil {
 		t.Fatalf("project succeeded: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestProjectToolCallEventsCarrySummaryNotOutput(t *testing.T) {
 
 	failed, err := ProjectRunEvent(core.EventRecord{RunID: "run_1", Sequence: 7, Kind: "tool.call.failed", Payload: map[string]any{
 		"tool_call_id": "call_2", "tool_name": "web_fetch", "error": strings.Repeat("e", 400),
-	}})
+	}}, RuntimeEvents{})
 	if err != nil {
 		t.Fatalf("project failed: %v", err)
 	}
@@ -401,7 +401,7 @@ func TestPlanReachesClientsInPlaceOfItsCalls(t *testing.T) {
 		plan(7, map[string]any{"label": "读三篇文章", "status": "done", "note": "3/3"}, step("写汇总", "running")),
 	}
 
-	live, err := projectLiveEvents(events)
+	live, err := projectLiveEvents(events, RuntimeEvents{})
 	if err != nil {
 		t.Fatalf("project live events: %v", err)
 	}
@@ -437,7 +437,7 @@ func TestPlanReachesClientsInPlaceOfItsCalls(t *testing.T) {
 		{"steps": []any{step("读", "in_progress")}},
 		{"steps": "读"},
 	} {
-		if _, err := ProjectRunEvent(core.EventRecord{RunID: "run_1", Sequence: 9, Kind: core.EventPlanUpdated, Payload: payload}); !errors.Is(err, ErrClientProjectionFailed) {
+		if _, err := ProjectRunEvent(core.EventRecord{RunID: "run_1", Sequence: 9, Kind: core.EventPlanUpdated, Payload: payload}, RuntimeEvents{}); !errors.Is(err, ErrClientProjectionFailed) {
 			t.Fatalf("payload %v err = %v", payload, err)
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ycvk/acorn/internal/api"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -41,7 +41,7 @@ func runSettingsShow(ctx context.Context, args []string) error {
 			return err
 		}
 		if *jsonMode {
-			return printJSON(api.NewSettingsDTO(current))
+			return printJSON(oakapi.NewSettingsDTO(current))
 		}
 		text, err := renderSettings(current)
 		if err != nil {

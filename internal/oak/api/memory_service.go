@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -107,10 +109,10 @@ type CorrectMemoryRequest struct {
 // either to fact, insight or thought.
 func (s *MemoryService) List(ctx context.Context, kind, query string, limit int) (MemoryListResponse, error) {
 	if limit < 1 || limit > maxMemoryListLimit {
-		return MemoryListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRequest, maxMemoryListLimit)
+		return MemoryListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", kernel.ErrInvalidRequest, maxMemoryListLimit)
 	}
 	if kind != "" && kind != "fact" && kind != "insight" && kind != "thought" {
-		return MemoryListResponse{}, fmt.Errorf("%w: kind must be fact, insight or thought", ErrInvalidRequest)
+		return MemoryListResponse{}, fmt.Errorf("%w: kind must be fact, insight or thought", kernel.ErrInvalidRequest)
 	}
 	q := domain.MemoryQuery{Kind: kind, Query: strings.TrimSpace(query), Limit: limit + 1}
 	var (
@@ -201,10 +203,10 @@ func (s *MemoryService) Forget(ctx context.Context, id string) (MemoryForgetResp
 // Correct replaces a fact with the owner's wording and returns the new fact.
 func (s *MemoryService) Correct(ctx context.Context, id string, req CorrectMemoryRequest) (MemorySummaryDTO, error) {
 	if req.Revision < 1 {
-		return MemorySummaryDTO{}, fmt.Errorf("%w: revision must be a positive integer", ErrInvalidRequest)
+		return MemorySummaryDTO{}, fmt.Errorf("%w: revision must be a positive integer", kernel.ErrInvalidRequest)
 	}
 	if strings.TrimSpace(req.Content) == "" {
-		return MemorySummaryDTO{}, fmt.Errorf("%w: content is required", ErrInvalidRequest)
+		return MemorySummaryDTO{}, fmt.Errorf("%w: content is required", kernel.ErrInvalidRequest)
 	}
 	record, err := s.owner.CorrectForOwner(ctx, id, req.Revision, req.Content)
 	if err != nil {

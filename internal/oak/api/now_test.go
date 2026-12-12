@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -358,8 +359,8 @@ func TestReactToBriefingStory(t *testing.T) {
 		reaction domain.NewsReaction
 		want     error
 	}{
-		{41, "like", ErrInvalidRequest},
-		{41, "", ErrInvalidRequest},
+		{41, "like", kernel.ErrInvalidRequest},
+		{41, "", kernel.ErrInvalidRequest},
 		{7, domain.NewsReactionMore, domain.ErrNewsStoryNotFound},
 	} {
 		if err := now.ReactToStory(ctx, tc.story, tc.reaction); !errors.Is(err, tc.want) {

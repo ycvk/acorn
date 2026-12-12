@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 var liveRunEventKinds = []string{
@@ -27,27 +26,40 @@ var liveRunEventKinds = []string{
 	"tool.call.started",
 	"tool.call.succeeded",
 	"tool.call.failed",
-	"view.shown",
-	"view.updated",
 	core.EventSubRunUpdated,
 	core.EventPlanUpdated,
 }
 
-// IsLiveRunEventKind reports whether kind is part of the /v1 mobile live contract.
-func IsLiveRunEventKind(kind string) bool {
+// RunEventProjection says which run events clients are shown and what each
+// shows.
+type RunEventProjection interface {
+	Live(kind string) bool
+	Data(kind string, payload map[string]any) (any, error)
+}
+
+// RuntimeEvents is the projection of the events the runtime records.
+type RuntimeEvents struct{}
+
+// Live reports whether clients are shown events of kind.
+func (RuntimeEvents) Live(kind string) bool {
 	return slices.Contains(liveRunEventKinds, kind)
 }
 
-// ProjectRunEvent converts an EventRecord into the /v1 client run event contract.
-func ProjectRunEvent(record core.EventRecord) (RunEvent, error) {
+// Data maps a live event kind and payload to a typed client data struct.
+func (RuntimeEvents) Data(kind string, payload map[string]any) (any, error) {
+	return runEventData(kind, payload)
+}
+
+// ProjectRunEvent converts an EventRecord into the client run event contract.
+func ProjectRunEvent(record core.EventRecord, projection RunEventProjection) (RunEvent, error) {
 	payload, ok := record.Payload.(map[string]any)
 	if !ok {
 		return RunEvent{}, projectionError("run event payload must be object: run_id=%s sequence=%d kind=%s", record.RunID, record.Sequence, record.Kind)
 	}
-	if !IsLiveRunEventKind(record.Kind) {
+	if !projection.Live(record.Kind) {
 		return RunEvent{}, projectionError("event %q is diagnostic-only and not part of the live client contract", record.Kind)
 	}
-	data, err := ProjectRunEventData(record.Kind, payload)
+	projected, err := projection.Data(record.Kind, payload)
 	if err != nil {
 		return RunEvent{}, err
 	}
@@ -57,12 +69,13 @@ func ProjectRunEvent(record core.EventRecord) (RunEvent, error) {
 		Seq:     record.Sequence,
 		TS:      record.CreatedAt,
 		Type:    record.Kind,
-		Data:    data,
+		Data:    projected,
 	}, nil
 }
 
-// ProjectRunEventData maps an event kind and payload to a typed client data struct.
-func ProjectRunEventData(kind string, payload map[string]any) (any, error) {
+// runEventData maps a live event kind and payload to a typed client data
+// struct.
+func runEventData(kind string, payload map[string]any) (any, error) {
 	switch kind {
 	case "run.started":
 		return RunStartedData{Input: topLevelString(payload, "input")}, nil
@@ -105,22 +118,8 @@ func ProjectRunEventData(kind string, payload map[string]any) (any, error) {
 			ToolCallID: topLevelString(payload, "tool_call_id"),
 			ToolName:   topLevelString(payload, "tool_name"),
 			Summary:    toolCallSummary(topLevelString(payload, "arguments")),
-			Error:      clip(topLevelString(payload, "error"), toolCallErrorRunes),
+			Error:      Clip(topLevelString(payload, "error"), toolCallErrorRunes),
 		}, nil
-	case "view.shown", "view.updated":
-		value, ok := objectField(payload, "view")
-		if !ok {
-			return nil, projectionError("%s payload missing view object", kind)
-		}
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, projectionError("%s view: %v", kind, err)
-		}
-		var view domain.ViewData
-		if err := json.Unmarshal(raw, &view); err != nil {
-			return nil, projectionError("%s view: %v", kind, err)
-		}
-		return domain.ViewShownData{View: view}, nil
 	case core.EventSubRunUpdated:
 		update := core.SubRunUpdate{
 			Task: topLevelInt(payload, "task"), Attempt: topLevelInt(payload, "attempt"), State: topLevelString(payload, "state"),
@@ -153,9 +152,9 @@ const (
 func projectSubRun(update core.SubRunUpdate) SubRunData {
 	return SubRunData{
 		Task: update.Task, Attempt: update.Attempt, State: update.State,
-		Objective: clip(compactWhitespace(update.Objective), subRunObjectiveRunes),
-		Summary:   clip(strings.TrimSpace(update.Summary), subRunSummaryRunes),
-		Error:     clip(update.Error, toolCallErrorRunes),
+		Objective: Clip(CompactWhitespace(update.Objective), subRunObjectiveRunes),
+		Summary:   Clip(strings.TrimSpace(update.Summary), subRunSummaryRunes),
+		Error:     Clip(update.Error, toolCallErrorRunes),
 	}
 }
 

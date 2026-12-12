@@ -56,7 +56,7 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		toolCallChunk("mark", "update_view", map[string]any{"view_id": viewID, "title": "读完之后（已整理）"}),
 		textReply("整理好了"),
 	)
-	runs := c.Services().Runs
+	runs := c.Services().Views
 	press := func(viewID string, req views.ActionRequest) error {
 		_, err := runs.SendViewAction(ctx, thread.ID, viewID, req)
 		return err

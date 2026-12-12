@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -77,9 +78,9 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) domain.NewsStory
 }
 
 // sendStoryMessage sends the owner's first ask about a story under clientID.
-func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent domain.StoryIntent, clientID string) *api.StoryMessageResult {
+func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent domain.StoryIntent, clientID string) *oakapi.StoryMessageResult {
 	t.Helper()
-	sent, err := c.Services().Runs.SendStoryMessage(context.Background(), storyID, intent, clientID)
+	sent, err := c.Services().Stories.SendStoryMessage(context.Background(), storyID, intent, clientID)
 	if err != nil {
 		t.Fatalf("ask %s about story %d: %v", intent, storyID, err)
 	}
@@ -89,7 +90,7 @@ func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent domain.S
 	return sent
 }
 
-func cardStory(t *testing.T, c *Container) api.NowBriefingStoryDTO {
+func cardStory(t *testing.T, c *Container) oakapi.NowBriefingStoryDTO {
 	t.Helper()
 	now := loadNow(t, c)
 	if now.Briefing == nil || len(now.Briefing.Stories) != 1 {

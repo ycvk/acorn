@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/runtime"
 )
 
@@ -70,45 +69,6 @@ func (noThreadFiles) OpenThreadFile(_ context.Context, _, fileID string) (core.T
 
 func (noThreadFiles) OwnerThreadFileIDs(context.Context) ([]string, error) { return nil, nil }
 
-// noThreadViews is a thread view store holding no views.
-type noThreadViews struct{}
-
-func (noThreadViews) ThreadViews(context.Context, string) ([]domain.ThreadView, error) {
-	return nil, nil
-}
-
-func (noThreadViews) ThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
-	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
-}
-
-func (noThreadViews) SendViewAction(context.Context, domain.ViewActionWrite) (core.SessionMessageRecord, domain.ViewAction, error) {
-	return core.SessionMessageRecord{}, domain.ViewAction{}, errors.New("no thread views in this test")
-}
-
-func (noThreadViews) PinThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
-	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
-}
-
-func (noThreadViews) UnpinThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
-	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
-}
-
-type noStories struct{}
-
-func (noStories) NewsStory(_ context.Context, id int64) (domain.NewsStory, error) {
-	return domain.NewsStory{}, fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, id)
-}
-
-func (noStories) BriefingStoryTitle(context.Context, int64) (string, error) { return "", nil }
-
-func (noStories) SendStoryMessage(context.Context, domain.StoryMessageWrite) (core.SessionMessageRecord, error) {
-	return core.SessionMessageRecord{}, errors.New("no stories in this test")
-}
-
-func (noStories) WriteStoryPiece(context.Context, domain.StoryPieceWrite) (core.SessionMessageRecord, error) {
-	return core.SessionMessageRecord{}, errors.New("no stories in this test")
-}
-
 type noSubRuns struct{}
 
 func (noSubRuns) SubRunsOf(context.Context, []string) (map[string][]core.SubRun, error) {
@@ -117,7 +77,7 @@ func (noSubRuns) SubRunsOf(context.Context, []string) (map[string][]core.SubRun,
 
 func newClientHotPathServices(stub *hotPathFixture) (*ThreadService, *RunService, *EventService) {
 	store := &hotPathStore{stub: stub}
-	threads, err := NewThreadService(store, noThreadFiles{}, noThreadViews{}, noStories{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20)
+	threads, err := NewThreadService(store, noThreadFiles{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20)
 	if err != nil {
 		panic(err)
 	}
@@ -126,7 +86,7 @@ func newClientHotPathServices(stub *hotPathFixture) (*ThreadService, *RunService
 		panic(err)
 	}
 	runs := NewRunService(store, threads, stub.executeRun, controller)
-	events := NewEventService(store, store)
+	events := NewEventService(store, store, RuntimeEvents{})
 	return threads, runs, events
 }
 

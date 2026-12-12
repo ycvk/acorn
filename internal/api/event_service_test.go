@@ -28,7 +28,7 @@ func (s eventLoadFailureStore) LoadEventsAfter(context.Context, string, int64) (
 
 func TestEventServiceReportsStoreFailuresAsStoreErrors(t *testing.T) {
 	storeErr := errors.New("disk I/O error")
-	service := NewEventService(eventLoadFailureStore{err: storeErr}, nil)
+	service := NewEventService(eventLoadFailureStore{err: storeErr}, nil, RuntimeEvents{})
 
 	_, afterErr := service.LoadRunEventsAfter(context.Background(), "run_1", 0)
 	_, detailErr := service.LoadRunEventsForDetail(context.Background(), "run_1")
@@ -43,13 +43,13 @@ func TestEventServiceReportsStoreFailuresAsStoreErrors(t *testing.T) {
 }
 
 func TestModelUsageIsDiagnostic(t *testing.T) {
-	if IsLiveRunEventKind("model.usage") {
+	if (RuntimeEvents{}).Live("model.usage") {
 		t.Fatal("usage must not change the live event contract")
 	}
 }
 
 func TestAnEventThatCannotBeShownSaysSoOnce(t *testing.T) {
-	_, err := projectLiveEvents([]core.EventRecord{{RunID: "run_1", Sequence: 7, Kind: "run.started", Payload: []any{1}}})
+	_, err := projectLiveEvents([]core.EventRecord{{RunID: "run_1", Sequence: 7, Kind: "run.started", Payload: []any{1}}}, RuntimeEvents{})
 	if !errors.Is(err, ErrClientProjectionFailed) || strings.Count(err.Error(), ErrClientProjectionFailed.Error()) != 1 {
 		t.Fatalf("err = %v, want the projection failure named once", err)
 	}

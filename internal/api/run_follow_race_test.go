@@ -48,7 +48,7 @@ func (s *finishingRunStore) LoadEventsAfter(_ context.Context, runID string, aft
 func TestFollowSendsTheTerminalEventOfARunThatFinishesBetweenPolls(t *testing.T) {
 	store := &finishingRunStore{}
 	var kinds []string
-	err := NewEventService(store, nil).Follow(context.Background(), "run_1", 0, func(event RunEvent) error {
+	err := NewEventService(store, nil, RuntimeEvents{}).Follow(context.Background(), "run_1", 0, func(event RunEvent) error {
 		kinds = append(kinds, event.Type)
 		return nil
 	})

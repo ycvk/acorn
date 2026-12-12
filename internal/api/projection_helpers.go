@@ -91,7 +91,7 @@ func toolCallSummary(arguments string) string {
 	}
 	for _, key := range toolCallSummaryKeys {
 		if value := topLevelString(args, key); value != "" {
-			return clip(compactWhitespace(value), toolCallSummaryRunes)
+			return Clip(CompactWhitespace(value), toolCallSummaryRunes)
 		}
 	}
 	return ""
@@ -219,7 +219,8 @@ func deliverText(d skills.Deliver) string {
 	return "wait for the morning briefing"
 }
 
-func clip(value string, limit int) string {
+// Clip cuts value to limit runes, marking the cut.
+func Clip(value string, limit int) string {
 	runes := []rune(value)
 	if len(runes) <= limit {
 		return value

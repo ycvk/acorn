@@ -92,7 +92,7 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	}
 	clock.Set(start.Add(5 * time.Minute))
 	provider.add(toolCallChunk("call_recall", "recall", map[string]any{"query": "早上喝咖啡", "from": "2026-10-01T00:00:00Z", "to": "2026-10-12T00:00:00Z", "as_of": "2026-10-11T08:05:00Z", "known_at": "2026-10-11T08:05:00Z"}), textReply("是的，你每天早上喝咖啡。"))
-	pressed, err := c.Services().Runs.SendViewAction(ctx, thread, shown[0].ID, views.ActionRequest{ComponentID: "ask"})
+	pressed, err := c.Services().Views.SendViewAction(ctx, thread, shown[0].ID, views.ActionRequest{ComponentID: "ask"})
 	if err != nil {
 		t.Fatal(err)
 	}

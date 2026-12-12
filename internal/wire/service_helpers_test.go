@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -59,7 +61,7 @@ func sendMessageAs(t *testing.T, c *Container, threadID, clientID, input string,
 // threadMessages is a thread's messages and the owner messages that wait
 // for its run.
 type threadMessages struct {
-	Items  []api.Message
+	Items  []oakapi.Message
 	Queued []api.QueuedMessage
 }
 
@@ -67,12 +69,11 @@ type threadMessages struct {
 func listMessages(t *testing.T, c *Container, threadID string) threadMessages {
 	t.Helper()
 	ctx := context.Background()
-	threads := c.Services().Threads
-	items, err := threads.ListMessages(ctx, threadID, 100)
+	items, err := c.Services().Views.ListMessages(ctx, threadID, 100)
 	if err != nil {
 		t.Fatalf("messages of %s: %v", threadID, err)
 	}
-	queued, err := threads.QueuedMessages(ctx, threadID)
+	queued, err := c.Services().Threads.QueuedMessages(ctx, threadID)
 	if err != nil {
 		t.Fatalf("queued messages of %s: %v", threadID, err)
 	}

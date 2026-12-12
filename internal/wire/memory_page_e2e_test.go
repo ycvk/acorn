@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -39,7 +41,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	insight := insights[0]
 
 	memories := c.Services().Memories
-	list := func(kind, query string, limit int) api.MemoryListResponse {
+	list := func(kind, query string, limit int) oakapi.MemoryListResponse {
 		t.Helper()
 		listed, err := memories.List(ctx, kind, query, limit)
 		if err != nil {
@@ -47,7 +49,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		}
 		return listed
 	}
-	read := func(id string) api.MemoryDetailDTO {
+	read := func(id string) oakapi.MemoryDetailDTO {
 		t.Helper()
 		detail, err := memories.Get(ctx, id)
 		if err != nil {
@@ -82,13 +84,13 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		t.Fatalf("insight based_on = %+v", detail.BasedOn)
 	}
 
-	_, err = memories.Correct(ctx, insight.ID, api.CorrectMemoryRequest{Revision: 1, Content: "不需要提神"})
+	_, err = memories.Correct(ctx, insight.ID, oakapi.CorrectMemoryRequest{Revision: 1, Content: "不需要提神"})
 	wantErr(t, "correct an insight", err, domain.ErrMemoryNotFact)
-	_, err = memories.Correct(ctx, fact.ID, api.CorrectMemoryRequest{Revision: 7, Content: "我现在只喝茶"})
+	_, err = memories.Correct(ctx, fact.ID, oakapi.CorrectMemoryRequest{Revision: 7, Content: "我现在只喝茶"})
 	wantErr(t, "correct a fact at a stale revision", err, core.ErrMemoryConflict)
-	_, err = memories.Correct(ctx, fact.ID, api.CorrectMemoryRequest{Revision: 1, Content: "  "})
+	_, err = memories.Correct(ctx, fact.ID, oakapi.CorrectMemoryRequest{Revision: 1, Content: "  "})
 	wantErr(t, "correct a fact to blank", err, api.ErrInvalidRequest)
-	corrected, err := memories.Correct(ctx, fact.ID, api.CorrectMemoryRequest{Revision: 1, Content: "我现在只喝茶"})
+	corrected, err := memories.Correct(ctx, fact.ID, oakapi.CorrectMemoryRequest{Revision: 1, Content: "我现在只喝茶"})
 	if err != nil {
 		t.Fatalf("correct: %v", err)
 	}
@@ -130,7 +132,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	}
 }
 
-func memoryIDs(list api.MemoryListResponse) []string {
+func memoryIDs(list oakapi.MemoryListResponse) []string {
 	ids := make([]string, 0, len(list.Memories))
 	for _, memory := range list.Memories {
 		ids = append(ids, memory.ID)

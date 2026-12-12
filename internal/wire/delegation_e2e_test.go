@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 )
@@ -224,7 +226,7 @@ func TestDelegatedWorkReportsBeforeTheRunEnds(t *testing.T) {
 		if record.Kind != core.EventSubRunUpdated {
 			continue
 		}
-		event, err := api.ProjectRunEvent(record)
+		event, err := api.ProjectRunEvent(record, oakapi.Events{})
 		if err != nil {
 			t.Fatalf("project %s: %v", record.Kind, err)
 		}

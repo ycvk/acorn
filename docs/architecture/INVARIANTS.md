@@ -94,12 +94,12 @@
 - **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `PersonaService` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
   - `internal/store/store_persona_test.go`
   - `internal/oak/presence/presence_test.go`
-  - `internal/api/persona_service_test.go`
+  - `internal/oak/api/persona_service_test.go`
   - `internal/wire/persona_e2e_test.go`
 - **称呼只由 owner 设置**：Acorn 怎么称呼 owner 存在 SQLite 的 `owner` 表，去掉首尾空白后至多 40 个字、不含控制字符，空表示没有称呼。owner 经 `OwnerService` 与 `acorn owner set` 设置，agent 没有写称呼的工具。每个 run 开始时与每次记忆抽取时读当前称呼：前者写进 Instruction，后者用它写关于 owner 的事实，没有称呼时写成 owner。配置不读 `owner.name`，写了按未知字段拒绝。
   - `internal/store/store_owner_test.go`
   - `internal/oak/presence/owner_test.go`
-  - `internal/api/owner_service_test.go`
+  - `internal/oak/api/owner_service_test.go`
   - `internal/wire/owner_e2e_test.go`
   - `internal/oak/memory/extraction_dedup_test.go`
   - `internal/config/config_load_test.go`
@@ -129,7 +129,7 @@
   - `internal/oak/memory/portrait_test.go`
   - `internal/oak/wake/thinking_test.go`
   - `internal/oak/agent/memory_context_test.go`
-  - `internal/api/portrait_service_test.go`
+  - `internal/oak/api/portrait_service_test.go`
 - **事实修订保留历史，来源排除约束所有读取**：精确证据引用、revision CAS、known_at 与 as_of 分离；更正使派生认识待复核。遗忘按独立证据判断：当前 revision 引用被排除来源（整体或片段匹配）的记录，去掉这些证据后仍有未排除的支持证据时写一个新 revision（证据、只由被排除证据提及的实体与别名、根来源重算，reason 为 `evidence excluded by owner`，入队 embed），否则整条排除并沿 derives_from 级联；被剥离的存活记录不级联，其派生认识标 needs_review 并入队 consolidate。旧 revision 仍引用被排除来源，`memoryRevisionVisibility` 让历史读取、向量与别名看不到它；整合经记忆视图读来源，无法把剥离的证据加回来。遗忘事务同时处理来源片段、向量和摘要。run 的回复与工具结果派生自模型读到的来源：本对话的历史、预算内留下的 recall 与本 run 的来源，它们写进快照引用。来源的整体排除传给由它派生的全部来源；片段排除只传给在排除之前读过它的 run 派生的来源，之后写成的派生来源与线程摘要读到的是去掉片段的正文，照常可读。旧 worker、checkpoint 与模型输入受 epoch 约束。确认前等待在排除之前读过被排除内容的在途 run 退出。
   - `internal/store/memory_contract_test.go`
   - `internal/store/memory_state_test.go`
@@ -188,7 +188,7 @@
   - `internal/store/store_knowledge_test.go`
   - `internal/oak/agent/knowledge_tools_test.go`
 - **删除笔记是 owner 的遗忘请求**：`KnowledgeService.DeleteNote` 先读出当前 revision，以 owner 请求排除该路径每个 revision 的记忆来源及其派生记录，经遗忘屏障等用过它们的 run 结束，再按读到的 revision 删除笔记、全部 revision 与搜索索引；期间笔记被改过则以 `domain.ErrKnowledgeConflict` 失败，再删一次会连新 revision 一起遗忘。记忆来源保留，排除持续生效。agent 没有删除笔记的工具。
-  - `internal/api/knowledge_service_test.go`
+  - `internal/oak/api/knowledge_service_test.go`
   - `internal/store/store_knowledge_test.go`
   - `internal/wire/note_delete_e2e_test.go`
 
@@ -244,9 +244,10 @@
 
 ## 服务与投影
 
-- **界面只拿到投影**：界面在进程内调用 `internal/api` 的服务，run 事件只经 `projection.go` 投影为 RunEvent。投影逻辑在 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`。
+- **界面只拿到投影**：界面在进程内调用 `internal/api` 与 `internal/oak/api` 的服务，run 事件只经 `projection.go` 投影为 RunEvent：内核的投影认 runtime 记下的事件，产品的投影先认视图事件，其余交给内核。投影逻辑在 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`。
   - `tests/architecture/client_projection_boundary_test.go`
   - `internal/api/projection_test.go`
+  - `internal/oak/api/projection_test.go`
 - **子 run 的进展随父 run 的事件到达界面**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，界面拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
   - `internal/store/store_sub_runs_test.go`
   - `internal/api/projection_test.go`
@@ -261,7 +262,7 @@
   - `internal/api/projection_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
 - **此刻页只读后端事实，改动与 agent 同路**：`NowService.Load` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个读取失败。`CancelCommitment` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 `domain.ErrCommitmentEnded`；`PauseWatch`/`ResumeWatch` 与 `watch_update` 共用 `domain.Watch.Pause`/`Resume`。`StopGoal` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不通知；`CancelFollowUp` 取消任一对话里等待中的跟进；不存在时返回对应的 not found 错误，目标已结束或跟进不在等待时返回 `domain.ErrGoalEnded` / `domain.ErrFollowUpNotWaiting`。
-  - `internal/api/now_test.go`
+  - `internal/oak/api/now_test.go`
   - `internal/store/store_follow_ups_test.go`
   - `internal/wire/now_acceptance_e2e_test.go`
 - **技能页只读后端事实**：`SkillService.Overview` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；界面只渲染。
@@ -277,13 +278,14 @@
   - `internal/oak/agent/views_tool_test.go`
   - `internal/store/thread_views_test.go`
   - `internal/wire/thread_views_e2e_test.go`
-- **视图动作是 owner 的一条消息，只发一次**：界面经 `RunService.SendViewAction` 只发组件 id、List 里的位置与选中的选项 id，后端从存着的视图解析动作：不是 `Button` 或 `ChoicePicker` 的组件、位置不对、不在声明里的选项、单选时选了多个都以 `views.ErrInvalidAction` 拒绝，动作名、选项文字与 context 都取自视图。登记动作与写 owner 消息在同一事务里，主键是（视图, 组件 id 加位置），重复发不多写消息：消息已有 run 时返回 `domain.ErrViewActionTaken`、不多起 run，消息的 run 没能起来（消息没有 run）时在这条消息上起 run；之后按 owner 发消息的规则起 run，模型在这条消息旁看到视图 id、组件、动作名、选项与 context。`update_view` 只能改本对话的视图，整个视图重新校验，写 `view.updated` 事件，已发的动作保留；删除对话一并删除动作。
+  - `internal/oak/api/views_test.go`
+- **视图动作是 owner 的一条消息，只发一次**：界面经 `ViewService.SendViewAction` 只发组件 id、List 里的位置与选中的选项 id，后端从存着的视图解析动作：不是 `Button` 或 `ChoicePicker` 的组件、位置不对、不在声明里的选项、单选时选了多个都以 `views.ErrInvalidAction` 拒绝，动作名、选项文字与 context 都取自视图。登记动作与写 owner 消息在同一事务里，主键是（视图, 组件 id 加位置），重复发不多写消息：消息已有 run 时返回 `domain.ErrViewActionTaken`、不多起 run，消息的 run 没能起来（消息没有 run）时在这条消息上起 run；之后按 owner 发消息的规则起 run，模型在这条消息旁看到视图 id、组件、动作名、选项与 context。`update_view` 只能改本对话的视图，整个视图重新校验，写 `view.updated` 事件，已发的动作保留；删除对话一并删除动作。
   - `internal/oak/views/actions_test.go`
   - `internal/oak/agent/notes_test.go`
   - `internal/store/thread_views_test.go`
   - `internal/oak/agent/views_tool_test.go`
   - `internal/wire/thread_view_actions_e2e_test.go`
-- **面板只由 owner 固定，触发器数据只喂给固定的视图**：固定与取消固定只经 owner 调用的 `ThreadService.PinView`/`UnpinView`；此刻页的 `panels` 按固定时间列出，删除对话一并去掉。`show_view` 的 `source` 必须是在用技能的触发器。触发器的输出行是事件或 `{"view_data": {...}}`，其余失败；`view_data` 只替换以该触发器为 source 且仍固定、组件未变的视图的数据，先按组件完整校验（路径、行宽、链接 policy、图片），不调用模型；画不出的数据不写入，这次运行记为失败，同次输出的事件照常登记。
+- **面板只由 owner 固定，触发器数据只喂给固定的视图**：固定与取消固定只经 owner 调用的 `ViewService.PinView`/`UnpinView`；此刻页的 `panels` 按固定时间列出，删除对话一并去掉。`show_view` 的 `source` 必须是在用技能的触发器。触发器的输出行是事件或 `{"view_data": {...}}`，其余失败；`view_data` 只替换以该触发器为 source 且仍固定、组件未变的视图的数据，先按组件完整校验（路径、行宽、链接 policy、图片），不调用模型；画不出的数据不写入，这次运行记为失败，同次输出的事件照常登记。
   - `internal/skills/manifest_test.go`
   - `internal/oak/views/panels_test.go`
   - `internal/store/thread_views_test.go`
@@ -379,18 +381,18 @@
 - **早安卡挑中的事件按链接记下，owner 的反馈跟着事件走**：每次检查时，wake 调度器取 14 天内成功、还没记下的早安卡，从回复里读挑中的事件：新闻板块（板块名的 `## ` 小标题）下每条编号行取第一个指向候选事件条目的链接（片段与末尾的 `/` 不计，没有查询串的链接也指向去掉查询串后地址相同的条目；几件事件共用这个地址时，按这一行的粗体标题与事件及其条目标题的重合挑一件，没挑过的优先），同一事件只记一次；`## 今日关注` 下以 `第 N 条` 开头的行把编号 N 的事件标为今日关注。没有能对上的链接的新闻行与编号不存在的关注行计为对不上，条数随记录保存并写一条警告日志，不进早安卡。每份早安卡只记一次（按 run 认领），记下事件 id、所在板块、粗体标题、其后的一句话、链接、是否今日关注与事件条目的来源；此刻页的早安卡按顺序带上它们、各自条目来源的信源名与 owner 当前的反馈，没记下时为空。owner 经 `NowService.ReactToStory`（`more` 或 `less`，其余以 `api.ErrInvalidRequest` 拒绝）与 `NowService.ClearStoryReaction` 设置或取消反馈，不起 run；每个事件至多一条，后设的覆盖先设的，记下时间与事件当时的板块、标题与条目来源，事件不存在时 404。反馈与挑中记录保留 30 天，删除早安卡所在对话时挑中记录随之删除，反馈保留。
   - `internal/oak/wake/news_test.go`
   - `internal/store/store_news_reactions_test.go`
-  - `internal/api/now_test.go`
+  - `internal/oak/api/now_test.go`
   - `internal/wire/news_acceptance_e2e_test.go`
 - **今日关注的事各写一篇短文，早安卡等它们写完再通知**：一份早安卡记下挑中的事件后，调度器以条件更新认领它的短文（`briefing_picks.pieces_at`），只认领一次；早安卡写完超过 12 小时才被认领时不起短文。认领后为每件今日关注的事在它的对话里（没有就以早安卡写的标题新建）写一条 wake 消息 `[piece <日期>] <标题>` 并起 run，同一事务登记 `news_story_messages`（意图 `piece`）与事件快照；这个 run 不是 owner 的，也不计入自主唤醒。事件已清理或对话里有 run 在运行、等审批时这件事没有短文，只写警告日志；其他起 run 的失败由这次检查报出，都不重试。模型在 wake 消息旁看到写法（发生了什么、背景、各方说法、接下来看什么四段与来源，说法注明出处，四段合计约 1200 字、不超过 1800 字）和标为外部数据的快照。此刻页的早安卡事件带上 `piece`：早安卡记下之后为这件事写的最新一条 `piece` 消息所起的 run，运行中为 `writing`，成功且有回复为 `ready` 并带全文与完成时间，其余（没起成、失败、被停止、等审批、没有回复）为 `failed`。通知以条件更新认领（`pushed_at`），只通知一次：到了 owner 设定的早安卡时间，且没有短文在 `writing` 或早安卡写完已满 5 分钟时发出。标题 `早安`，正文是 `## 今日关注` 按顺序指向的新闻行的粗体标题，没有今日关注时是前三段各自的第一行，`## 需要你处理` 有内容时再加它的第一行，每行去掉编号、粗体、行内代码标记与链接，至多 60 字；回复里没有 `## ` 小标题时不通知，这一次检查报错；通知失败只写日志。没有通知出口时不通知。`ThreadService.ListThreads` 不列出登记过 `piece` 消息而没有 owner 消息的对话。
   - `internal/oak/wake/briefing_pieces_test.go`
   - `internal/oak/wake/news_test.go`
   - `internal/store/store_briefing_pieces_test.go`
-  - `internal/api/story_messages_test.go`
-  - `internal/api/now_test.go`
+  - `internal/oak/api/story_messages_test.go`
+  - `internal/oak/api/now_test.go`
   - `internal/oak/agent/notes_test.go`
-- **从早安卡的事件发出的消息进这件事的对话**：`RunService.SendStoryMessage`（意图 `discuss` 与 `follow`）在同一事务里找这件事最新的对话（没有就新建）、写 owner 消息「展开讲讲：<标题>」或「持续跟进：<标题>」，标题与新对话的标题取最近一份挑中它的早安卡写的标题，没进过早安卡时取事件标题；并登记消息、对话、事件、意图与发消息时的事件快照（板块、标题、摘要、最新进展与至多 10 条最新条目的来源、标题、链接和时间）；之后按 owner 发消息的规则起 run。事件不存在时返回 `domain.ErrNewsStoryNotFound`，对话里有 run 在运行或等待审批时（与 owner 发消息时排队的判断相同）返回 `core.ErrThreadBusy` 且不写消息。请求带界面给的 `client_id`，与消息一同记下；以同一 `client_id` 再问时不写消息，先于忙碌判断回答这条消息：已有 run 时返回它（`Repeat`），run 没能起来时在它上面起 run。模型在这条消息旁看到意图与快照，快照标为外部数据；跟进时要求建一个没有 outcome、以这条消息为来源的关切，复查时间设在第二天开始。事件清理后快照保留；删除对话一并删除这些登记，之后再从事件发消息会新建对话。此刻页的早安卡事件带上这件事的对话与 `following`：那个对话里有可见的 active 或 waiting 关切。
+- **从早安卡的事件发出的消息进这件事的对话**：`StoryService.SendStoryMessage`（意图 `discuss` 与 `follow`）在同一事务里找这件事最新的对话（没有就新建）、写 owner 消息「展开讲讲：<标题>」或「持续跟进：<标题>」，标题与新对话的标题取最近一份挑中它的早安卡写的标题，没进过早安卡时取事件标题；并登记消息、对话、事件、意图与发消息时的事件快照（板块、标题、摘要、最新进展与至多 10 条最新条目的来源、标题、链接和时间）；之后按 owner 发消息的规则起 run。事件不存在时返回 `domain.ErrNewsStoryNotFound`，对话里有 run 在运行或等待审批时（与 owner 发消息时排队的判断相同）返回 `core.ErrThreadBusy` 且不写消息。请求带界面给的 `client_id`，与消息一同记下；以同一 `client_id` 再问时不写消息，先于忙碌判断回答这条消息：已有 run 时返回它（`Repeat`），run 没能起来时在它上面起 run。模型在这条消息旁看到意图与快照，快照标为外部数据；跟进时要求建一个没有 outcome、以这条消息为来源的关切，复查时间设在第二天开始。事件清理后快照保留；删除对话一并删除这些登记，之后再从事件发消息会新建对话。此刻页的早安卡事件带上这件事的对话与 `following`：那个对话里有可见的 active 或 waiting 关切。
   - `internal/store/store_news_story_messages_test.go`
-  - `internal/api/story_messages_test.go`
+  - `internal/oak/api/story_messages_test.go`
   - `internal/oak/agent/notes_test.go`
   - `internal/oak/domain/story_message_test.go`
   - `internal/wire/story_follow_acceptance_e2e_test.go`

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -284,9 +286,9 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if picked.Piece == nil || picked.Piece.FinishedAt == nil {
 		t.Fatalf("picked story = %+v, piece %+v", picked, picked.Piece)
 	}
-	want := api.NowBriefingStoryDTO{StoryID: picked.StoryID, Section: "国内要闻", Title: "国务院常务会议", Summary: "部署民生工作。", URL: "http://news.test/n/国务院常务会议",
+	want := oakapi.NowBriefingStoryDTO{StoryID: picked.StoryID, Section: "国内要闻", Title: "国务院常务会议", Summary: "部署民生工作。", URL: "http://news.test/n/国务院常务会议",
 		Sources: []string{"中新网要闻"}, Focus: true, ThreadID: storyThread,
-		Piece: &api.NowStoryPieceDTO{Status: "ready", RunID: pieceRun.RunID, Body: pieceReply, FinishedAt: picked.Piece.FinishedAt}}
+		Piece: &oakapi.NowStoryPieceDTO{Status: "ready", RunID: pieceRun.RunID, Body: pieceReply, FinishedAt: picked.Piece.FinishedAt}}
 	if !reflect.DeepEqual(picked, want) {
 		t.Fatalf("picked story = %+v, piece %+v", picked, picked.Piece)
 	}

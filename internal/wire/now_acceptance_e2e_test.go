@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -130,7 +131,7 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 	}
 }
 
-func loadNow(t *testing.T, c *Container) api.NowResponse {
+func loadNow(t *testing.T, c *Container) oakapi.NowResponse {
 	t.Helper()
 	now, err := c.Services().Now.Load(context.Background())
 	if err != nil {

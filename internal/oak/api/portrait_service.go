@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
@@ -74,7 +76,7 @@ func (s *PortraitService) Get(ctx context.Context) (PortraitDTO, error) {
 				return PortraitDTO{}, err
 			}
 			dto.Evidence = append(dto.Evidence, PortraitEvidenceDTO{
-				Excerpt:    clip(compactWhitespace(source.Content), portraitExcerptRunes),
+				Excerpt:    kernel.Clip(kernel.CompactWhitespace(source.Content), portraitExcerptRunes),
 				SourceKind: source.Kind,
 				ThreadID:   source.SessionID,
 				RecordedAt: source.RecordedAt.UTC(),

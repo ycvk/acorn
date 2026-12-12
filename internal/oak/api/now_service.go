@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
+
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/wake"
@@ -313,7 +315,7 @@ func (s *NowService) changeWatch(ctx context.Context, id int64, change func(doma
 // ReactToStory records the owner's reaction to a story a briefing picked.
 func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction domain.NewsReaction) error {
 	if !reaction.Valid() {
-		return fmt.Errorf("%w: reaction must be more or less", ErrInvalidRequest)
+		return fmt.Errorf("%w: reaction must be more or less", kernel.ErrInvalidRequest)
 	}
 	return s.store.ReactToNewsStory(ctx, storyID, reaction, "", s.clock())
 }

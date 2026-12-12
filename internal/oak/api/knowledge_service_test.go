@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	kernel "github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
@@ -82,7 +83,7 @@ func TestKnowledgeNotesAreListedSearchedAndRead(t *testing.T) {
 		t.Fatalf("list prefix %q limit %d = %+v, %v", kf.prefix, kf.limit, listed, err)
 	}
 	for _, limit := range []int{0, maxKnowledgeListLimit + 1} {
-		if _, err := notes.ListNotes(ctx, "", "", limit); !errors.Is(err, ErrInvalidRequest) {
+		if _, err := notes.ListNotes(ctx, "", "", limit); !errors.Is(err, kernel.ErrInvalidRequest) {
 			t.Fatalf("limit %d err = %v", limit, err)
 		}
 	}

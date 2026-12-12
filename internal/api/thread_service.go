@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // threadForgetter forgets a conversation the owner deletes.
@@ -25,8 +24,6 @@ type threadForgetter interface {
 type ThreadService struct {
 	store     core.SessionStore
 	files     core.ThreadFiles
-	views     threadViewStore
-	stories   threadStoryStore
 	subRuns   threadSubRunStore
 	forgetter threadForgetter
 	barrier   func(context.Context, core.MemoryExclusion, string) error
@@ -39,34 +36,14 @@ type threadSubRunStore interface {
 	SubRunsOf(ctx context.Context, parentRunIDs []string) (map[string][]core.SubRun, error)
 }
 
-// threadViewStore keeps the views runs showed in a thread and the actions
-// the owner sends from them.
-type threadViewStore interface {
-	ThreadViews(ctx context.Context, sessionID string) ([]domain.ThreadView, error)
-	ThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
-	SendViewAction(ctx context.Context, in domain.ViewActionWrite) (core.SessionMessageRecord, domain.ViewAction, error)
-	PinThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
-	UnpinThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
-}
-
-// threadStoryStore keeps the messages sent from stories on the briefing
-// card, the owner's asks and the wake inputs of pieces, each in its story's
-// conversation.
-type threadStoryStore interface {
-	NewsStory(ctx context.Context, id int64) (domain.NewsStory, error)
-	BriefingStoryTitle(ctx context.Context, storyID int64) (string, error)
-	SendStoryMessage(ctx context.Context, in domain.StoryMessageWrite) (core.SessionMessageRecord, error)
-	WriteStoryPiece(ctx context.Context, in domain.StoryPieceWrite) (core.SessionMessageRecord, error)
-}
-
 // NewThreadService constructs a ThreadService backed by the given store and
-// the files, views, story messages and delegated tasks of its threads.
+// the files and delegated tasks of its threads.
 // Deleting a thread forgets it through forgetter, then waits at barrier for
 // the executions that saw it to stop. The owner sends files of at most
 // maxUploadBytes.
-func NewThreadService(store core.SessionStore, files core.ThreadFiles, views threadViewStore, stories threadStoryStore, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64) (*ThreadService, error) {
-	if store == nil || files == nil || views == nil || stories == nil || subRuns == nil || forgetter == nil || barrier == nil {
-		return nil, errors.New("thread service: store, files, views, stories, sub-runs, forgetter and barrier are required")
+func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64) (*ThreadService, error) {
+	if store == nil || files == nil || subRuns == nil || forgetter == nil || barrier == nil {
+		return nil, errors.New("thread service: store, files, sub-runs, forgetter and barrier are required")
 	}
 	if maxUploadBytes < 1 {
 		return nil, errors.New("thread service: maxUploadBytes must be positive")
@@ -74,8 +51,6 @@ func NewThreadService(store core.SessionStore, files core.ThreadFiles, views thr
 	return &ThreadService{
 		store:          store,
 		files:          files,
-		views:          views,
-		stories:        stories,
 		subRuns:        subRuns,
 		forgetter:      forgetter,
 		barrier:        barrier,
@@ -209,7 +184,7 @@ func (s *ThreadService) threadTitleFromRecentUserMessage(ctx context.Context, th
 }
 
 func generatedThreadTitle(content string) string {
-	compact := compactWhitespace(content)
+	compact := CompactWhitespace(content)
 	if compact == "" {
 		return ""
 	}
@@ -277,14 +252,6 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 			attached[file.MessageID] = append(attached[file.MessageID], threadFileInfo(file))
 		}
 	}
-	views, err := s.views.ThreadViews(ctx, threadID)
-	if err != nil {
-		return nil, err
-	}
-	shown := map[string][]domain.ViewData{}
-	for _, view := range views {
-		shown[view.RunID] = append(shown[view.RunID], domain.ViewDataOf(view))
-	}
 	messages := make([]Message, 0, len(records))
 	for _, record := range records {
 		message, err := projectMessage(record)
@@ -300,14 +267,13 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 				return nil, err
 			}
 			message.Files = sent[record.RunID]
-			message.Views = shown[record.RunID]
 			message.SubRuns = projectSubRuns(delegated[record.RunID])
 		case "user":
 			message.Files = attached[record.ID]
 		}
 		messages = append(messages, message)
-		if isRunInput(record) && !replied[record.RunID] && (len(sent[record.RunID]) > 0 || len(shown[record.RunID]) > 0) {
-			messages = append(messages, unrepliedRunMessage(record, sent[record.RunID], shown[record.RunID]))
+		if isRunInput(record) && !replied[record.RunID] && len(sent[record.RunID]) > 0 {
+			messages = append(messages, unrepliedRunMessage(record, sent[record.RunID]))
 		}
 	}
 	return messages, nil
@@ -351,26 +317,26 @@ func isRunInput(record core.SessionMessageRecord) bool {
 }
 
 // unrepliedRunMessage is the assistant message of a run that sent the owner
-// files or showed views but stored no reply, because it failed, was stopped
-// or is still going. It has no text, takes the run id as its id, follows the
-// run's input and is dated by the last thing the run handed over.
-func unrepliedRunMessage(input core.SessionMessageRecord, files []ThreadFileInfo, views []domain.ViewData) Message {
-	var last time.Time
-	if len(files) > 0 {
-		last = files[len(files)-1].CreatedAt
-	}
-	if len(views) > 0 && views[len(views)-1].CreatedAt.After(last) {
-		last = views[len(views)-1].CreatedAt
-	}
+// files but stored no reply, because it failed, was stopped or is still going.
+// It has no text, takes the run id as its id, follows the run's input and is
+// dated by the last file the run sent.
+func unrepliedRunMessage(input core.SessionMessageRecord, files []ThreadFileInfo) Message {
+	message := UnrepliedRunMessage(input.SessionID, input.RunID, files[len(files)-1].CreatedAt)
+	message.Files = files
+	return message
+}
+
+// UnrepliedRunMessage is the assistant message, without text, of a run that
+// handed the owner something but stored no reply, dated by the last thing it
+// handed over.
+func UnrepliedRunMessage(threadID, runID string, at time.Time) Message {
 	return Message{
-		ID:        input.RunID,
-		ThreadID:  input.SessionID,
+		ID:        runID,
+		ThreadID:  threadID,
 		Role:      "assistant",
 		Content:   MessageContent{Type: "text"},
-		CreatedAt: last,
-		RunID:     input.RunID,
-		Files:     files,
-		Views:     views,
+		CreatedAt: at,
+		RunID:     runID,
 	}
 }
 
@@ -426,7 +392,7 @@ const threadPreviewRunes = 120
 
 // threadPreview is the latest reply flattened to one short line.
 func threadPreview(content string) string {
-	return clip(compactWhitespace(content), threadPreviewRunes)
+	return Clip(CompactWhitespace(content), threadPreviewRunes)
 }
 
 // latestPlan is the plan the last plan.updated among a run's step events
@@ -460,7 +426,7 @@ func toolSteps(events []core.EventRecord) ([]ToolStep, error) {
 		if !ok {
 			return nil, projectionError("tool call event payload must be object: run_id=%s sequence=%d", event.RunID, event.Sequence)
 		}
-		data, err := ProjectRunEventData(event.Kind, payload)
+		data, err := runEventData(event.Kind, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -554,8 +520,6 @@ type Message struct {
 	// Files are what an owner message sent, or what the run behind an
 	// assistant message sent the owner.
 	Files []ThreadFileInfo
-	// Views are what the run behind an assistant message showed the owner.
-	Views []domain.ViewData
 	// SubRuns are the tasks the run behind an assistant message delegated.
 	SubRuns []SubRunData
 }
@@ -596,22 +560,4 @@ const (
 type MessageContent struct {
 	Type string
 	Text string
-}
-
-// PinView pins a view of the thread to the now page as a panel.
-func (s *ThreadService) PinView(ctx context.Context, threadID, viewID string) (domain.ViewData, error) {
-	view, err := s.views.PinThreadView(ctx, threadID, viewID)
-	if err != nil {
-		return domain.ViewData{}, err
-	}
-	return domain.ViewDataOf(view), nil
-}
-
-// UnpinView takes a view off the now page; it stays in its conversation.
-func (s *ThreadService) UnpinView(ctx context.Context, threadID, viewID string) (domain.ViewData, error) {
-	view, err := s.views.UnpinThreadView(ctx, threadID, viewID)
-	if err != nil {
-		return domain.ViewData{}, err
-	}
-	return domain.ViewDataOf(view), nil
 }
