@@ -39,7 +39,7 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "长文")
+	thread, err := c.threads.CreateThread(ctx, "长文", "")
 	if err != nil {
 		t.Fatal(err)
 	}

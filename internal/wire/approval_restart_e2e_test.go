@@ -298,7 +298,7 @@ func startApprovalRun(t *testing.T, cfg *config.Config) (runID, actionID string)
 	if err != nil {
 		t.Fatalf("first container: %v", err)
 	}
-	thread, err := first.threads.CreateThread(ctx, "approval")
+	thread, err := first.threads.CreateThread(ctx, "approval", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
@@ -464,7 +464,7 @@ func TestBrokenAssistantStreamFailsRunThroughNormalPath(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer func() { _ = c.Close() }()
-	thread, err := c.threads.CreateThread(ctx, "broken stream")
+	thread, err := c.threads.CreateThread(ctx, "broken stream", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
@@ -539,7 +539,7 @@ func TestApprovalRulesSavedWhileServingGateTheNextRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "rules")
+	thread, err := c.threads.CreateThread(ctx, "rules", "")
 	if err != nil {
 		t.Fatal(err)
 	}

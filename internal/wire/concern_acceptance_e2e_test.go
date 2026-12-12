@@ -30,7 +30,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 
 	threads, latest := map[string]string{}, map[string]string{}
 	for _, matter := range []struct{ key, title string }{{"a", "跟进 A 项目的发布"}, {"b", "跟进 B 项目的发布"}} {
-		thread, err := c.threads.CreateThread(ctx, matter.key)
+		thread, err := c.threads.CreateThread(ctx, matter.key, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	c := h.open(t, cfg)
 	defer c.Close()
 
-	thread, err := c.threads.CreateThread(ctx, "X 的版本变化")
+	thread, err := c.threads.CreateThread(ctx, "X 的版本变化", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 
 	threads, concerns, latest := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, matter := range []struct{ key, title string }{{"a", "整理 A 的版本变化"}, {"b", "整理 B 的版本变化"}} {
-		thread, err := c.threads.CreateThread(ctx, matter.key)
+		thread, err := c.threads.CreateThread(ctx, matter.key, "")
 		if err != nil {
 			t.Fatal(err)
 		}

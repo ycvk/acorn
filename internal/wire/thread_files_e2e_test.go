@@ -81,7 +81,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "书")
+	thread, err := c.threads.CreateThread(ctx, "书", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(cfg.Runtime.StorageDir, "files")); err != nil || len(entries) != 0 {
 		t.Fatalf("stored files after delete = %v, %v", entries, err)
 	}
-	other, err := c.threads.CreateThread(ctx, "别的")
+	other, err := c.threads.CreateThread(ctx, "别的", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	thread, err := c.threads.CreateThread(context.Background(), "周报")
+	thread, err := c.threads.CreateThread(context.Background(), "周报", "")
 	if err != nil {
 		t.Fatal(err)
 	}

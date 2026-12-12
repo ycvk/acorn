@@ -35,7 +35,7 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "eino")
+	thread, err := c.threads.CreateThread(ctx, "eino", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -164,7 +164,7 @@ func TestDelegatedWorkReportsBeforeTheRunEnds(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "读文章")
+	thread, err := c.threads.CreateThread(ctx, "读文章", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestTheReplyKeepsTheAnswerGivenBeforeAReport(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	thread, err := c.threads.CreateThread(context.Background(), "计划验收")
+	thread, err := c.threads.CreateThread(context.Background(), "计划验收", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestTheReplyKeepsTheAnswerAcrossAnApproval(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "计划验收")
+	thread, err := c.threads.CreateThread(ctx, "计划验收", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestStoppingTheRunStopsItsSubRuns(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "读文章")
+	thread, err := c.threads.CreateThread(ctx, "读文章", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestSubRunsReportAfterTheRunsApproval(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "读文章")
+	thread, err := c.threads.CreateThread(ctx, "读文章", "")
 	if err != nil {
 		t.Fatal(err)
 	}

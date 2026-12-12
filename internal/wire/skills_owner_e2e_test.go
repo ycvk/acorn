@@ -36,7 +36,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 	if _, err := c.skillLibrary.Write(ctx, skills.WriteRequest{Markdown: "---\nname: orders\ndescription: Check the owner's orders.\n---\n" + changed + "\n", BaseRevision: 1}); err != nil {
 		t.Fatal(err)
 	}
-	thread, err := c.threads.CreateThread(ctx, "订单")
+	thread, err := c.threads.CreateThread(ctx, "订单", "")
 	if err != nil {
 		t.Fatal(err)
 	}

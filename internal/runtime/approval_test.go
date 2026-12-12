@@ -103,7 +103,7 @@ func (t *echoTool) callCount() int {
 func newApprovalTestRunner(t *testing.T, model *scriptedModel, tool *echoTool, store *approvalTestStore, checkpoints adk.CheckPointStore) *adk.TypedRunner[*schema.AgenticMessage] {
 	t.Helper()
 	ctx := context.Background()
-	mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"echo_*"}}, nil, describedCalls{}, store, nil, nil)
+	mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"echo_*"}}, nil, describedCalls{}, store, nil, "", "", nil)
 	if err != nil {
 		t.Fatalf("approval middleware: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestApprovalDeclineSkipsCall(t *testing.T) {
 
 func TestApprovalRejectsMalformedPatterns(t *testing.T) {
 	for _, rules := range []core.ApprovalRules{{Require: []string{"["}}, {Block: []string{"["}}, {Allow: []string{"["}}} {
-		if _, err := newApprovalMiddleware(rules, nil, describedCalls{}, &approvalTestStore{}, nil, nil); err == nil {
+		if _, err := newApprovalMiddleware(rules, nil, describedCalls{}, &approvalTestStore{}, nil, "", "", nil); err == nil {
 			t.Fatalf("expected malformed pattern in %+v to be rejected", rules)
 		}
 	}
@@ -296,7 +296,7 @@ func TestRequiredSkillWritesWaitWithWhatTheyChange(t *testing.T) {
 		ctx := core.WithRunID(context.Background(), "run_skill")
 		store := &approvalTestStore{}
 		tool := &skillTool{name: toolName}
-		mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"skill_*"}}, nil, describe, store, nil, nil)
+		mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"skill_*"}}, nil, describe, store, nil, "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +378,7 @@ func TestOwnerDecidedToolsWaitWithTheirReason(t *testing.T) {
 			ctx := core.WithRunID(context.Background(), "run_pick")
 			store := &approvalTestStore{}
 			tool := &decidedTool{}
-			mw, err := newApprovalMiddleware(tc.rules, nil, describedCalls{}, store, nil, decides)
+			mw, err := newApprovalMiddleware(tc.rules, nil, describedCalls{}, store, nil, "", "", decides)
 			if err != nil {
 				t.Fatal(err)
 			}

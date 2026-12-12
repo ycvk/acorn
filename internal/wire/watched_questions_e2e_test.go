@@ -26,7 +26,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "Qwen")
+	thread, err := c.threads.CreateThread(ctx, "Qwen", "")
 	if err != nil {
 		t.Fatal(err)
 	}

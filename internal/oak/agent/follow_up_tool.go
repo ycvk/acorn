@@ -25,7 +25,7 @@ type FollowUpInput struct {
 	Task           string `json:"task,omitempty" jsonschema_description:"What to do when you wake, written so that you understand it later without other context."`
 	JobID          string `json:"job_id,omitempty" jsonschema_description:"Wake when this job ends, as shell returned it."`
 	OutputContains string `json:"output_contains,omitempty" jsonschema_description:"With job_id: wake as soon as the job prints this text, or when it ends without printing it."`
-	Path           string `json:"path,omitempty" jsonschema_description:"Wake when a file here exists and has stopped growing, or a directory here exists; absolute or relative to the home directory."`
+	Path           string `json:"path,omitempty" jsonschema_description:"Wake when a file here exists and has stopped growing, or a directory here exists: absolute, starting with ~ for the owner's home directory, or relative to the directory commands start in."`
 	Within         string `json:"within,omitempty" jsonschema_description:"Wake after this long regardless, e.g. 90m, 6h or 3d; defaults to 24h, at most 7d."`
 	Cancel         int64  `json:"cancel,omitempty" jsonschema_description:"Give only this to cancel the waiting follow-up with this id."`
 }
@@ -76,6 +76,13 @@ func buildFollowUpTool(cfg FollowUpToolDeps) (einotool.BaseTool, error) {
 				}
 				within = d
 			}
+			if path != "" {
+				dir, err := cfg.WorkDir(ctx)
+				if err != nil {
+					return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
+				}
+				path = cfg.Jobs.Resolve(dir, path)
+			}
 			if jobID != "" {
 				job, err := cfg.Jobs.Job(ctx, jobID)
 				if err != nil {
@@ -106,15 +113,19 @@ func buildFollowUpTool(cfg FollowUpToolDeps) (einotool.BaseTool, error) {
 		})
 }
 
-// JobReader reads one of the agent's jobs, which follow_up waits on.
+// JobReader reads one of the agent's jobs, which follow_up waits on, and
+// resolves the paths it waits for as the agent's tools do.
 type JobReader interface {
 	Job(ctx context.Context, id string) (local.Job, error)
+	Resolve(base, path string) string
 }
 
 // FollowUpToolDeps are what follow_up needs: the jobs it waits on, the
-// follow-ups it sets, the current run and the owner's time zone.
+// directory the current thread's relative paths resolve in, the follow-ups
+// it sets, the current run and the owner's time zone.
 type FollowUpToolDeps struct {
 	Jobs      JobReader
+	WorkDir   func(context.Context) (string, error)
 	FollowUps domain.FollowUpStore
 	Context   core.ToolCallContextBridge
 	Settings  domain.SettingsReader
@@ -125,8 +136,8 @@ type FollowUpToolDeps struct {
 func runTools(deps FollowUpToolDeps) func() ([]core.ToolSpec, error) {
 	return func() ([]core.ToolSpec, error) {
 		spec := toolSpec("follow_up")
-		if deps.Jobs == nil || deps.FollowUps == nil || deps.Context == nil || deps.Settings == nil || deps.Clock == nil {
-			return nil, errors.New("follow_up needs jobs, follow-ups, the tool call context, settings and a clock")
+		if deps.Jobs == nil || deps.WorkDir == nil || deps.FollowUps == nil || deps.Context == nil || deps.Settings == nil || deps.Clock == nil {
+			return nil, errors.New("follow_up needs jobs, the work directory, follow-ups, the tool call context, settings and a clock")
 		}
 		tool, err := buildFollowUpTool(deps)
 		if err != nil {

@@ -9,6 +9,8 @@ import (
 type SessionStore interface {
 	// --- Sessions ---
 	CreateSession(ctx context.Context, sessionID, title string) (*SessionRecord, error)
+	// CreateSessionInDir creates a thread whose commands run in workDir.
+	CreateSessionInDir(ctx context.Context, sessionID, title, workDir string) (*SessionRecord, error)
 	LoadSession(ctx context.Context, sessionID string) (*SessionRecord, error)
 	// ListSessions lists the newest conversations, without those that hold
 	// only a piece about a briefing story.

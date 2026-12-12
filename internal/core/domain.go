@@ -68,8 +68,11 @@ type EventRecord struct {
 const EventModelUsage = "model.usage"
 
 type SessionRecord struct {
-	SessionID string    `json:"session_id"`
-	Title     string    `json:"title,omitempty"`
+	SessionID string `json:"session_id"`
+	Title     string `json:"title,omitempty"`
+	// WorkDir is where the thread's commands run and its relative paths
+	// resolve; empty for a thread without one of its own.
+	WorkDir   string    `json:"work_dir,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

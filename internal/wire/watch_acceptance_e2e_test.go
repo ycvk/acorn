@@ -91,7 +91,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	defer c.Close()
 	ctx := context.Background()
 
-	thread, err := c.threads.CreateThread(ctx, "watch")
+	thread, err := c.threads.CreateThread(ctx, "watch", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,8 +20,9 @@ import (
 // WorkstationService is what the shell, job, files and send_file tools need
 // of the host that runs them.
 type WorkstationService interface {
+	Resolve(base, path string) string
 	StartJob(ctx context.Context, req local.JobStartRequest) (local.JobResult, error)
-	Jobs(ctx context.Context) ([]local.Job, error)
+	Jobs(ctx context.Context, thread string) ([]local.Job, error)
 	Job(ctx context.Context, id string) (local.Job, error)
 	JobOutput(ctx context.Context, id string, offset int64, limit int) (local.JobOutput, error)
 	StopJob(ctx context.Context, id string) (local.Job, error)
@@ -32,11 +33,14 @@ type WorkstationService interface {
 }
 
 // WorkstationToolsConfig carries the host behind shell, job, files and
-// send_file and the thread files send_file stores into. Home is the
-// directory commands start in and relative paths resolve in.
+// send_file and the thread files send_file stores into. WorkDir is the
+// directory commands start in and relative paths resolve in: the run's
+// thread's own, or the agent's when the thread has none. Thread is the run's
+// thread, whose jobs job lists.
 type WorkstationToolsConfig struct {
 	Service        WorkstationService
-	Home           string
+	WorkDir        string
+	Thread         string
 	Files          core.ThreadFiles
 	Context        core.ToolCallContextBridge
 	MaxOutputBytes int
@@ -169,7 +173,7 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 	if cfg.MaxOutputBytes < 1 || cfg.MaxSendBytes < 1 {
 		return nil, errors.New("workstation tools need a positive MaxOutputBytes and MaxSendBytes")
 	}
-	if cfg.Home == "" {
+	if cfg.WorkDir == "" {
 		return nil, errors.New("workstation tools need the directory commands start in")
 	}
 	if cfg.Files == nil || cfg.Context == nil {
@@ -197,7 +201,7 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Run a bash command on the owner's Mac, as the owner's own user, with the programs the owner installed, such as git and gh. Commands start in %s unless dir says otherwise; ~ is the owner's home directory. "+
 		"Every command runs as a job: shell waits up to wait_seconds for it, and a command still running then keeps running in the background, for up to %d hours, with its job_id. "+
-		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", cfg.Home, local.MaxJobSeconds/3600)
+		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", cfg.WorkDir, local.MaxJobSeconds/3600)
 	return LocalTool("shell", description, func(ctx context.Context, input ShellInput) (ShellOutput, error) {
 		if strings.TrimSpace(input.Command) == "" {
 			return ShellOutput{}, errors.New("shell: command is required")
@@ -210,8 +214,9 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 			return ShellOutput{}, fmt.Errorf("shell: wait_seconds must be between 0 and %d", local.MaxJobWaitSeconds)
 		}
 		got, err := cfg.Service.StartJob(ctx, local.JobStartRequest{
+			Thread:         cfg.Thread,
 			Command:        input.Command,
-			Dir:            input.Dir,
+			Dir:            cfg.Service.Resolve(cfg.WorkDir, input.Dir),
 			WaitSeconds:    wait,
 			MaxOutputBytes: cfg.MaxOutputBytes,
 		})
@@ -237,14 +242,14 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 }
 
 func buildJobTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Check on the jobs shell started: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when Acorn quit while it ran.", cfg.MaxOutputBytes)
+	description := fmt.Sprintf("Check on the jobs shell started in this conversation: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when Acorn quit while it ran.", cfg.MaxOutputBytes)
 	return LocalTool("job", description, func(ctx context.Context, input JobInput) (JobToolOutput, error) {
 		if input.Action != "list" && strings.TrimSpace(input.JobID) == "" {
 			return JobToolOutput{}, fmt.Errorf("job: job_id is required for %s", input.Action)
 		}
 		switch input.Action {
 		case "list":
-			jobs, err := cfg.Service.Jobs(ctx)
+			jobs, err := cfg.Service.Jobs(ctx, cfg.Thread)
 			if err != nil {
 				return JobToolOutput{}, err
 			}
@@ -285,23 +290,27 @@ func jobView(job local.Job) JobView {
 }
 
 func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on the owner's Mac. Relative paths are in %s; ~ is the owner's home directory. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.Home, cfg.MaxOutputBytes)
+	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on the owner's Mac. Relative paths are in %s; ~ is the owner's home directory. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.WorkDir, cfg.MaxOutputBytes)
 	return LocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
+		if strings.TrimSpace(input.Path) == "" {
+			return FilesOutput{}, errors.New("files: path is required")
+		}
+		path := cfg.Service.Resolve(cfg.WorkDir, input.Path)
 		switch input.Action {
 		case "read":
-			got, err := cfg.Service.ReadFile(ctx, local.ReadRequest{Path: input.Path, MaxBytes: cfg.MaxOutputBytes})
+			got, err := cfg.Service.ReadFile(ctx, local.ReadRequest{Path: path, MaxBytes: cfg.MaxOutputBytes})
 			if err != nil {
 				return FilesOutput{}, err
 			}
 			return FilesOutput{Path: got.Path, Content: got.Content, Size: got.Size, Truncated: got.Truncated}, nil
 		case "write":
-			got, err := cfg.Service.WriteFile(ctx, local.WriteRequest{Path: input.Path, Content: input.Content})
+			got, err := cfg.Service.WriteFile(ctx, local.WriteRequest{Path: path, Content: input.Content})
 			if err != nil {
 				return FilesOutput{}, err
 			}
 			return FilesOutput{Path: got.Path, Bytes: got.Bytes}, nil
 		case "edit":
-			got, err := cfg.Service.EditFile(ctx, local.EditRequest{Path: input.Path, Edits: TextEdits(input.Edits)})
+			got, err := cfg.Service.EditFile(ctx, local.EditRequest{Path: path, Edits: TextEdits(input.Edits)})
 			if err != nil {
 				return FilesOutput{}, err
 			}
@@ -322,7 +331,7 @@ func buildSendFileTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 		if sessionID == "" || runID == "" {
 			return SendFileOutput{}, errors.New("send_file needs the current conversation and run")
 		}
-		content, size, err := cfg.Service.OpenFile(ctx, input.Path)
+		content, size, err := cfg.Service.OpenFile(ctx, cfg.Service.Resolve(cfg.WorkDir, input.Path))
 		if err != nil {
 			return SendFileOutput{}, err
 		}

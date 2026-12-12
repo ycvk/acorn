@@ -22,8 +22,10 @@ type SkillLibrary interface {
 	ImportStaged(ctx context.Context, name, sha256 string, baseRevision int64, runID string) (core.Skill, error)
 }
 
-// SkillPackageReader reads a directory or zip the agent has.
+// SkillPackageReader reads a directory or zip the agent has, at a path
+// resolved as the agent's tools resolve it.
 type SkillPackageReader interface {
+	Resolve(base, path string) string
 	ReadPackage(ctx context.Context, path string) ([]core.SkillFile, error)
 }
 
@@ -39,10 +41,12 @@ func ownerLocation(ctx context.Context, settings core.RunSettingsReader) (*time.
 	return current.Location, nil
 }
 
-// SkillToolDeps are what the skill tools need.
+// SkillToolDeps are what the skill tools need. WorkDir is the directory the
+// current thread's relative paths resolve in.
 type SkillToolDeps struct {
 	Library  SkillLibrary
 	Packages SkillPackageReader
+	WorkDir  func(context.Context) (string, error)
 	Context  core.ToolCallContextBridge
 	Settings core.RunSettingsReader
 }
@@ -150,7 +154,11 @@ func buildSkillInspectTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 	return LocalTool("skill_inspect",
 		"Check a skill package in the Agent Skills format, a directory or .zip with a SKILL.md, that you downloaded or wrote. It reports the skill and the sha256 that skill_import takes. Read the package's SKILL.md and scripts before importing it.",
 		func(ctx context.Context, input SkillInspectInput) (SkillInspectOutput, error) {
-			entries, err := deps.Packages.ReadPackage(ctx, input.Path)
+			dir, err := deps.WorkDir(ctx)
+			if err != nil {
+				return SkillInspectOutput{}, fmt.Errorf("skill_inspect: %w", err)
+			}
+			entries, err := deps.Packages.ReadPackage(ctx, deps.Packages.Resolve(dir, input.Path))
 			if err != nil {
 				return SkillInspectOutput{}, fmt.Errorf("skill_inspect: %w", err)
 			}

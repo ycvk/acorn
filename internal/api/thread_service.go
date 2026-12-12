@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -99,8 +101,19 @@ func (s *ThreadService) ListThreads(ctx context.Context, limit int) ([]Thread, e
 	return items, nil
 }
 
-func (s *ThreadService) CreateThread(ctx context.Context, title string) (*Thread, error) {
-	session, err := s.store.CreateSession(ctx, core.NewSessionID(), strings.TrimSpace(title))
+// CreateThread starts a thread whose commands run in workDir, an existing
+// absolute directory, or in the agent's own directory when workDir is empty.
+func (s *ThreadService) CreateThread(ctx context.Context, title, workDir string) (*Thread, error) {
+	create := s.store.CreateSession
+	if workDir != "" {
+		if err := requireDirectory(workDir); err != nil {
+			return nil, err
+		}
+		create = func(ctx context.Context, sessionID, title string) (*core.SessionRecord, error) {
+			return s.store.CreateSessionInDir(ctx, sessionID, title, filepath.Clean(workDir))
+		}
+	}
+	session, err := create(ctx, core.NewSessionID(), strings.TrimSpace(title))
 	if err != nil {
 		return nil, err
 	}
@@ -195,10 +208,27 @@ func generatedThreadTitle(content string) string {
 	return string(runes[:generatedThreadTitleMaxRunes]) + "..."
 }
 
+// requireDirectory refuses a working directory that is not an existing
+// absolute directory.
+func requireDirectory(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("%w: work_dir must be an absolute path: %q", ErrInvalidRequest, dir)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("%w: work_dir: %w", ErrInvalidRequest, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: work_dir %s is not a directory", ErrInvalidRequest, dir)
+	}
+	return nil
+}
+
 func (s *ThreadService) projectThread(record core.SessionRecord, latestRun *core.RunRecord) (Thread, error) {
 	thread := Thread{
 		ID:        record.SessionID,
 		Title:     record.Title,
+		WorkDir:   record.WorkDir,
 		CreatedAt: record.CreatedAt,
 		UpdatedAt: record.UpdatedAt,
 		State:     "new",
@@ -496,8 +526,11 @@ func projectMessage(record core.SessionMessageRecord) (Message, error) {
 
 // Thread is a user-facing thread DTO.
 type Thread struct {
-	ID          string
-	Title       string
+	ID    string
+	Title string
+	// WorkDir is where the thread's commands run; empty for a thread that
+	// runs them in the agent's own directory.
+	WorkDir     string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	LatestRunID string

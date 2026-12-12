@@ -70,8 +70,10 @@ type RuntimeDeps struct {
 	Uploads         UploadHost
 	Workstation     tools.WorkstationToolsConfig
 	// SubRunScratch is where sub-runs get their scratch directories, one
-	// per run.
+	// per run. LocalDir is the directory Acorn keeps the agent's own files
+	// in, where files writes without asking, as in the thread's directory.
 	SubRunScratch string
+	LocalDir      string
 	// Reviewer judges calls the approval rules leave open; nil turns review off.
 	Reviewer ActionReviewer
 	// Describer writes the owner-facing summary of calls the owner decides on.

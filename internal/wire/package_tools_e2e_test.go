@@ -71,7 +71,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if err != nil || len(status) != 1 || status[0].State != "missing_secrets" || !slices.Equal(status[0].MissingSecrets, []string{"FIXTURE_TOKEN"}) {
 		t.Fatalf("doctor before the secret = %+v, %v", status, err)
 	}
-	thread, err := c.threads.CreateThread(ctx, "包的工具")
+	thread, err := c.threads.CreateThread(ctx, "包的工具", "")
 	if err != nil {
 		t.Fatal(err)
 	}

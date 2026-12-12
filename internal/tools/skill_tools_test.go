@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,15 @@ func (l *fakeSkillLibrary) ImportStaged(_ context.Context, name, sha256 string, 
 
 type fakePackageReader struct {
 	path string
+}
+
+func (r *fakePackageReader) Resolve(base, name string) string {
+	return path.Join(base, name)
+}
+
+// threadDir is the directory the tests' thread works in.
+func threadDir(context.Context) (string, error) {
+	return "/repo", nil
 }
 
 func (r *fakePackageReader) ReadPackage(_ context.Context, path string) ([]core.SkillFile, error) {
@@ -133,7 +143,7 @@ func TestSkillChangesSayTheyApplyFromTheNextRun(t *testing.T) {
 func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 	library := &fakeSkillLibrary{current: &core.Skill{ID: "pdf", Revision: 4}}
 	reader := &fakePackageReader{}
-	deps := SkillToolDeps{Library: library, Packages: reader, Context: fixedArtifactContext{runID: "run_9"}, Settings: fixedRunSettings{Location: time.UTC}}
+	deps := SkillToolDeps{Library: library, Packages: reader, WorkDir: threadDir, Context: fixedArtifactContext{runID: "run_9"}, Settings: fixedRunSettings{Location: time.UTC}}
 	inspect, err := buildSkillInspectTool(deps)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +153,7 @@ func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := runTool(t, inspect, `{"path":"downloads/pdf.zip"}`)
-	if err != nil || reader.path != "downloads/pdf.zip" || len(library.staged) != 1 {
+	if err != nil || reader.path != "/repo/downloads/pdf.zip" || len(library.staged) != 1 {
 		t.Fatalf("inspect = %s, %v", out, err)
 	}
 	for _, want := range []string{`"name":"pdf"`, `"sha256":"abc"`, `"license":"MIT"`, `"path":"scripts/fill.py","bytes":8`, `"current_revision":4`} {

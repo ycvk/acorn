@@ -22,7 +22,7 @@ func TestInterruptedRunPushesItsPendingAction(t *testing.T) {
 	defer func() { _ = c.Close() }()
 
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "approval")
+	thread, err := c.threads.CreateThread(ctx, "approval", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestApprovalTheOwnerWaitsForPushesInsideQuietHours(t *testing.T) {
 	defer func() { _ = c.Close() }()
 
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "approval at night")
+	thread, err := c.threads.CreateThread(ctx, "approval at night", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}

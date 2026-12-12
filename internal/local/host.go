@@ -385,13 +385,13 @@ func (h *Host) requirePath(path string) (string, error) {
 	return h.resolve(path), nil
 }
 
-// resolve reads path as a shell in the agent's directory would: absolute,
-// under the user's home directory when it starts with ~, and under the
-// agent's directory when it is relative or empty.
-func (h *Host) resolve(path string) string {
+// Resolve reads path as a shell in base would: absolute, under the user's
+// home directory when it starts with ~, and under base when it is relative
+// or empty.
+func (h *Host) Resolve(base, path string) string {
 	switch {
 	case path == "":
-		return h.home
+		return base
 	case path == "~":
 		return h.ownerHome
 	case strings.HasPrefix(path, "~/"):
@@ -399,8 +399,13 @@ func (h *Host) resolve(path string) string {
 	case filepath.IsAbs(path):
 		return filepath.Clean(path)
 	default:
-		return filepath.Join(h.home, path)
+		return filepath.Join(base, path)
 	}
+}
+
+// resolve reads path as a shell in the agent's own directory would.
+func (h *Host) resolve(path string) string {
+	return h.Resolve(h.home, path)
 }
 
 // cappedBuffer keeps the first and last limit bytes of a stream.

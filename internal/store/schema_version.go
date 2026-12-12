@@ -35,6 +35,16 @@ const schemaModulesTable = `CREATE TABLE IF NOT EXISTS schema_modules (module TE
 var kernelModule = Module{
 	Name:   "kernel",
 	Create: storeBootstrapTables + memorySchema + memorySourceTriggers + storeBootstrapIndexes + schemaModulesTable + fmt.Sprintf("\nPRAGMA user_version = %d;", schemaVersion),
+	Migrations: []func(context.Context, *sql.Tx) error{
+		addSessionWorkDir,
+	},
+}
+
+// addSessionWorkDir gives each thread the directory its commands run in;
+// threads from before have none.
+func addSessionWorkDir(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 // openSchema brings a database from before schema modules to version 43

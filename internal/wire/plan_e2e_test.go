@@ -39,7 +39,7 @@ func TestThePlanOfARunReachesTheApp(t *testing.T) {
 	}
 	defer c.Close()
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "读文章")
+	thread, err := c.threads.CreateThread(ctx, "读文章", "")
 	if err != nil {
 		t.Fatal(err)
 	}

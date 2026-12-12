@@ -76,7 +76,7 @@ func nativeToolFactory(name string, deps NativeToolDeps) (core.ToolFactory, erro
 		needs = skillDeps
 		build = func() (einotool.BaseTool, error) { return buildSkillRetireTool(deps.Skills) }
 	case "skill_inspect":
-		needs = append(slices.Clone(skillDeps), nativeToolDep{"Skills.Packages", deps.Skills.Packages != nil})
+		needs = append(slices.Clone(skillDeps), nativeToolDep{"Skills.Packages", deps.Skills.Packages != nil}, nativeToolDep{"Skills.WorkDir", deps.Skills.WorkDir != nil})
 		build = func() (einotool.BaseTool, error) { return buildSkillInspectTool(deps.Skills) }
 	case "skill_import":
 		needs = skillDeps

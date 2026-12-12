@@ -121,7 +121,7 @@ func openAgent(ctx context.Context, cfg *config.Config, kn *kernel, db *oakstore
 			Context:  kn.bridge,
 		},
 	}
-	followUp := agent.FollowUpToolDeps{Jobs: kn.local, FollowUps: db, Context: kn.bridge, Settings: ownerSettings, Clock: options.clock}
+	followUp := agent.FollowUpToolDeps{Jobs: kn.local, WorkDir: threadWorkDir(db, kn.bridge, kn.local), FollowUps: db, Context: kn.bridge, Settings: ownerSettings, Clock: options.clock}
 	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: kn.local, FollowUp: followUp, Clock: options.clock})
 	if err != nil {
 		return nil, kernelHooks{}, err

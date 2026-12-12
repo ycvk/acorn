@@ -28,9 +28,29 @@ func NewRunnerFactory(deps RuntimeDeps) (*RunnerFactory, error) {
 	return &RunnerFactory{deps: deps, mcpCache: &mcpManagerCache{}}, nil
 }
 
+// forThread is the factory of a run of a thread: its commands start in the
+// thread's working directory, or in the agent's own when the thread has none,
+// and its jobs are the thread's.
+func (f *RunnerFactory) forThread(ctx context.Context, sessionID string) (*RunnerFactory, error) {
+	session, err := f.deps.Store.LoadSession(ctx, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("the run's thread: %w", err)
+	}
+	deps := f.deps
+	deps.Workstation.Thread = sessionID
+	if session.WorkDir != "" {
+		deps.Workstation.WorkDir = session.WorkDir
+	}
+	return &RunnerFactory{deps: deps, mcpCache: f.mcpCache}, nil
+}
+
 func (f *RunnerFactory) New(ctx context.Context, req RunnerBuildRequest) (*ActiveRunner, error) {
 	if req.SubRuns == nil {
 		return nil, errors.New("runner build requires a sub-run launcher")
+	}
+	f, err := f.forThread(ctx, req.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	chatModel, err := NewChatModel(ctx, f.deps.Config)
 	if err != nil {
@@ -61,6 +81,10 @@ func (f *RunnerFactory) New(ctx context.Context, req RunnerBuildRequest) (*Activ
 // NewSubRun builds a sub-run: its brief is its whole input, and it gets the
 // tools subRunTool keeps, submit, and its approval rules.
 func (f *RunnerFactory) NewSubRun(ctx context.Context, req SubRunBuildRequest) (*ActiveRunner, error) {
+	f, err := f.forThread(ctx, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
 	chatModel, err := NewChatModel(ctx, f.deps.Config)
 	if err != nil {
 		return nil, err

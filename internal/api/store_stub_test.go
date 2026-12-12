@@ -16,6 +16,9 @@ type unimplementedStore struct{}
 func (unimplementedStore) CreateSession(context.Context, string, string) (*core.SessionRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }
+func (unimplementedStore) CreateSessionInDir(context.Context, string, string, string) (*core.SessionRecord, error) {
+	return nil, errUnexpectedClientStoreCall
+}
 func (unimplementedStore) LoadSession(context.Context, string) (*core.SessionRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }

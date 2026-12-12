@@ -41,12 +41,27 @@ func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 	return host, log, nil
 }
 
+// threadWorkDir returns the directory the current thread's relative paths
+// resolve in: the thread's own, or the agent's when it has none.
+func threadWorkDir(sessions core.SessionStore, bridge core.ToolCallContextBridge, host *local.Host) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		session, err := sessions.LoadSession(ctx, bridge.CurrentSessionID(ctx))
+		if err != nil {
+			return "", fmt.Errorf("the current thread: %w", err)
+		}
+		if session.WorkDir != "" {
+			return session.WorkDir, nil
+		}
+		return host.Home(), nil
+	}
+}
+
 // buildWorkstationTools connects the shell, job, files and send_file tools to
 // the host; send_file keeps the files it sends in files.
 func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.WorkstationToolsConfig {
 	return tools.WorkstationToolsConfig{
 		Service:        host,
-		Home:           host.Home(),
+		WorkDir:        host.Home(),
 		Files:          files,
 		Context:        bridge,
 		MaxOutputBytes: local.CommandOutputBytes,

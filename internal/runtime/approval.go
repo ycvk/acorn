@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -49,8 +50,10 @@ type ActionReviewer interface {
 	Review(ctx context.Context, call review.Call) (review.Verdict, error)
 }
 
-// scriptFiles reads the agent's files, for the scripts a command runs.
+// scriptFiles reads the agent's files, for the scripts a command runs, and
+// resolves paths as the agent's tools do.
 type scriptFiles interface {
+	Resolve(base, path string) string
 	ReadFile(ctx context.Context, req local.ReadRequest) (local.ReadResult, error)
 }
 
@@ -70,6 +73,10 @@ type approvalMiddleware struct {
 	describe ApprovalDescriber
 	store    approvalStore
 	files    scriptFiles
+	// workDir is where the run's commands start; files writes there and in
+	// ownDir, Acorn's own directory, without asking.
+	workDir string
+	ownDir  string
 	// decides are the tools besides files whose calls the owner decides on.
 	decides map[string]OwnerDecision
 	subRun  bool
@@ -94,8 +101,9 @@ type approvalRequest struct {
 
 // newApprovalMiddleware builds the gate for one run. A nil reviewer leaves
 // calls no rule settles to run unreviewed. files reads the scripts commands
-// run. decides are the tools besides files the owner decides on.
-func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, describe ApprovalDescriber, store approvalStore, files scriptFiles, decides map[string]OwnerDecision) (*approvalMiddleware, error) {
+// run; workDir is where the run's commands start and ownDir Acorn's own
+// directory. decides are the tools besides files the owner decides on.
+func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, describe ApprovalDescriber, store approvalStore, files scriptFiles, workDir, ownDir string, decides map[string]OwnerDecision) (*approvalMiddleware, error) {
 	if store == nil || describe == nil {
 		return nil, errors.New("approval middleware requires a store and an approval describer")
 	}
@@ -117,6 +125,8 @@ func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, de
 		describe: describe,
 		store:    store,
 		files:    files,
+		workDir:  workDir,
+		ownDir:   ownDir,
 		decides:  decides,
 		pages:    map[pageKey]review.Page{},
 	}, nil
@@ -143,6 +153,7 @@ const (
 	requireReason   = "这个工具在你的「每次等我批准」名单里"
 	reviewReason    = "审查判断这一步需要你确认"
 	loginFileReason = "这个文件会在你的 shell 启动时执行"
+	outsideReason   = "这个文件在线程的工作目录之外"
 )
 
 // ownerDecides reports a tool whose calls wait for the owner unless
@@ -211,8 +222,9 @@ func (m *approvalMiddleware) required(toolName, rule string) func(context.Contex
 }
 
 // ownerDecision returns the check for a tool the owner decides on: a files
-// call waits when it changes a file bash runs at login, a call of the tools
-// of decides when its decision gives a reason.
+// call waits when it changes a file a shell runs as it starts or one outside
+// the thread's directory and Acorn's own, a call of the tools of decides
+// when its decision gives a reason.
 func (m *approvalMiddleware) ownerDecision(toolName string) func(context.Context, string) (*approvalRequest, error) {
 	return func(ctx context.Context, args string) (*approvalRequest, error) {
 		if toolName != "files" {
@@ -222,23 +234,68 @@ func (m *approvalMiddleware) ownerDecision(toolName string) func(context.Context
 			}
 			return &approvalRequest{reason: reason, summary: summary}, nil
 		}
-		if !changesLoginFile(args) {
+		call, changes := filesChange(args)
+		if !changes {
+			return nil, nil
+		}
+		var reason string
+		switch {
+		case review.LoginFile(call.Path):
+			reason = loginFileReason
+		case m.outside(m.files.Resolve(m.workDir, call.Path)):
+			reason = outsideReason
+		default:
 			return nil, nil
 		}
 		summary, err := m.describe.DescribeApproval(ctx, toolName, args)
 		if err != nil {
 			return nil, fmt.Errorf("describe %s for approval: %w", toolName, err)
 		}
-		return &approvalRequest{reason: loginFileReason, summary: summary}, nil
+		return &approvalRequest{reason: reason, summary: summary}, nil
 	}
 }
 
-// changesLoginFile reports whether a files call writes or edits a file bash
-// runs at login. The tool rejects arguments it cannot read without touching
-// a file.
-func changesLoginFile(args string) bool {
+// filesChange reads a files call that writes or edits a file. The tool
+// rejects arguments it cannot read without touching a file.
+func filesChange(args string) (tools.FilesInput, bool) {
 	var call tools.FilesInput
-	return json.Unmarshal([]byte(args), &call) == nil && call.Action != "read" && review.LoginFile(call.Path)
+	if err := json.Unmarshal([]byte(args), &call); err != nil {
+		return tools.FilesInput{}, false
+	}
+	return call, call.Action != "read" && strings.TrimSpace(call.Path) != ""
+}
+
+// outside reports whether path lies outside the run's working directory and
+// Acorn's own directory, symbolic links followed.
+func (m *approvalMiddleware) outside(path string) bool {
+	return !within(path, m.workDir) && !within(path, m.ownDir)
+}
+
+// within reports whether path is dir or under it, comparing the real paths
+// of both: of path, its nearest ancestor that exists.
+func within(path, dir string) bool {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(real, realPath(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// realPath resolves the symbolic links in path's nearest existing ancestor
+// and keeps the rest as it is.
+func realPath(path string) string {
+	path = filepath.Clean(path)
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // gated runs check on the first execution; a non-nil request interrupts for
@@ -377,7 +434,7 @@ func (m *approvalMiddleware) reviewCalls(ctx context.Context, toolName, args str
 	m.mu.Unlock()
 	if shell.Other {
 		call := review.Call{OwnerRequest: owner, Tool: "shell", Command: command, Hidden: shell.Hidden}
-		if call.Scripts, call.Unread, err = m.scripts(ctx, shell.Runs, dir); err != nil {
+		if call.Scripts, call.Unread, err = m.scripts(ctx, shell.Runs, m.files.Resolve(m.workDir, dir)); err != nil {
 			return nil, err
 		}
 		calls = append(calls, call)

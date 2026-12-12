@@ -23,7 +23,7 @@ func TestCloseFailsActiveRuns(t *testing.T) {
 		start func(context.Context, *Container) (string, error)
 	}{
 		{name: "owner", start: func(ctx context.Context, c *Container) (string, error) {
-			thread, err := c.threads.CreateThread(ctx, "owner")
+			thread, err := c.threads.CreateThread(ctx, "owner", "")
 			if err != nil {
 				return "", err
 			}

@@ -207,7 +207,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 	}
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT session_id, title, created_at, updated_at
+		`SELECT session_id, title, work_dir, created_at, updated_at
          FROM sessions s
          WHERE NOT (EXISTS (SELECT 1 FROM news_story_messages m WHERE m.session_id = s.session_id AND m.intent = 'piece')
            AND NOT EXISTS (SELECT 1 FROM session_messages o WHERE o.session_id = s.session_id AND o.role = 'user'))
@@ -225,7 +225,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 			created string
 			updated string
 		)
-		if err := scan(&rec.SessionID, &rec.Title, &created, &updated); err != nil {
+		if err := scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &created, &updated); err != nil {
 			return fmt.Errorf("scan session: %w", err)
 		}
 		createdAt, err := kernel.ParseTimestamp(created, "session.created_at")

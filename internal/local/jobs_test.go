@@ -59,7 +59,7 @@ func TestJobsSayWhenTheirOutputFileIsGone(t *testing.T) {
 	if err := os.Remove(got.Job.OutputPath); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := j.list()
+	listed, err := j.list("")
 	if err != nil || len(listed) != 1 || !listed[0].OutputGone || listed[0].OutputBytes != 0 {
 		t.Fatalf("list = %+v, %v", listed, err)
 	}
@@ -217,5 +217,27 @@ func TestCappedFileDropsWhatIsPastTheLimit(t *testing.T) {
 	data, err := os.ReadFile(f.Name())
 	if err != nil || string(data) != "abcde" || c.dropped() != 4 {
 		t.Fatalf("kept %q, dropped %d, %v", data, c.dropped(), err)
+	}
+}
+
+// A thread lists only the jobs its runs started; any job is still read by
+// its id.
+func TestJobsAreListedByThread(t *testing.T) {
+	client, _ := newTestHost(t)
+	ctx := context.Background()
+	mine, err := client.StartJob(ctx, JobStartRequest{Thread: "thread_a", Command: "true", WaitSeconds: 10, MaxOutputBytes: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := client.StartJob(ctx, JobStartRequest{Thread: "thread_b", Command: "true", WaitSeconds: 10, MaxOutputBytes: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := client.Jobs(ctx, "thread_a")
+	if err != nil || len(listed) != 1 || listed[0].ID != mine.Job.ID || listed[0].Thread != "thread_a" {
+		t.Fatalf("thread_a's jobs = %+v, %v", listed, err)
+	}
+	if job, err := client.Job(ctx, other.Job.ID); err != nil || job.Thread != "thread_b" {
+		t.Fatalf("job by id = %+v, %v", job, err)
 	}
 }

@@ -252,7 +252,7 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 		Config: config.DefaultConfig(), ToolRegistry: registry, Skills: library, SkillPackages: nopPackageHost{},
 		ArtifactService: unusedArtifacts{},
 		Workstation: tools.WorkstationToolsConfig{
-			Service: struct{ tools.WorkstationService }{}, Home: "/agent", Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
+			Service: struct{ tools.WorkstationService }{}, WorkDir: "/agent", Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
 			MaxOutputBytes: 4096, MaxSendBytes: 1 << 20,
 		},
 	}

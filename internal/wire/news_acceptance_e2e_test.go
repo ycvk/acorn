@@ -164,7 +164,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	defer c.Close()
 	ctx := context.Background()
 
-	thread, err := c.threads.CreateThread(ctx, "news")
+	thread, err := c.threads.CreateThread(ctx, "news", "")
 	if err != nil {
 		t.Fatal(err)
 	}

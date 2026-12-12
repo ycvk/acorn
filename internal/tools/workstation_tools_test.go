@@ -41,7 +41,7 @@ func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.Too
 		t.Fatal(err)
 	}
 	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{
-		Service: client, Home: client.Home(), Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
+		Service: client, WorkDir: client.Home(), Thread: "thread_send", Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
 		MaxOutputBytes: 4096, MaxSendBytes: maxSend,
 	})
 	if err != nil {

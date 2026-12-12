@@ -168,7 +168,7 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	ctx := context.Background()
 
 	first := harness.open(t, cfg)
-	thread, err := first.threads.CreateThread(ctx, "x")
+	thread, err := first.threads.CreateThread(ctx, "x", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 	ctx := context.Background()
 	c := harness.open(t, cfg)
 	defer func() { _ = c.Close() }()
-	thread, err := c.threads.CreateThread(ctx, "quiet")
+	thread, err := c.threads.CreateThread(ctx, "quiet", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestCommitmentOfDeletedThreadWakesInReminders(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer func() { _ = c.Close() }()
-	thread, err := c.threads.CreateThread(ctx, "gone")
+	thread, err := c.threads.CreateThread(ctx, "gone", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}

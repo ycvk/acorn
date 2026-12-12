@@ -94,7 +94,7 @@ func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings, ownerSettings{settings.KeyNightAt: `""`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "bills")
+	thread, err := c.threads.CreateThread(ctx, "bills", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyWakeDailyTokens: `100`, settings.KeyBriefingAt: `"08:00"`, settings.KeyNightAt: `""`})
 	c := h.open(t, cfg)
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "budget")
+	thread, err := c.threads.CreateThread(ctx, "budget", "")
 	if err != nil {
 		t.Fatal(err)
 	}

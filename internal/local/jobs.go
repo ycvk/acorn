@@ -60,7 +60,9 @@ var ErrJobNotFound = errors.New("job not found")
 
 // Job is a job's record.
 type Job struct {
-	ID        string     `json:"id"`
+	ID string `json:"id"`
+	// Thread is the thread whose run started the job.
+	Thread    string     `json:"thread,omitempty"`
 	Command   string     `json:"command"`
 	Dir       string     `json:"dir"`
 	State     string     `json:"state"`
@@ -75,9 +77,10 @@ type Job struct {
 	OutputGone  bool   `json:"output_gone,omitempty"`
 }
 
-// JobStartRequest starts Command and waits up to WaitSeconds for it to end.
-// The result shows at most MaxOutputBytes of its output.
+// JobStartRequest starts Command for Thread and waits up to WaitSeconds for
+// it to end. The result shows at most MaxOutputBytes of its output.
 type JobStartRequest struct {
+	Thread         string
 	Command        string
 	Dir            string
 	WaitSeconds    int
@@ -173,7 +176,7 @@ func (j *jobs) start(ctx context.Context, req JobStartRequest, dir string, env [
 	// The job outlives the request that started it.
 	cmd := shellCommand(context.WithoutCancel(ctx), req.Command, dir, env)
 	cmd.Stdout, cmd.Stderr = output, output
-	job := Job{ID: id, Command: req.Command, Dir: dir, State: JobRunning, StartedAt: time.Now().UTC(), OutputPath: file.Name()}
+	job := Job{ID: id, Thread: req.Thread, Command: req.Command, Dir: dir, State: JobRunning, StartedAt: time.Now().UTC(), OutputPath: file.Name()}
 	if err := j.save(job); err != nil {
 		return JobResult{}, errors.Join(err, file.Close())
 	}
@@ -334,11 +337,17 @@ func (j *jobs) result(id string, maxBytes int) (JobResult, error) {
 	return JobResult{Job: job, Output: text, OutputTruncated: truncated}, nil
 }
 
-// list returns the newest jobs first.
-func (j *jobs) list() ([]Job, error) {
-	all, err := j.records()
+// list returns the newest jobs of thread first.
+func (j *jobs) list(thread string) ([]Job, error) {
+	records, err := j.records()
 	if err != nil {
 		return nil, err
+	}
+	var all []Job
+	for _, job := range records {
+		if job.Thread == thread {
+			all = append(all, job)
+		}
 	}
 	slices.SortFunc(all, func(a, b Job) int { return b.StartedAt.Compare(a.StartedAt) })
 	if len(all) > maxListedJobs {
@@ -628,9 +637,9 @@ func (h *Host) StartJob(ctx context.Context, req JobStartRequest) (JobResult, er
 	return h.jobs.start(ctx, req, h.resolve(req.Dir), h.childEnv(nil))
 }
 
-// Jobs lists the newest jobs first.
-func (h *Host) Jobs(context.Context) ([]Job, error) {
-	return h.jobs.list()
+// Jobs lists the newest jobs of a thread first.
+func (h *Host) Jobs(_ context.Context, thread string) ([]Job, error) {
+	return h.jobs.list(thread)
 }
 
 // Job reads a job's record; an id that names no job is ErrJobNotFound.

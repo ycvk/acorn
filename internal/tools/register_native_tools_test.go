@@ -38,7 +38,7 @@ func testNativeToolDeps(t *testing.T) NativeToolDeps {
 		OperatorStore:   stubOperatorStore{},
 		OperatorContext: bridge,
 		Plan:            PlanToolDeps{Store: stubOperatorStore{}, Context: bridge},
-		Skills:          SkillToolDeps{Library: &fakeSkillLibrary{}, Packages: &fakePackageReader{}, Context: bridge, Settings: fixedRunSettings{Location: time.UTC}},
+		Skills:          SkillToolDeps{Library: &fakeSkillLibrary{}, Packages: &fakePackageReader{}, WorkDir: threadDir, Context: bridge, Settings: fixedRunSettings{Location: time.UTC}},
 	}
 }
 

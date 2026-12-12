@@ -139,7 +139,7 @@ func (kn *kernel) closeLocal() error {
 // start registers the kernel's tools and the agent's, builds the runtime and
 // the kernel's services.
 func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
-	skillDeps := tools.SkillToolDeps{Library: kn.skills, Packages: kn.local, Context: kn.bridge, Settings: hooks.Settings}
+	skillDeps := tools.SkillToolDeps{Library: kn.skills, Packages: kn.local, WorkDir: threadWorkDir(kn.store, kn.bridge, kn.local), Context: kn.bridge, Settings: hooks.Settings}
 	registry := tools.NewToolRegistry()
 	if err := tools.RegisterNativeTools(registry, tools.NativeToolDeps{
 		ArtifactService: kn.store,
@@ -180,6 +180,7 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 		History:         threads,
 		Workstation:     buildWorkstationTools(cfg, kn.local, kn.store, kn.bridge),
 		SubRunScratch:   kn.local.SubRunScratch(),
+		LocalDir:        kn.local.Dir(),
 		Reviewer:        actionReviewer,
 		Describer:       tools.ApprovalDescriber{Skills: kn.skills},
 		Clock:           kn.clock,

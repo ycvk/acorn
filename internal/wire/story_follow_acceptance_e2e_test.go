@@ -52,7 +52,7 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) domain.NewsStory
 	}
 	story := stories[0]
 
-	briefings, err := c.threads.CreateThread(ctx, "Briefings")
+	briefings, err := c.threads.CreateThread(ctx, "Briefings", "")
 	if err != nil {
 		t.Fatal(err)
 	}

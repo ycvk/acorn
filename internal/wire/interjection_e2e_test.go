@@ -42,7 +42,7 @@ func TestOwnerMessagesReachTheRunningRun(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "天气")
+	thread, err := c.threads.CreateThread(ctx, "天气", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestAMessageSentAgainUnderItsClientIDIsKeptOnce(t *testing.T) {
 		t.Fatalf("container: %v", err)
 	}
 	defer c.Close()
-	thread, err := c.threads.CreateThread(context.Background(), "天气")
+	thread, err := c.threads.CreateThread(context.Background(), "天气", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,11 +40,11 @@ func followUpSpecs(t *testing.T) (map[string]core.ToolSpec, *store.Store) {
 		t.Fatal(err)
 	}
 	bridge := fixedArtifactContext{runID: "run_send", sessionID: "thread_send"}
-	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{Service: client, Home: client.Home(), Files: db, Context: bridge, MaxOutputBytes: 4096, MaxSendBytes: 1 << 20})
+	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{Service: client, WorkDir: client.Home(), Thread: "thread_send", Files: db, Context: bridge, MaxOutputBytes: 4096, MaxSendBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
-	followUp, err := runTools(FollowUpToolDeps{Jobs: client, FollowUps: db, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC}), Clock: func() time.Time { return followUpNow }})()
+	followUp, err := runTools(FollowUpToolDeps{Jobs: client, WorkDir: func(context.Context) (string, error) { return client.Home(), nil }, FollowUps: db, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC}), Clock: func() time.Time { return followUpNow }})()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestFollowUpWaitsOnJobsAndFiles(t *testing.T) {
 		}
 	}
 	all, err := db.WaitingFollowUps(context.Background(), "thread_send")
-	if err != nil || len(all) != 2 || all[0].JobID != running.JobID || all[0].OutputContains != "100%" || all[0].SourceRunID != "run_send" || all[1].Path != "books/book.epub" {
+	if err != nil || len(all) != 2 || all[0].JobID != running.JobID || all[0].OutputContains != "100%" || all[0].SourceRunID != "run_send" || !strings.HasSuffix(all[1].Path, "/home/books/book.epub") {
 		t.Fatalf("waiting = %+v, %v", all, err)
 	}
 	out, err = invoke(t, specs["follow_up"], `{"cancel":`+strconv.FormatInt(waiting.ID, 10)+`}`)

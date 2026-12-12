@@ -29,7 +29,7 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	home := agentHome(t, cfg)
 	c := h.open(t, cfg)
 	defer c.Close()
-	thread, err := c.threads.CreateThread(ctx, "下书")
+	thread, err := c.threads.CreateThread(ctx, "下书", "")
 	if err != nil {
 		t.Fatal(err)
 	}

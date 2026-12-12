@@ -71,7 +71,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	thread, err := c.threads.CreateThread(ctx, "仓库版本")
+	thread, err := c.threads.CreateThread(ctx, "仓库版本", "")
 	if err != nil {
 		t.Fatal(err)
 	}

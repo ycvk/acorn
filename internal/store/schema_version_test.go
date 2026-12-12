@@ -99,6 +99,32 @@ func TestOpenCreatesTheRecordedLayout(t *testing.T) {
 	}
 }
 
+// A database at every recorded kernel version upgrades to the layout of a
+// new one.
+func TestEveryRecordedKernelVersionUpgradesToTheNewLayout(t *testing.T) {
+	for version := 1; version < kernelModule.Version(); version++ {
+		t.Run(fmt.Sprintf("kernel-v%d", version), func(t *testing.T) {
+			dir := t.TempDir()
+			raw := openRaw(t, dir)
+			setup := readLayout(t, version) + fmt.Sprintf("PRAGMA user_version = %d; INSERT INTO schema_modules(module, version) VALUES('kernel', %d);", schemaVersion, version)
+			if _, err := raw.Exec(setup); err != nil {
+				t.Fatalf("build kernel v%d: %v", version, err)
+			}
+			if err := raw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(dir)
+			if err != nil {
+				t.Fatalf("open kernel v%d: %v", version, err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			if layout := strings.Join(layoutStatements(t, s.db), "\n") + "\n"; layout != readLayout(t, kernelModule.Version()) {
+				t.Fatalf("kernel v%d upgraded to a layout that differs from a new database's", version)
+			}
+		})
+	}
+}
+
 func TestOpenRefusesDatabasesItCannotRead(t *testing.T) {
 	for name, setup := range map[string]string{
 		"no schema modules": `CREATE TABLE sessions(session_id TEXT PRIMARY KEY); PRAGMA user_version = 42;`,

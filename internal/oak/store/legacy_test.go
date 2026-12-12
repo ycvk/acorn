@@ -147,6 +147,42 @@ func TestEveryRecordedVersionUpgradesToTheNewLayout(t *testing.T) {
 	}
 }
 
+// A database at every recorded layout of the kernel and product modules
+// upgrades to the layout of a new database.
+func TestEveryRecordedModuleLayoutUpgradesToTheNewLayout(t *testing.T) {
+	recorded, err := filepath.Glob(filepath.Join("testdata", "schema", "kernel-v*-oak-v*.sql"))
+	if err != nil || len(recorded) == 0 {
+		t.Fatalf("recorded module layouts = %v, %v", recorded, err)
+	}
+	for _, path := range recorded {
+		var kernelVersion, oakVersion int
+		if _, err := fmt.Sscanf(filepath.Base(path), "kernel-v%d-oak-v%d.sql", &kernelVersion, &oakVersion); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			layout, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			raw := openRaw(t, dir)
+			setup := string(layout) + fmt.Sprintf("PRAGMA user_version = %d; INSERT INTO schema_modules(module, version) VALUES('kernel', %d), ('oak', %d);", legacyVersion, kernelVersion, oakVersion)
+			if _, err := raw.Exec(setup); err != nil {
+				t.Fatalf("build %s: %v", path, err)
+			}
+			if err := raw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(dir)
+			if err != nil {
+				t.Fatalf("open %s: %v", path, err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			checkRecordedLayout(t, newLayout(t, s.db), layoutStatements(t, s.db))
+		})
+	}
+}
+
 func TestOpenRefusesOldDatabasesItCannotUpgrade(t *testing.T) {
 	for name, setup := range map[string]string{
 		"no version":                     `CREATE TABLE sessions(session_id TEXT PRIMARY KEY);`,
