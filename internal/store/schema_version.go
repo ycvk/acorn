@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -22,49 +21,53 @@ import (
 // migrations, and records the new layout under testdata/schema.
 const schemaVersion = 42
 
-// migrations[i] upgrades a database from version i+1 to version i+2.
-var migrations = []func(context.Context, *sql.Tx) error{
-	addNotificationActionID,
-	addNotificationBrowserURL,
-	addSkills,
-	forgetDeletedThreads,
-	adoptAgentSkills,
-	addPersona,
-	extractOwnerSourcesOnly,
-	requeueBudgetFailedMemoryJobs,
-	addThreadFiles,
-	inheritFragmentExclusionsByEpoch,
-	addRunProcesses,
-	addSkillSecrets,
-	addSkillTriggers,
-	addOwner,
-	addConcernThreads,
-	addConcernOutcomes,
-	registerPushByInstallation,
-	addThreadViews,
-	addViewActions,
-	addViewPanels,
-	addNewsSections,
-	addNewsStories,
-	addNewsTrials,
-	addOwnerSettings,
-	requeueCanceledWork,
-	keyFeedEntriesAcrossRevisions,
-	addMemoryJobFailures,
-	addBriefingPicks,
-	addNewsStoryMessages,
-	addQueuedMessages,
-	addFollowUpsAndGoals,
-	addGoalEndRuns,
-	addSubRuns,
-	addPortrait,
-	ownerSourcesFromUserMessages,
-	dropUnreadSnapshotRefs,
-	addBriefingPieces,
-	dropPhoneNotifications,
-	addWatchedQuestions,
-	addOwnerMessageSends,
-	dropRemoteClientTables,
+// migrations[i] upgrades a database from version i+1 to version i+2. The
+// upgrade to version 5 excludes sources, so it runs through the store's
+// extension.
+func (s *Store) migrations() []func(context.Context, *sql.Tx) error {
+	return []func(context.Context, *sql.Tx) error{
+		addNotificationActionID,
+		addNotificationBrowserURL,
+		addSkills,
+		s.forgetDeletedThreads,
+		adoptAgentSkills,
+		addPersona,
+		extractOwnerSourcesOnly,
+		requeueBudgetFailedMemoryJobs,
+		addThreadFiles,
+		inheritFragmentExclusionsByEpoch,
+		addRunProcesses,
+		addSkillSecrets,
+		addSkillTriggers,
+		addOwner,
+		addConcernThreads,
+		addConcernOutcomes,
+		registerPushByInstallation,
+		addThreadViews,
+		addViewActions,
+		addViewPanels,
+		addNewsSections,
+		addNewsStories,
+		addNewsTrials,
+		addOwnerSettings,
+		requeueCanceledWork,
+		keyFeedEntriesAcrossRevisions,
+		addMemoryJobFailures,
+		addBriefingPicks,
+		addNewsStoryMessages,
+		addQueuedMessages,
+		addFollowUpsAndGoals,
+		addGoalEndRuns,
+		addSubRuns,
+		addPortrait,
+		ownerSourcesFromUserMessages,
+		dropUnreadSnapshotRefs,
+		addBriefingPieces,
+		dropPhoneNotifications,
+		addWatchedQuestions,
+		addOwnerMessageSends,
+		dropRemoteClientTables,
+	}
 }
 
 // addNotificationActionID (1 to 2) records which pending action a push
@@ -115,7 +118,7 @@ func addSkills(ctx context.Context, tx *sql.Tx) error {
 // finishes the threads deleted while deletion only removed their messages:
 // their conversation sources are excluded on the owner's deletion request and
 // their runs' records removed, as DeleteThread does.
-func forgetDeletedThreads(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) forgetDeletedThreads(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, runsFTSDeleteTrigger); err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func forgetDeletedThreads(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	deleted, err := memoryStringRows(rows)
+	deleted, err := stringRows(rows)
 	if err != nil {
 		return err
 	}
@@ -134,16 +137,16 @@ func forgetDeletedThreads(ctx context.Context, tx *sql.Tx) error {
 		if err != nil {
 			return err
 		}
-		sources, err := memoryStringRows(rows)
+		sources, err := stringRows(rows)
 		if err != nil {
 			return err
 		}
 		if len(sources) > 0 {
-			request := core.MemorySource{ID: "request:deleted-" + sessionID, Kind: domain.MemoryRequestSource, ObjectID: "request:deleted-" + sessionID, Version: "1", Speaker: "owner", Body: "Delete conversation " + sessionID, RecordedAt: now}
-			if err := registerMemorySource(ctx, tx, request); err != nil {
+			request := core.MemorySource{ID: "request:deleted-" + sessionID, Kind: core.MemoryRequestSource, ObjectID: "request:deleted-" + sessionID, Version: "1", Speaker: "owner", Body: "Delete conversation " + sessionID, RecordedAt: now}
+			if err := RegisterSource(ctx, tx, request); err != nil {
 				return err
 			}
-			if _, err := forgetMemory(ctx, tx, domain.MemoryForget{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: now}); err != nil {
+			if _, err := s.ExcludeSources(ctx, tx, SourceExclusion{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: now}); err != nil {
 				return err
 			}
 		}
@@ -166,7 +169,7 @@ func purgeDeletedThread(ctx context.Context, tx *sql.Tx, sessionID string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	runIDs, err := memoryStringRows(rows)
+	runIDs, err := stringRows(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +181,7 @@ func purgeDeletedThread(ctx context.Context, tx *sql.Tx, sessionID string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	paths, err := memoryStringRows(rows)
+	paths, err := stringRows(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +243,7 @@ func adoptAgentSkills(ctx context.Context, tx *sql.Tx) error {
 	}); err != nil {
 		return err
 	}
-	now := formatTimestamp(time.Now().UTC())
+	now := FormatTimestamp(time.Now().UTC())
 	taken := map[string]string{}
 	for _, s := range skills {
 		name, markdown, err := agentSkillOf(s.id, s.markdown)
@@ -316,7 +319,7 @@ var skillNameRun = regexp.MustCompile(`[^a-z0-9]+`)
 // and available at upgrade time. The stored error wraps the budget message in
 // the job's context.
 func requeueBudgetFailedMemoryJobs(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, formatTimestamp(time.Now()), "%"+domain.ErrMemoryBudget.Error()+"%")
+	_, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, FormatTimestamp(time.Now()), "%memory daily token budget exhausted%")
 	return err
 }
 
@@ -325,7 +328,7 @@ func requeueBudgetFailedMemoryJobs(ctx context.Context, tx *sql.Tx) error {
 // builds counted as failures.
 func requeueCanceledWork(ctx context.Context, tx *sql.Tx) error {
 	canceled := "%" + context.Canceled.Error() + "%"
-	if _, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, formatTimestamp(time.Now()), canceled); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, FormatTimestamp(time.Now()), canceled); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM news_scores WHERE story_id IS NULL AND error LIKE ?`, canceled)
@@ -393,7 +396,7 @@ func (s *Store) openSchema(ctx context.Context) error {
 		if err := s.lockForUpgrade(); err != nil {
 			return err
 		}
-		if err := migrateSchema(ctx, s.db, version, migrations); err != nil {
+		if err := migrateSchema(ctx, s.db, version, s.migrations()); err != nil {
 			return err
 		}
 		if err := s.releaseUpgradeLock(); err != nil {
@@ -438,7 +441,7 @@ func migrateStep(ctx context.Context, db *sql.DB, version int, step func(context
 	if err != nil {
 		return err
 	}
-	defer rollbackOnErr(tx, &err, "migrate schema")
+	defer RollbackOnErr(tx, &err, "migrate schema")
 	if err := step(ctx, tx); err != nil {
 		return err
 	}
@@ -480,7 +483,7 @@ func extractOwnerSourcesOnly(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='done',completed_at=?,lease_until='',error='source retained with its original attribution'
-		WHERE operation='extract' AND state IN ('pending','running','failed') AND object_id IN (SELECT id FROM memory_sources WHERE speaker<>'owner')`, formatTimestamp(time.Now()))
+		WHERE operation='extract' AND state IN ('pending','running','failed') AND object_id IN (SELECT id FROM memory_sources WHERE speaker<>'owner')`, FormatTimestamp(time.Now()))
 	return err
 }
 

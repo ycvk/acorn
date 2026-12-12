@@ -18,7 +18,7 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/store"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
 // fakeOpenAI replays scripted chat completions in request order and records
@@ -196,7 +196,7 @@ memory:
 
 func saveOwnerSettings(t *testing.T, cfg *config.Config, owner ...ownerSettings) {
 	t.Helper()
-	db, err := store.Open(cfg.Runtime.StorageDir)
+	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatal(err)
 	}

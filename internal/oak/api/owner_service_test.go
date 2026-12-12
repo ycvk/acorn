@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/internal/oak/store"
 )
 
 func TestTheOwnerSetsWhatAcornCallsThem(t *testing.T) {

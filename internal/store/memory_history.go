@@ -32,7 +32,7 @@ func (s *Store) MemoryMessages(ctx context.Context, session string, after, throu
 		if err := scan(&m.ID, &m.TurnIndex, &m.Role, &m.RunID, &at); err != nil {
 			return err
 		}
-		m.CreatedAt, err = parseTimestamp(at, "memory.message.created_at")
+		m.CreatedAt, err = ParseTimestamp(at, "memory.message.created_at")
 		items = append(items, m)
 		return err
 	})
@@ -62,7 +62,7 @@ func (s *Store) MemoryMessages(ctx context.Context, session string, after, throu
 // result event, which is the call's memory source, with the arguments of the
 // call that started it.
 func (s *Store) ThreadToolCalls(ctx context.Context, session string, through int64, tools []string) ([]core.ToolCallRecord, error) {
-	marks, names := inClause(tools)
+	marks, names := InClause(tools)
 	if session == "" || through <= 0 || len(names) == 0 {
 		return nil, errors.New("thread tool calls require session, through and tools")
 	}
@@ -99,15 +99,38 @@ func (s *Store) SaveMemoryCheckpoint(ctx context.Context, id string, data []byte
 	if now.IsZero() {
 		return errors.New("memory checkpoint requires now")
 	}
-	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
-		current, err := memoryEpoch(ctx, tx)
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
+		current, err := Epoch(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if current != epoch {
 			return core.ErrMemoryExcluded
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO agent_checkpoints(checkpoint_id,data,updated_at) VALUES(?,?,?) ON CONFLICT(checkpoint_id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`, id, data, formatTimestamp(now))
+		_, err = tx.ExecContext(ctx, `INSERT INTO agent_checkpoints(checkpoint_id,data,updated_at) VALUES(?,?,?) ON CONFLICT(checkpoint_id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`, id, data, FormatTimestamp(now))
 		return err
+	})
+}
+
+func (s *Store) SaveMemorySnapshotRefs(ctx context.Context, hash, runID string, sources, records []string, epoch int64) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
+		current, err := Epoch(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if current != epoch {
+			return core.ErrMemoryExcluded
+		}
+		for _, id := range UniqueStrings(sources) {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO context_snapshot_refs(hash,run_id,source_id,epoch) VALUES(?,?,?,?)`, hash, runID, id, epoch); err != nil {
+				return err
+			}
+		}
+		for _, id := range UniqueStrings(records) {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO context_snapshot_refs(hash,run_id,record_id,epoch) VALUES(?,?,?,?)`, hash, runID, id, epoch); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

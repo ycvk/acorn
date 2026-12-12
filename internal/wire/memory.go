@@ -11,11 +11,11 @@ import (
 	"github.com/ycvk/acorn/internal/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/store"
 )
 
-func buildMemory(ctx context.Context, cfg *config.Config, db *store.Store, owner domain.SettingsReader, clock func() time.Time, rebuild bool) (*memory.Engine, error) {
+func buildMemory(ctx context.Context, cfg *config.Config, db *oakstore.Store, owner domain.SettingsReader, clock func() time.Time, rebuild bool) (*memory.Engine, error) {
 	model, err := memory.NewModel(cfg, runtime.NewChatModel)
 	if err != nil {
 		return nil, err

@@ -97,8 +97,8 @@ func TestOpenCreatesTheRecordedLayout(t *testing.T) {
 }
 
 func TestMigrationsReachEveryRecordedLayout(t *testing.T) {
-	if len(migrations) != schemaVersion-1 {
-		t.Fatalf("%d migrations for schema version %d", len(migrations), schemaVersion)
+	if len(new(Store).migrations()) != schemaVersion-1 {
+		t.Fatalf("%d migrations for schema version %d", len(new(Store).migrations()), schemaVersion)
 	}
 	want := readLayout(t, schemaVersion)
 	for version := 1; version <= schemaVersion; version++ {
@@ -238,5 +238,41 @@ func TestVerifyDatabaseRequiresTheCurrentVersion(t *testing.T) {
 	}
 	if err := VerifyDatabase(context.Background(), filepath.Join(dir, "acorn.db")); err == nil || !strings.Contains(err.Error(), "schema version") {
 		t.Fatalf("verify = %v, want a version mismatch", err)
+	}
+}
+
+// Upgrading from version 37 keeps the story messages and marks the recorded
+// briefings as pushed, with no pieces to start.
+func TestUpgradeTo38MarksRecordedBriefingsDone(t *testing.T) {
+	dir := t.TempDir()
+	raw := openRaw(t, dir)
+	seed := `INSERT INTO briefing_picks(run_id,briefed_at,unmatched) VALUES('run_b','2026-10-03T07:00:00Z',1);
+INSERT INTO news_story_messages(message_id,session_id,story_id,intent,story,created_at) VALUES(7,'thread_s',3,'follow','{"title":"菲律宾央行意外加息"}','2026-10-03T08:00:00Z');
+PRAGMA user_version = 37;`
+	if _, err := raw.Exec(readLayout(t, 37) + seed); err != nil {
+		t.Fatalf("build v37: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("open v37: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	var piecesAt, pushedAt string
+	var unmatched int
+	if err := s.db.QueryRow(`SELECT pieces_at, pushed_at, unmatched FROM briefing_picks WHERE run_id = 'run_b'`).Scan(&piecesAt, &pushedAt, &unmatched); err != nil {
+		t.Fatal(err)
+	}
+	if piecesAt != "2026-10-03T07:00:00Z" || pushedAt != "2026-10-03T07:00:00Z" || unmatched != 1 {
+		t.Fatalf("recorded briefing after the upgrade: pieces_at %q, pushed_at %q, unmatched %d", piecesAt, pushedAt, unmatched)
+	}
+	var session, intent, story string
+	if err := s.db.QueryRow(`SELECT session_id, intent, story FROM news_story_messages WHERE message_id = 7 AND story_id = 3`).Scan(&session, &intent, &story); err != nil {
+		t.Fatal(err)
+	}
+	if session != "thread_s" || intent != "follow" || story != `{"title":"菲律宾央行意外加息"}` {
+		t.Fatalf("story message after the upgrade: %s %s %s", session, intent, story)
 	}
 }

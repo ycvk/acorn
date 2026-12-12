@@ -1,0 +1,530 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ycvk/acorn/internal/oak/domain"
+	kernel "github.com/ycvk/acorn/internal/store"
+)
+
+// newsFailedAttempts is how many failed sortings an item gets.
+const newsFailedAttempts = 3
+
+func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Duration, limit int, issues bool) (batch domain.NewsBatch, err error) {
+	if limit <= 0 || lease <= 0 {
+		return domain.NewsBatch{}, errors.New("claim news batch: limit and lease must be positive")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+	}
+	defer kernel.RollbackOnErr(tx, &err, "claim news batch")
+	rows, err := tx.QueryContext(ctx,
+		`SELECT i.id, i.watch_id, i.item_key, i.title, i.url, i.summary, i.published_at, i.status, i.run_id, i.seen_at, w.name, w.section, w.issue
+		 FROM watch_items i JOIN watches w ON w.id = i.watch_id
+		 LEFT JOIN news_scores s ON s.item_id = i.id
+		 LEFT JOIN news_claims c ON c.item_id = i.id
+		 WHERE w.mode = ? AND w.status <> ? AND i.status = ? AND i.seen_at >= ? AND s.item_id IS NULL AND w.issue = ?
+		   AND (c.item_id IS NULL OR c.lease_until <= ?)
+		 ORDER BY i.id LIMIT ?`,
+		string(domain.WatchModeNews), string(domain.WatchPaused), string(domain.WatchItemPending), kernel.FormatTimestamp(now.Add(-domain.NewsRetention)), issues, kernel.FormatTimestamp(now), limit)
+	if err != nil {
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+	}
+	var items []domain.NewsBatchItem
+	if err := scanRows(rows, func(scan func(...any) error) error {
+		var (
+			it      domain.NewsBatchItem
+			section sql.NullString
+		)
+		err := scanWatchItem(scan, &it.Item, &it.Source, &section, &it.Issue)
+		it.Section = section.String
+		items = append(items, it)
+		return err
+	}); err != nil {
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+	}
+	if len(items) == 0 {
+		return domain.NewsBatch{}, tx.Commit()
+	}
+	token := rand.Text()
+	for _, it := range items {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO news_claims (item_id, token, lease_until, attempts) VALUES (?, ?, ?, 1)
+			 ON CONFLICT(item_id) DO UPDATE SET token = excluded.token, lease_until = excluded.lease_until, attempts = news_claims.attempts + 1, error = ''`,
+			it.Item.ID, token, kernel.FormatTimestamp(now.Add(lease))); err != nil {
+			return domain.NewsBatch{}, fmt.Errorf("claim news item %d: %w", it.Item.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+	}
+	return domain.NewsBatch{Token: token, Items: items}, nil
+}
+
+func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit domain.NewsCommit) (err error) {
+	if token == "" || commit.At.IsZero() {
+		return errors.New("commit news batch: token and at are required")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("commit news batch: %w", err)
+	}
+	defer kernel.RollbackOnErr(tx, &err, "commit news batch")
+	claimed, err := claimedNewsItems(ctx, tx, token)
+	if err != nil {
+		return err
+	}
+	if len(claimed) == 0 {
+		return domain.ErrNewsLeaseLost
+	}
+	scored := map[int64]bool{}
+	for _, score := range commit.Scores {
+		if scored[score.ItemID] {
+			return fmt.Errorf("commit news batch: item %d is scored twice", score.ItemID)
+		}
+		if !claimed[score.ItemID] {
+			// The item's lease ran out and another batch claimed it.
+			return fmt.Errorf("%w: item %d is no longer claimed by the batch", domain.ErrNewsLeaseLost, score.ItemID)
+		}
+		scored[score.ItemID] = true
+	}
+	if len(scored) != len(claimed) {
+		return fmt.Errorf("commit news batch: %d of %d claimed items are scored", len(scored), len(claimed))
+	}
+	at := kernel.FormatTimestamp(commit.At)
+	stories := map[string]int64{}
+	for _, change := range commit.Stories {
+		if change.ID == 0 {
+			if change.Ref == "" || change.Section == "" || change.Title == "" {
+				return fmt.Errorf("commit news batch: a new story needs a ref, section and title (%q)", change.Ref)
+			}
+			result, err := tx.ExecContext(ctx, `INSERT INTO news_stories (section, title, summary, development, first_seen, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+				change.Section, change.Title, change.Summary, change.Development, at, at)
+			if err != nil {
+				return fmt.Errorf("commit news batch: add story %q: %w", change.Ref, err)
+			}
+			if stories[change.Ref], err = result.LastInsertId(); err != nil {
+				return fmt.Errorf("commit news batch: add story %q: %w", change.Ref, err)
+			}
+			continue
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE news_stories SET title = ?, summary = ?, development = ?, updated_at = ? WHERE id = ?`,
+			change.Title, change.Summary, change.Development, at, change.ID)
+		if err != nil {
+			return fmt.Errorf("commit news batch: update story %d: %w", change.ID, err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("commit news batch: story %d: %w", change.ID, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("commit news batch: story %d does not exist", change.ID)
+		}
+		stories["s"+strconv.FormatInt(change.ID, 10)] = change.ID
+	}
+	touched := map[int64]bool{}
+	resolve := func(ref string) (any, error) {
+		if ref == "" {
+			return nil, nil
+		}
+		id, ok := stories[ref]
+		if !ok {
+			existing, err := strconv.ParseInt(strings.TrimPrefix(ref, "s"), 10, 64)
+			if !strings.HasPrefix(ref, "s") || err != nil {
+				return nil, fmt.Errorf("commit news batch: unknown story %q", ref)
+			}
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM news_stories WHERE id = ?)`, existing).Scan(&exists); err != nil {
+				return nil, err
+			}
+			if !exists {
+				return nil, fmt.Errorf("commit news batch: story %q does not exist", ref)
+			}
+			id = existing
+		}
+		touched[id] = true
+		return id, nil
+	}
+	for _, score := range commit.Scores {
+		story, err := resolve(score.Story)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO news_scores (item_id, story_id, score, sorted_at) VALUES (?, ?, ?, ?)`, score.ItemID, story, score.Score, at); err != nil {
+			return fmt.Errorf("commit news batch: score item %d: %w", score.ItemID, err)
+		}
+	}
+	entries := map[int64]int{}
+	for _, entry := range commit.Entries {
+		if !claimed[entry.IssueID] {
+			return fmt.Errorf("commit news batch: issue %d is not claimed by the batch", entry.IssueID)
+		}
+		story, err := resolve(entry.Story)
+		if err != nil {
+			return err
+		}
+		entries[entry.IssueID]++
+		var (
+			watchID        int64
+			key, published string
+		)
+		if err := tx.QueryRowContext(ctx, `SELECT watch_id, item_key, published_at FROM watch_items WHERE id = ?`, entry.IssueID).Scan(&watchID, &key, &published); err != nil {
+			return fmt.Errorf("commit news batch: issue %d: %w", entry.IssueID, err)
+		}
+		result, err := tx.ExecContext(ctx,
+			`INSERT INTO watch_items (watch_id, item_key, title, url, summary, published_at, status, run_id, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?)`,
+			watchID, fmt.Sprintf("%s#%d", key, entries[entry.IssueID]), entry.Title, entry.URL, entry.Summary, published, string(domain.WatchItemPending), at)
+		if err != nil {
+			return fmt.Errorf("commit news batch: add entry of issue %d: %w", entry.IssueID, err)
+		}
+		itemID, err := result.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("commit news batch: add entry of issue %d: %w", entry.IssueID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO news_scores (item_id, story_id, score, sorted_at) VALUES (?, ?, ?, ?)`, itemID, story, entry.Score, at); err != nil {
+			return fmt.Errorf("commit news batch: score entry of issue %d: %w", entry.IssueID, err)
+		}
+	}
+	for id := range touched {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE news_stories SET updated_at = ?, score = (SELECT COALESCE(MAX(score), 0) FROM news_scores WHERE story_id = ?) WHERE id = ?`, at, id, id); err != nil {
+			return fmt.Errorf("commit news batch: rescore story %d: %w", id, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM news_claims WHERE token = ?`, token); err != nil {
+		return fmt.Errorf("commit news batch: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit news batch: %w", err)
+	}
+	return nil
+}
+
+func claimedNewsItems(ctx context.Context, tx *sql.Tx, token string) (map[int64]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT item_id FROM news_claims WHERE token = ?`, token)
+	if err != nil {
+		return nil, fmt.Errorf("news batch claims: %w", err)
+	}
+	claimed := map[int64]bool{}
+	err = scanRows(rows, func(scan func(...any) error) error {
+		var id int64
+		if err := scan(&id); err != nil {
+			return err
+		}
+		claimed[id] = true
+		return nil
+	})
+	return claimed, err
+}
+
+// DeferNewsBatch puts a batch the news budget ran out on back until until.
+// Its claims keep the budget error, so raising the budget releases them.
+func (s *Store) DeferNewsBatch(ctx context.Context, token string, until time.Time) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE news_claims SET lease_until = ?, attempts = attempts - 1, error = ? WHERE token = ?`, kernel.FormatTimestamp(until), domain.ErrMemoryBudget.Error(), token)
+	if err != nil {
+		return fmt.Errorf("defer news batch: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("defer news batch: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrNewsLeaseLost
+	}
+	return nil
+}
+
+func (s *Store) FailNewsBatch(ctx context.Context, token, reason string, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("fail news batch: %w", err)
+	}
+	defer kernel.RollbackOnErr(tx, &err, "fail news batch")
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO news_scores (item_id, score, error, sorted_at) SELECT item_id, 0, ?, ? FROM news_claims WHERE token = ? AND attempts >= ?`,
+		reason, kernel.FormatTimestamp(at), token, newsFailedAttempts); err != nil {
+		return fmt.Errorf("fail news batch: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM news_claims WHERE token = ? AND attempts >= ?`, token, newsFailedAttempts); err != nil {
+		return fmt.Errorf("fail news batch: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE news_claims SET lease_until = ?, error = ? WHERE token = ?`, kernel.FormatTimestamp(at), reason, token); err != nil {
+		return fmt.Errorf("fail news batch: %w", err)
+	}
+	return tx.Commit()
+}
+
+const newsStoryColumns = `st.id, st.section, st.title, st.summary, st.development, st.score, st.first_seen, st.updated_at`
+
+// briefingSource holds for a watch w whose items the briefing takes: a news
+// source neither on trial nor paused.
+const briefingSource = `w.trial = 0 AND w.status <> 'paused'`
+
+func (s *Store) RecentNewsStories(ctx context.Context, sections []string, since time.Time, limit int) ([]domain.NewsStory, error) {
+	if len(sections) == 0 {
+		return nil, nil
+	}
+	marks, names := kernel.InClause(sections)
+	args := append(append([]any{kernel.FormatTimestamp(since)}, names...), limit)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+newsStoryColumns+` FROM news_stories st WHERE st.updated_at >= ? AND st.section IN (`+marks+`)
+		 ORDER BY st.updated_at DESC, st.id DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("recent news stories: %w", err)
+	}
+	return scanNewsStories(rows)
+}
+
+func (s *Store) BriefingNewsStories(ctx context.Context, perSection int) (domain.BriefingNews, error) {
+	if perSection <= 0 {
+		return domain.BriefingNews{}, errors.New("briefing news stories: perSection must be positive")
+	}
+	// A story shows in its own section when a source the briefing takes is
+	// in that section, else in the section of its best offered item's
+	// source, so a story a trial source started does not bring the trial's
+	// section into the briefing.
+	rows, err := s.db.QueryContext(ctx,
+		`WITH offered AS (
+		   SELECT `+newsStoryColumns+`, (
+		     SELECT w.section FROM news_scores s JOIN watch_items i ON i.id = s.item_id JOIN watches w ON w.id = i.watch_id
+		     WHERE s.story_id = st.id AND i.status = ? AND `+briefingSource+`
+		     ORDER BY s.score DESC, i.id DESC LIMIT 1) AS best
+		   FROM news_stories st),
+		 shown AS (
+		   SELECT id, CASE WHEN EXISTS (SELECT 1 FROM watches w WHERE w.mode = ? AND w.section = offered.section AND `+briefingSource+`)
+		     THEN section ELSE best END AS section, title, summary, development, score, first_seen, updated_at
+		   FROM offered WHERE best IS NOT NULL)
+		 SELECT id, section, title, summary, development, score, first_seen, updated_at FROM (
+		   SELECT shown.*, ROW_NUMBER() OVER (PARTITION BY section ORDER BY score DESC, updated_at DESC, id DESC) AS rank FROM shown)
+		 WHERE rank <= ? ORDER BY section, rank`,
+		string(domain.WatchItemPending), string(domain.WatchModeNews), perSection)
+	if err != nil {
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+	}
+	stories, err := scanNewsStories(rows)
+	if err != nil {
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+	}
+	if err := s.attachStoryItems(ctx, stories, true, 0); err != nil {
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+	}
+	idRows, err := s.db.QueryContext(ctx,
+		`SELECT i.id FROM watch_items i JOIN watches w ON w.id = i.watch_id LEFT JOIN news_scores s ON s.item_id = i.id
+		 WHERE i.status = ? AND w.mode = ? AND (s.item_id IS NOT NULL OR w.status = ?) ORDER BY i.id`,
+		string(domain.WatchItemPending), string(domain.WatchModeNews), string(domain.WatchPaused))
+	if err != nil {
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+	}
+	var ids []int64
+	if err := scanRows(idRows, func(scan func(...any) error) error {
+		var id int64
+		if err := scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		return nil
+	}); err != nil {
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+	}
+	return domain.BriefingNews{Stories: stories, IDs: ids}, nil
+}
+
+// newsItemsPerStory bounds the items a search lists under each story.
+const newsItemsPerStory = 5
+
+// SearchNewsStories lists the stories changed since query.Since, highest
+// score first, whose title, summary, development or items contain every word
+// of query.Text.
+func (s *Store) SearchNewsStories(ctx context.Context, query domain.NewsQuery) ([]domain.NewsStory, error) {
+	if query.Limit <= 0 {
+		return nil, errors.New("search news stories: limit must be positive")
+	}
+	where := []string{"st.updated_at >= ?", "(? = '' OR st.section = ?)"}
+	args := []any{kernel.FormatTimestamp(query.Since), query.Section, query.Section}
+	for word := range strings.FieldsSeq(query.Text) {
+		where = append(where, `(st.title LIKE ? ESCAPE '\' OR st.summary LIKE ? ESCAPE '\' OR st.development LIKE ? ESCAPE '\' OR EXISTS (
+		     SELECT 1 FROM news_scores s JOIN watch_items i ON i.id = s.item_id WHERE s.story_id = st.id AND (i.title LIKE ? ESCAPE '\' OR i.summary LIKE ? ESCAPE '\')))`)
+		pattern := "%" + kernel.EscapeLike(word) + "%"
+		args = append(args, pattern, pattern, pattern, pattern, pattern)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+newsStoryColumns+` FROM news_stories st WHERE `+strings.Join(where, " AND ")+`
+		 ORDER BY st.score DESC, st.updated_at DESC, st.id DESC LIMIT ?`,
+		append(args, query.Limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("search news stories: %w", err)
+	}
+	stories, err := scanNewsStories(rows)
+	if err != nil {
+		return nil, fmt.Errorf("search news stories: %w", err)
+	}
+	if err := s.attachStoryItems(ctx, stories, false, newsItemsPerStory); err != nil {
+		return nil, fmt.Errorf("search news stories: %w", err)
+	}
+	return stories, nil
+}
+
+// attachStoryItems adds each story's items, newest first and at most limit
+// of them when limit is positive: for a briefing the pending items of the
+// sources it takes, otherwise all of them.
+func (s *Store) attachStoryItems(ctx context.Context, stories []domain.NewsStory, briefing bool, limit int) error {
+	rowLimit := limit
+	if rowLimit <= 0 {
+		rowLimit = -1 // SQLite reads a negative LIMIT as no limit.
+	}
+	for i := range stories {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT i.id, i.watch_id, i.item_key, i.title, i.url, i.summary, i.published_at, i.status, i.run_id, i.seen_at, w.name, s.score
+			 FROM news_scores s JOIN watch_items i ON i.id = s.item_id JOIN watches w ON w.id = i.watch_id
+			 WHERE s.story_id = ? AND (NOT ? OR (i.status = ? AND `+briefingSource+`))
+			 ORDER BY COALESCE(NULLIF(i.published_at, ''), i.seen_at) DESC, i.id DESC LIMIT ?`,
+			stories[i].ID, briefing, string(domain.WatchItemPending), rowLimit)
+		if err != nil {
+			return err
+		}
+		if err := scanRows(rows, func(scan func(...any) error) error {
+			var item domain.NewsStoryItem
+			err := scanWatchItem(scan, &item.WatchItem, &item.Source, &item.Score)
+			stories[i].Items = append(stories[i].Items, item)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) FailingNewsSources(ctx context.Context) ([]domain.FailingWork, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`WITH sorted AS (
+		   SELECT i.watch_id, MAX(s.sorted_at) AS at FROM news_scores s JOIN watch_items i ON i.id = s.item_id
+		   WHERE s.error = '' GROUP BY i.watch_id)
+		 SELECT w.name, COUNT(*), MIN(s.sorted_at), (
+		   SELECT e.error FROM news_scores e JOIN watch_items ei ON ei.id = e.item_id
+		   WHERE ei.watch_id = w.id AND e.error <> '' ORDER BY e.sorted_at DESC, e.item_id DESC LIMIT 1)
+		 FROM news_scores s JOIN watch_items i ON i.id = s.item_id JOIN watches w ON w.id = i.watch_id
+		 LEFT JOIN sorted ON sorted.watch_id = w.id
+		 WHERE s.error <> '' AND w.mode = ? AND w.status <> ? AND s.sorted_at > COALESCE(sorted.at, '')
+		 GROUP BY w.id ORDER BY w.id`,
+		string(domain.WatchModeNews), string(domain.WatchPaused))
+	if err != nil {
+		return nil, fmt.Errorf("failing news sources: %w", err)
+	}
+	var failing []domain.FailingWork
+	if err := scanRows(rows, func(scan func(...any) error) error {
+		var work domain.FailingWork
+		var since string
+		if err := scan(&work.Kind, &work.Failed, &since, &work.LastError); err != nil {
+			return err
+		}
+		var err error
+		work.Since, err = kernel.ParseTimestamp(since, "news_scores.sorted_at")
+		failing = append(failing, work)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("failing news sources: %w", err)
+	}
+	return failing, nil
+}
+
+func (s *Store) NewsSourceStats(ctx context.Context, since time.Time) ([]domain.NewsSourceStats, error) {
+	at := kernel.FormatTimestamp(since)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT w.id, COUNT(i.id), COALESCE(SUM(s.score > 0), 0), COALESCE(SUM(s.score), 0), COALESCE(SUM(s.score >= 4), 0),
+		   COALESCE(SUM(s.story_id IS NOT NULL AND EXISTS (
+		     SELECT 1 FROM news_scores o JOIN watch_items oi ON oi.id = o.item_id WHERE o.story_id = s.story_id AND oi.watch_id <> w.id)), 0),
+		   (SELECT COUNT(DISTINCT b.story_id) FROM briefing_stories b JOIN briefing_picks p ON p.run_id = b.run_id
+		     WHERE p.briefed_at >= ? AND EXISTS (SELECT 1 FROM json_each(b.sources) j WHERE j.value = w.id)),
+		   (SELECT COUNT(DISTINCT b.story_id) FROM briefing_stories b JOIN briefing_picks p ON p.run_id = b.run_id
+		     WHERE p.briefed_at >= ? AND b.focus AND EXISTS (SELECT 1 FROM json_each(b.sources) j WHERE j.value = w.id)),
+		   (SELECT COUNT(*) FROM news_reactions r WHERE r.created_at >= ? AND r.reaction = 'more' AND EXISTS (SELECT 1 FROM json_each(r.sources) j WHERE j.value = w.id)),
+		   (SELECT COUNT(*) FROM news_reactions r WHERE r.created_at >= ? AND r.reaction = 'less' AND EXISTS (SELECT 1 FROM json_each(r.sources) j WHERE j.value = w.id))
+		 FROM watches w
+		 LEFT JOIN watch_items i ON i.watch_id = w.id AND i.seen_at >= ? AND i.status <> ?
+		 LEFT JOIN news_scores s ON s.item_id = i.id
+		 WHERE w.mode = ? AND w.status <> ?
+		 GROUP BY w.id ORDER BY w.id`,
+		at, at, at, at, at, string(domain.WatchItemBaseline), string(domain.WatchModeNews), string(domain.WatchPaused))
+	if err != nil {
+		return nil, fmt.Errorf("news source stats: %w", err)
+	}
+	var stats []domain.NewsSourceStats
+	if err := scanRows(rows, func(scan func(...any) error) error {
+		var st domain.NewsSourceStats
+		if err := scan(&st.Watch.ID, &st.Items, &st.Scored, &st.ScoreSum, &st.High, &st.Shared, &st.Picked, &st.Focus, &st.More, &st.Less); err != nil {
+			return err
+		}
+		stats = append(stats, st)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("news source stats: %w", err)
+	}
+	for i := range stats {
+		w, err := s.LoadWatch(ctx, stats[i].Watch.ID)
+		if err != nil {
+			return nil, fmt.Errorf("news source stats: %w", err)
+		}
+		stats[i].Watch = *w
+	}
+	return stats, nil
+}
+
+func (s *Store) PruneNews(ctx context.Context, before time.Time) (pruned int, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("prune news: %w", err)
+	}
+	defer kernel.RollbackOnErr(tx, &err, "prune news")
+	const expired = `SELECT i.id FROM watch_items i JOIN watches w ON w.id = i.watch_id
+		WHERE w.mode = ? AND i.seen_at < ? AND NOT EXISTS (SELECT 1 FROM memory_sources m WHERE m.id = 'watch:' || i.id)`
+	args := []any{string(domain.WatchModeNews), kernel.FormatTimestamp(before)}
+	if _, err := tx.ExecContext(ctx, `UPDATE news_scores SET story_id = NULL WHERE story_id IS NOT NULL AND item_id IN (`+expired+`)`, args...); err != nil {
+		return 0, fmt.Errorf("prune news scores: %w", err)
+	}
+	result, err := tx.ExecContext(ctx,
+		`UPDATE watch_items SET title = '', url = '', summary = '' WHERE (title <> '' OR url <> '' OR summary <> '') AND id IN (`+expired+`)`, args...)
+	if err != nil {
+		return 0, fmt.Errorf("prune news items: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("prune news items: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM news_stories WHERE NOT EXISTS (SELECT 1 FROM news_scores s WHERE s.story_id = news_stories.id)`); err != nil {
+		return 0, fmt.Errorf("prune news stories: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("prune news: %w", err)
+	}
+	return int(n), nil
+}
+
+// placeholders is n comma-separated SQL parameters.
+func scanNewsStories(rows *sql.Rows) ([]domain.NewsStory, error) {
+	var stories []domain.NewsStory
+	err := scanRows(rows, func(scan func(...any) error) error {
+		var (
+			story          domain.NewsStory
+			first, updated string
+		)
+		if err := scan(&story.ID, &story.Section, &story.Title, &story.Summary, &story.Development, &story.Score, &first, &updated); err != nil {
+			return err
+		}
+		var err error
+		if story.FirstSeen, err = kernel.ParseTimestamp(first, "news_stories.first_seen"); err != nil {
+			return err
+		}
+		story.UpdatedAt, err = kernel.ParseTimestamp(updated, "news_stories.updated_at")
+		stories = append(stories, story)
+		return err
+	})
+	return stories, err
+}

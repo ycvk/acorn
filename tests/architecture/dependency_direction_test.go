@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -119,10 +120,15 @@ func TestDependencyDirectionNoCycle(t *testing.T) {
 	}
 }
 
-// TestNoDirectStoreImportOutsideWire checks that packages outside wire/
-// do not import internal/store directly.
+// TestNoDirectStoreImportOutsideWire checks that only wire imports the
+// stores: internal/store and the product's internal/oak/store, which builds on
+// internal/store.
 func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 	root := filepath.Join("..", "..", "internal")
+	allowed := map[string][]string{
+		"github.com/ycvk/acorn/internal/store":     {"store", "wire", "oak/store"},
+		"github.com/ycvk/acorn/internal/oak/store": {"oak/store", "wire"},
+	}
 	violations := []string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -136,16 +142,16 @@ func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
-		pkgDir := filepath.Dir(rel)
-		if pkgDir == "store" || pkgDir == "wire" {
-			return nil
-		}
-		data, err := os.ReadFile(path)
+		pkgDir := filepath.ToSlash(filepath.Dir(rel))
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), `"github.com/ycvk/acorn/internal/store"`) {
-			violations = append(violations, rel)
+		for _, imp := range file.Imports {
+			importers, ok := allowed[strings.Trim(imp.Path.Value, `"`)]
+			if ok && !slices.Contains(importers, pkgDir) {
+				violations = append(violations, rel+" imports "+strings.Trim(imp.Path.Value, `"`))
+			}
 		}
 		return nil
 	})
@@ -153,7 +159,7 @@ func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 		t.Fatalf("walk: %v", err)
 	}
 	if len(violations) > 0 {
-		t.Fatalf("internal/store imported outside wire/ by: %s", strings.Join(violations, ", "))
+		t.Fatalf("stores imported outside wire: %s", strings.Join(violations, ", "))
 	}
 }
 
@@ -164,12 +170,7 @@ const testsOnly = "tests"
 // productImportExceptions are the kernel's imports of product packages that
 // the layering has yet to undo, as "importer -> imported" under internal/;
 // testsOnly marks imports only test files may still make.
-var productImportExceptions = map[string]string{
-	"runtime -> oak/domain": testsOnly,
-	"store -> oak/domain":   "",
-	"store -> oak/memory":   testsOnly,
-	"store -> oak/settings": testsOnly,
-}
+var productImportExceptions = map[string]string{}
 
 // TestKernelDoesNotImportProduct keeps the kernel unaware of the product:
 // only the product's own packages under internal/oak and the composition

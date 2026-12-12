@@ -13,7 +13,7 @@ import (
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/store"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
 func TestRenderSettingsMarksDefaultsAndTodaysUse(t *testing.T) {
@@ -86,7 +86,7 @@ memory:
 	if want := []string{"owner_timezone", "thinking_wander_at"}; !slices.Equal(shown.Customized, want) {
 		t.Fatalf("show --json customized = %v, want the JSON names %v", shown.Customized, want)
 	}
-	db, err := store.Open(filepath.Join(dir, "state"))
+	db, err := oakstore.Open(filepath.Join(dir, "state"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ memory:
 func settingsDefaults(t *testing.T) settings.Values {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(dir)
+	db, err := oakstore.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

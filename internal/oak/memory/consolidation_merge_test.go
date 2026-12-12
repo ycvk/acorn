@@ -10,7 +10,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/internal/oak/store"
 )
 
 // mergeModel answers a consolidation of exactly two facts with one merge.

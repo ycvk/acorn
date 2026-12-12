@@ -97,6 +97,6 @@ func (e *Engine) ownerRequest(ctx context.Context, body string) (core.MemorySour
 	sum := sha256.Sum256([]byte(now.Format(time.RFC3339Nano) + "\x00" + body))
 	id := "request:" + hex.EncodeToString(sum[:16])
 	return e.cfg.Store.RegisterMemorySource(ctx, core.MemorySource{
-		ID: id, Kind: domain.MemoryRequestSource, ObjectID: id, Version: "1", Speaker: "owner", Body: body, RecordedAt: now,
+		ID: id, Kind: core.MemoryRequestSource, ObjectID: id, Version: "1", Speaker: "owner", Body: body, RecordedAt: now,
 	})
 }

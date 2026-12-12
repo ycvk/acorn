@@ -24,7 +24,7 @@ func (s *Store) SaveCheckpoint(ctx context.Context, checkpointID string, data []
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO agent_checkpoints(checkpoint_id, data, updated_at) VALUES(?, ?, ?)
 		 ON CONFLICT(checkpoint_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
-		checkpointID, data, formatTimestamp(time.Now().UTC()),
+		checkpointID, data, FormatTimestamp(time.Now().UTC()),
 	)
 	if err != nil {
 		return fmt.Errorf("save checkpoint %s: %w", checkpointID, err)

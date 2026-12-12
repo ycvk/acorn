@@ -11,7 +11,7 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/store"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
 func backupTestConfig(t *testing.T) *config.Config {
@@ -34,7 +34,7 @@ func writeTestFile(t *testing.T, path, body string) {
 func TestBackupWhileRunningAndRestoreIntoEmptyStorage(t *testing.T) {
 	ctx := context.Background()
 	source := backupTestConfig(t)
-	running, err := store.Open(source.Runtime.StorageDir)
+	running, err := oakstore.Open(source.Runtime.StorageDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestBackupWhileRunningAndRestoreIntoEmptyStorage(t *testing.T) {
 	if restored.FilesCopied != 2 {
 		t.Fatalf("restore = %+v", restored)
 	}
-	db, err := store.Open(target.Runtime.StorageDir)
+	db, err := oakstore.Open(target.Runtime.StorageDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestBackupWhileRunningAndRestoreIntoEmptyStorage(t *testing.T) {
 func TestRestoreRefusesARunningAcornAndForeignDirectories(t *testing.T) {
 	ctx := context.Background()
 	cfg := backupTestConfig(t)
-	db, err := store.Open(cfg.Runtime.StorageDir)
+	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRestoreRefusesARunningAcornAndForeignDirectories(t *testing.T) {
 func TestFailedBackupRemovesItsPartialSnapshot(t *testing.T) {
 	ctx := context.Background()
 	source := backupTestConfig(t)
-	running, err := store.Open(source.Runtime.StorageDir)
+	running, err := oakstore.Open(source.Runtime.StorageDir)
 	if err != nil {
 		t.Fatal(err)
 	}

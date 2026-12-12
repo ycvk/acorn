@@ -8,7 +8,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/presence"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/internal/oak/store"
 )
 
 func TestPersonaEditsAreRevisionsFromTheOwner(t *testing.T) {

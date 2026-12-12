@@ -57,7 +57,7 @@ func (s *Store) syncAssistantMessageForRun(ctx context.Context, runID string, st
 }
 
 func (s *Store) LoadLatestRunsForSessions(ctx context.Context, sessionIDs []string) (map[string]*core.RunRecord, error) {
-	placeholders, args := inClause(sessionIDs)
+	placeholders, args := InClause(sessionIDs)
 	if len(args) == 0 {
 		return map[string]*core.RunRecord{}, nil
 	}

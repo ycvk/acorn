@@ -22,23 +22,23 @@ func (s *Store) AppendSessionMessage(ctx context.Context, sessionID string, turn
 
 // insertSessionMessage writes message into its conversation, sets its id and
 // moves the conversation's updated time to touched.
-func insertSessionMessage(ctx context.Context, q memorySQL, message *core.SessionMessageRecord, touched time.Time) error {
+func insertSessionMessage(ctx context.Context, q Querier, message *core.SessionMessageRecord, touched time.Time) error {
 	result, err := q.ExecContext(ctx, `INSERT INTO session_messages(session_id, turn_index, role, content, run_id, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
-		message.SessionID, message.TurnIndex, message.Role, message.Content, message.RunID, formatTimestamp(message.CreatedAt))
+		message.SessionID, message.TurnIndex, message.Role, message.Content, message.RunID, FormatTimestamp(message.CreatedAt))
 	if err != nil {
 		return err
 	}
 	if message.ID, err = result.LastInsertId(); err != nil {
 		return err
 	}
-	_, err = q.ExecContext(ctx, `UPDATE sessions SET updated_at = ? WHERE session_id = ?`, formatTimestamp(touched), message.SessionID)
+	_, err = q.ExecContext(ctx, `UPDATE sessions SET updated_at = ? WHERE session_id = ?`, FormatTimestamp(touched), message.SessionID)
 	return err
 }
 
-// appendUnboundMessage adds message as the thread's next turn, unbound to a
+// AppendUnboundMessage adds message as the thread's next turn, unbound to a
 // run, and moves the thread's updated time to the message's; it sets the
 // message's turn and id.
-func appendUnboundMessage(ctx context.Context, tx *sql.Tx, message *core.SessionMessageRecord) error {
+func AppendUnboundMessage(ctx context.Context, tx *sql.Tx, message *core.SessionMessageRecord) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn_index), 0) + 1 FROM session_messages WHERE session_id = ?`, message.SessionID).Scan(&message.TurnIndex); err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (s *Store) ListSessionMessages(ctx context.Context, sessionID string, limit
 		if err := rows.Scan(&rec.ID, &rec.SessionID, &rec.TurnIndex, &rec.Role, &rec.Content, &rec.RunID, &created); err != nil {
 			return nil, fmt.Errorf("scan session message: %w", err)
 		}
-		createdAt, err := parseTimestamp(created, "session_message.created_at")
+		createdAt, err := ParseTimestamp(created, "session_message.created_at")
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +158,7 @@ func (s *Store) BindUserMessageRunIDByID(ctx context.Context, messageID int64, r
 // LoadLatestRepliesForSessions returns each session's newest non-empty owner
 // or assistant message, keyed by session id; sessions without one are absent.
 func (s *Store) LoadLatestRepliesForSessions(ctx context.Context, sessionIDs []string) (map[string]core.SessionMessageRecord, error) {
-	placeholders, args := inClause(sessionIDs)
+	placeholders, args := InClause(sessionIDs)
 	result := map[string]core.SessionMessageRecord{}
 	if len(args) == 0 {
 		return result, nil
@@ -182,7 +182,7 @@ func (s *Store) LoadLatestRepliesForSessions(ctx context.Context, sessionIDs []s
 		if err := rows.Scan(&rec.ID, &rec.SessionID, &rec.TurnIndex, &rec.Role, &rec.Content, &rec.RunID, &created); err != nil {
 			return nil, fmt.Errorf("scan latest reply: %w", err)
 		}
-		if rec.CreatedAt, err = parseTimestamp(created, "session_message.created_at"); err != nil {
+		if rec.CreatedAt, err = ParseTimestamp(created, "session_message.created_at"); err != nil {
 			return nil, err
 		}
 		result[rec.SessionID] = rec
@@ -193,8 +193,8 @@ func (s *Store) LoadLatestRepliesForSessions(ctx context.Context, sessionIDs []s
 	return result, nil
 }
 
-// inClause returns "?, ?, ..." and the trimmed, de-duplicated non-empty values.
-func inClause(values []string) (string, []any) {
+// InClause returns "?, ?, ..." and the trimmed, de-duplicated non-empty values.
+func InClause(values []string) (string, []any) {
 	seen := make(map[string]struct{}, len(values))
 	args := make([]any, 0, len(values))
 	marks := make([]string, 0, len(values))

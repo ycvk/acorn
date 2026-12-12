@@ -18,7 +18,7 @@ import (
 // BindLatestUserMessageRunID / BindUserMessageRunIDByID.
 func (s *Store) CreateRun(ctx context.Context, params core.RunCreateParams) error {
 	now := time.Now()
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		return insertRun(ctx, tx, s.process, params.RunID, params.SessionID, params.TurnIndex, params.Input, now)
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func (s *Store) CreateRun(ctx context.Context, params core.RunCreateParams) erro
 // insertRun stores a running run that process executes, created at created.
 func insertRun(ctx context.Context, tx *sql.Tx, process, runID, sessionID string, turn int, input string, created time.Time) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO runs(run_id, session_id, turn_index, status, input_text, output_text, error_text, created_at, finished_at) VALUES(?, ?, ?, ?, ?, '', '', ?, '')`,
-		runID, sessionID, turn, string(core.RunStatusRunning), input, formatTimestamp(created)); err != nil {
+		runID, sessionID, turn, string(core.RunStatusRunning), input, FormatTimestamp(created)); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO run_processes(run_id, process) VALUES(?, ?)`, runID, process)
@@ -41,7 +41,7 @@ func (s *Store) AppendEvent(ctx context.Context, runID, kind string, payload any
 	return appendEvent(ctx, s.db, runID, kind, payload)
 }
 
-func appendEvent(ctx context.Context, q memorySQL, runID, kind string, payload any) (core.EventRecord, error) {
+func appendEvent(ctx context.Context, q Querier, runID, kind string, payload any) (core.EventRecord, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return core.EventRecord{}, fmt.Errorf("marshal event payload: %w", err)
@@ -52,7 +52,7 @@ func appendEvent(ctx context.Context, q memorySQL, runID, kind string, payload a
 		runID,
 		kind,
 		string(body),
-		formatTimestamp(now),
+		FormatTimestamp(now),
 	)
 	if err != nil {
 		return core.EventRecord{}, fmt.Errorf("append event: %w", err)
@@ -76,7 +76,7 @@ func (s *Store) FinishRun(ctx context.Context, end core.RunEnd) (core.EventRecor
 	}
 	var event core.EventRecord
 	var next *core.RunStart
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		var sessionID string
 		err := tx.QueryRowContext(ctx, `SELECT session_id FROM runs WHERE run_id = ?`, end.RunID).Scan(&sessionID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -90,7 +90,7 @@ func (s *Store) FinishRun(ctx context.Context, end core.RunEnd) (core.EventRecor
 			string(end.Status),
 			end.Output,
 			end.Error,
-			formatTimestamp(time.Now()),
+			FormatTimestamp(time.Now()),
 			end.RunID,
 		); err != nil {
 			return err
@@ -99,7 +99,7 @@ func (s *Store) FinishRun(ctx context.Context, end core.RunEnd) (core.EventRecor
 			return err
 		}
 		if end.Next != "" && sessionID != "" {
-			active, err := activeRunOf(ctx, tx, sessionID)
+			active, err := ActiveRunOf(ctx, tx, sessionID)
 			if err != nil {
 				return err
 			}
@@ -140,12 +140,12 @@ func (s *Store) UpdateRunOutput(ctx context.Context, runID, output string) error
 }
 
 func (s *Store) MarkInterrupted(ctx context.Context, runID, output string) error {
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE runs SET status = ?, output_text = ?, finished_at = ? WHERE run_id = ?`,
 			string(core.RunStatusInterrupted),
 			output,
-			formatTimestamp(time.Now()),
+			FormatTimestamp(time.Now()),
 			runID,
 		); err != nil {
 			return err
@@ -162,7 +162,7 @@ func (s *Store) MarkInterrupted(ctx context.Context, runID, output string) error
 // this store's process. The conditional update is the claim that lets exactly
 // one resumer continue it.
 func (s *Store) ResumeInterruptedRun(ctx context.Context, runID string) error {
-	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx,
 			`UPDATE runs SET status = ?, finished_at = '' WHERE run_id = ? AND status = ?`,
 			string(core.RunStatusRunning),
@@ -314,7 +314,7 @@ func scanEventRows(rows *sql.Rows, runID string) ([]core.EventRecord, error) {
 		if err := json.Unmarshal([]byte(payload), &body); err != nil {
 			return nil, fmt.Errorf("unmarshal event payload run_id=%s sequence=%d kind=%s: %w", runID, seq, kind, err)
 		}
-		parsed, err := parseTimestamp(created, "event.created_at")
+		parsed, err := ParseTimestamp(created, "event.created_at")
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +329,7 @@ func scanEventRows(rows *sql.Rows, runID string) ([]core.EventRecord, error) {
 // LoadStepEvents returns the tool.call.* and plan.updated events of the given
 // runs keyed by run id, each in sequence order.
 func (s *Store) LoadStepEvents(ctx context.Context, runIDs []string) (map[string][]core.EventRecord, error) {
-	placeholders, args := inClause(runIDs)
+	placeholders, args := InClause(runIDs)
 	result := map[string][]core.EventRecord{}
 	if len(args) == 0 {
 		return result, nil
@@ -352,7 +352,7 @@ func (s *Store) LoadStepEvents(ctx context.Context, runIDs []string) (map[string
 		if err := json.Unmarshal([]byte(payload), &record.Payload); err != nil {
 			return nil, fmt.Errorf("unmarshal event payload run_id=%s sequence=%d kind=%s: %w", record.RunID, record.Sequence, record.Kind, err)
 		}
-		if record.CreatedAt, err = parseTimestamp(created, "event.created_at"); err != nil {
+		if record.CreatedAt, err = ParseTimestamp(created, "event.created_at"); err != nil {
 			return nil, err
 		}
 		result[record.RunID] = append(result[record.RunID], record)

@@ -163,9 +163,9 @@ func (s *Store) failRunsOfStoppedProcess(ctx context.Context, process string, ru
 	if err != nil {
 		return nil, fmt.Errorf("marshal run failure: %w", err)
 	}
-	now := formatTimestamp(time.Now())
+	now := FormatTimestamp(time.Now())
 	var failed []string
-	err = s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err = s.Transaction(ctx, func(tx *sql.Tx) error {
 		for _, runID := range runIDs {
 			result, err := tx.ExecContext(ctx, `UPDATE runs SET status = ?, error_text = ?, finished_at = ? WHERE run_id = ? AND status = ? AND COALESCE((SELECT process FROM run_processes WHERE run_id = ?), '') = ?`,
 				string(core.RunStatusFailed), reason, now, runID, string(core.RunStatusRunning), runID, process)

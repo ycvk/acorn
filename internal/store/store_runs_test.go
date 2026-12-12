@@ -113,7 +113,7 @@ func TestLoadEventsFailsLoudlyOnCorruptPayloadJSON(t *testing.T) {
 		"run_bad_event",
 		"assistant.delta",
 		`{"assistant_delta":`,
-		formatTimestamp(time.Now().UTC()),
+		FormatTimestamp(time.Now().UTC()),
 	)
 	if err != nil {
 		t.Fatalf("insert corrupt event: %v", err)
@@ -280,7 +280,7 @@ func TestLoadEventsAfterFailsLoudlyOnCorruptPayloadJSON(t *testing.T) {
 		"run_bad_event_after",
 		"assistant.delta",
 		`{"assistant_delta":`,
-		formatTimestamp(time.Now().UTC()),
+		FormatTimestamp(time.Now().UTC()),
 	)
 	if err != nil {
 		t.Fatalf("insert corrupt event: %v", err)

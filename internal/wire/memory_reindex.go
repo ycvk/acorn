@@ -7,14 +7,14 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/store"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
 func ReindexMemory(ctx context.Context, cfg *config.Config) (domain.MemoryIndex, error) {
 	if err := cfg.ValidateExecutionReady(); err != nil {
 		return domain.MemoryIndex{}, err
 	}
-	db, err := store.Open(cfg.Runtime.StorageDir, store.OpenOptions{Exclusive: true})
+	db, err := oakstore.Open(cfg.Runtime.StorageDir, oakstore.OpenOptions{Exclusive: true})
 	if err != nil {
 		return domain.MemoryIndex{}, err
 	}

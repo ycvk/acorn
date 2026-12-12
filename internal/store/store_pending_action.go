@@ -51,7 +51,7 @@ func (s *Store) insertPendingAction(ctx context.Context, record *core.PendingAct
 		record.PayloadJSON,
 		string(record.Status),
 		record.Reason,
-		formatTimestamp(record.CreatedAt),
+		FormatTimestamp(record.CreatedAt),
 	)
 	if err != nil {
 		if isPendingActionUniqueConstraint(err) {
@@ -142,7 +142,7 @@ func (s *Store) DecidePendingAction(ctx context.Context, actionID string, status
 	if err != nil {
 		return nil, fmt.Errorf("decide pending action begin tx: %w", err)
 	}
-	defer rollbackOnErr(tx, &err, "decide pending action")
+	defer RollbackOnErr(tx, &err, "decide pending action")
 
 	record, err := decideLoadPendingAction(ctx, tx, actionID)
 	if err != nil {
@@ -188,7 +188,7 @@ func decideApplyUpdate(ctx context.Context, tx *sql.Tx, record *core.PendingActi
 		`UPDATE pending_actions SET status = ?, decision_json = ?, resolved_at = ? WHERE action_id = ? AND status = ?`,
 		string(status),
 		decisionJSON,
-		formatTimestamp(resolvedAt),
+		FormatTimestamp(resolvedAt),
 		record.ActionID,
 		string(core.PendingActionStatusPending),
 	)
@@ -225,7 +225,7 @@ func decideAppendEvent(ctx context.Context, tx *sql.Tx, record *core.PendingActi
 		record.RunID,
 		"action.decided",
 		string(eventPayload),
-		formatTimestamp(resolvedAt),
+		FormatTimestamp(resolvedAt),
 	); err != nil {
 		return fmt.Errorf("insert action.decided event: %w", err)
 	}

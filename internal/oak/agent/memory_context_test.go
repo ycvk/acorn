@@ -14,8 +14,8 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/store"
 )
 
 // unchangedRecall recalls a fixed result and keeps it as it is.

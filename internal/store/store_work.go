@@ -34,7 +34,7 @@ func (s *Store) SaveArtifact(ctx context.Context, record core.ArtifactRecord) (c
 			created_at = excluded.created_at
 	`, normalized.ArtifactID, normalized.RunID, normalized.SessionID, normalized.SourceToolResultRef,
 		string(normalized.Kind), normalized.Title, normalized.MIMEType, normalized.RelativePath,
-		normalized.SizeBytes, normalized.SHA256, formatTimestamp(normalized.CreatedAt))
+		normalized.SizeBytes, normalized.SHA256, FormatTimestamp(normalized.CreatedAt))
 	if err != nil {
 		return core.ArtifactRecord{}, fmt.Errorf("save artifact %s: %w", normalized.ArtifactID, err)
 	}
@@ -144,7 +144,7 @@ func scanArtifact(scanner interface{ Scan(dest ...any) error }) (core.ArtifactRe
 		return core.ArtifactRecord{}, err
 	}
 	record.Kind = kind
-	parsed, err := parseTimestamp(createdAt, "artifact.created_at")
+	parsed, err := ParseTimestamp(createdAt, "artifact.created_at")
 	if err != nil {
 		return core.ArtifactRecord{}, err
 	}

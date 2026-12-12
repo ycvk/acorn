@@ -112,8 +112,6 @@ type SkillStore interface {
 	SkillFiles(ctx context.Context, id string, revision int64) ([]SkillFile, error)
 	// SkillFile reads one file of one revision of a skill.
 	SkillFile(ctx context.Context, id string, revision int64, path string) ([]byte, error)
-	// SkillLoadsSince counts the skill tool's loads per skill id since a time.
-	SkillLoadsSince(ctx context.Context, since time.Time) (map[string]int, error)
 	// StageSkillPackage keeps a package for import and drops packages staged
 	// before staleBefore.
 	StageSkillPackage(ctx context.Context, pkg SkillPackage, staleBefore time.Time) error

@@ -33,10 +33,10 @@ func (s *Store) ListTriggers(ctx context.Context) ([]core.TriggerState, error) {
 		}
 		state.Status = core.TriggerStatus(status)
 		var err error
-		if state.NextAt, err = parseTimestamp(next, "skill_triggers.next_at"); err != nil {
+		if state.NextAt, err = ParseTimestamp(next, "skill_triggers.next_at"); err != nil {
 			return err
 		}
-		state.LastRunAt, err = parseOptionalTime(ran, "skill_triggers.last_run_at")
+		state.LastRunAt, err = ParseOptionalTime(ran, "skill_triggers.last_run_at")
 		states = append(states, state)
 		return err
 	}); err != nil {
@@ -51,7 +51,7 @@ func (s *Store) PutTrigger(ctx context.Context, state core.TriggerState) error {
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO skill_triggers (skill, name, schedule, status, next_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(skill, name) DO UPDATE SET schedule = excluded.schedule, status = excluded.status, next_at = excluded.next_at, failures = 0, last_error = ''`,
-		state.Skill, state.Name, state.Schedule, string(core.TriggerActive), formatTimestamp(state.NextAt))
+		state.Skill, state.Name, state.Schedule, string(core.TriggerActive), FormatTimestamp(state.NextAt))
 	if err != nil {
 		return fmt.Errorf("put trigger %s/%s: %w", state.Skill, state.Name, err)
 	}
@@ -67,7 +67,7 @@ func (s *Store) RemoveTrigger(ctx context.Context, skill, name string) error {
 
 func (s *Store) ClaimTrigger(ctx context.Context, skill, name string, due, next time.Time) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE skill_triggers SET next_at = ? WHERE skill = ? AND name = ? AND next_at = ?`,
-		formatTimestamp(next), skill, name, formatTimestamp(due))
+		FormatTimestamp(next), skill, name, FormatTimestamp(due))
 	if err != nil {
 		return fmt.Errorf("claim trigger %s/%s: %w", skill, name, err)
 	}
@@ -89,10 +89,10 @@ func (s *Store) RecordTriggerRun(ctx context.Context, skill, name string, run co
 	if err != nil {
 		return nil, fmt.Errorf("record run of trigger %s/%s: %w", skill, name, err)
 	}
-	defer rollbackOnErr(tx, &err, "record trigger run")
+	defer RollbackOnErr(tx, &err, "record trigger run")
 	// A trigger removed during its run still keeps the events it printed.
 	if _, err := tx.ExecContext(ctx, `UPDATE skill_triggers SET status = ?, next_at = ?, failures = ?, last_error = ?, last_run_at = ? WHERE skill = ? AND name = ?`,
-		string(run.Status), formatTimestamp(run.NextAt), run.Failures, run.LastError, formatTimestamp(run.At), skill, name); err != nil {
+		string(run.Status), FormatTimestamp(run.NextAt), run.Failures, run.LastError, FormatTimestamp(run.At), skill, name); err != nil {
 		return nil, fmt.Errorf("record run of trigger %s/%s: %w", skill, name, err)
 	}
 	for _, event := range run.Events {
@@ -100,7 +100,7 @@ func (s *Store) RecordTriggerRun(ctx context.Context, skill, name string, run co
 			return nil, fmt.Errorf("record run of trigger %s/%s: an event needs a key", skill, name)
 		}
 		result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO skill_trigger_events (skill, trigger_name, event_key, text, status, seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			skill, name, event.Key, event.Text, string(core.TriggerEventPending), formatTimestamp(run.At))
+			skill, name, event.Key, event.Text, string(core.TriggerEventPending), FormatTimestamp(run.At))
 		if err != nil {
 			return nil, fmt.Errorf("add event %q of trigger %s/%s: %w", event.Key, skill, name, err)
 		}
@@ -142,7 +142,7 @@ func (s *Store) ListTriggerEvents(ctx context.Context, status core.TriggerEventS
 		}
 		event.Status = core.TriggerEventStatus(eventStatus)
 		var err error
-		event.SeenAt, err = parseTimestamp(at, "skill_trigger_events.seen_at")
+		event.SeenAt, err = ParseTimestamp(at, "skill_trigger_events.seen_at")
 		events = append(events, event)
 		return err
 	}); err != nil {
@@ -159,7 +159,7 @@ func (s *Store) MarkTriggerEvents(ctx context.Context, ids []int64, status core.
 	if err != nil {
 		return fmt.Errorf("mark trigger events: %w", err)
 	}
-	defer rollbackOnErr(tx, &err, "mark trigger events")
+	defer RollbackOnErr(tx, &err, "mark trigger events")
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `UPDATE skill_trigger_events SET status = ?, run_id = ? WHERE id = ?`, string(status), runID, id); err != nil {
 			return fmt.Errorf("mark trigger event %d: %w", id, err)

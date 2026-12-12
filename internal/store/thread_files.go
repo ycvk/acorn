@@ -74,7 +74,7 @@ func (s *Store) SaveThreadFile(ctx context.Context, in core.ThreadFileWrite) (co
 	}
 	file.Size, file.SHA256, file.MIME = size, sum, core.ThreadFileMIME(name, head)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO thread_files (`+threadFileColumns+`) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
-		file.ID, file.SessionID, file.RunID, file.Origin, file.Name, file.MIME, file.Size, file.SHA256, formatTimestamp(file.CreatedAt)); err != nil {
+		file.ID, file.SessionID, file.RunID, file.Origin, file.Name, file.MIME, file.Size, file.SHA256, FormatTimestamp(file.CreatedAt)); err != nil {
 		return core.ThreadFile{}, errors.Join(fmt.Errorf("save thread file: %w", err), os.Remove(final))
 	}
 	return file, nil
@@ -156,7 +156,7 @@ func scanThreadFile(scan func(...any) error) (core.ThreadFile, error) {
 	if err := scan(&file.ID, &file.SessionID, &file.MessageID, &file.RunID, &file.Origin, &file.Name, &file.MIME, &file.Size, &file.SHA256, &created); err != nil {
 		return core.ThreadFile{}, err
 	}
-	at, err := parseTimestamp(created, "thread_files.created_at")
+	at, err := ParseTimestamp(created, "thread_files.created_at")
 	if err != nil {
 		return core.ThreadFile{}, err
 	}
@@ -195,7 +195,7 @@ func (s *Store) OpenThreadFile(ctx context.Context, sessionID, fileID string) (c
 
 // attachThreadFiles sends unsent owner files of the thread with messageID.
 func attachThreadFiles(ctx context.Context, tx *sql.Tx, sessionID string, messageID int64, fileIDs []string) error {
-	placeholders, args := inClause(fileIDs)
+	placeholders, args := InClause(fileIDs)
 	if len(args) != len(fileIDs) {
 		return fmt.Errorf("%w: file ids repeat", core.ErrInvalidThreadFile)
 	}
@@ -220,7 +220,7 @@ func (s *Store) OwnerThreadFileIDs(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list owner thread files: %w", err)
 	}
-	return memoryStringRows(rows)
+	return stringRows(rows)
 }
 
 // purgeThreadFiles deletes a thread's file rows and returns the ids whose
@@ -230,7 +230,7 @@ func purgeThreadFiles(ctx context.Context, tx *sql.Tx, sessionID string) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	ids, err := memoryStringRows(rows)
+	ids, err := stringRows(rows)
 	if err != nil {
 		return nil, err
 	}

@@ -15,7 +15,7 @@ func createSchema(ctx context.Context, db *sql.DB) (err error) {
 	if err != nil {
 		return err
 	}
-	defer rollbackOnErr(tx, &err, "create sqlite schema")
+	defer RollbackOnErr(tx, &err, "create sqlite schema")
 	for _, step := range []struct{ name, ddl string }{
 		{"tables", storeBootstrapTables},
 		{"memory tables", memorySchema},
@@ -63,9 +63,9 @@ func (s *Store) journalMode() (string, error) {
 	return strings.TrimSpace(mode), nil
 }
 
-// rollbackOnErr rolls back a transaction if the surrounding function returned
+// RollbackOnErr rolls back a transaction if the surrounding function returned
 // an error, swallowing the benign ErrTxDone that fires after a successful Commit.
-func rollbackOnErr(tx *sql.Tx, err *error, label string) {
+func RollbackOnErr(tx *sql.Tx, err *error, label string) {
 	rollbackErr := tx.Rollback()
 	if rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 		*err = errors.Join(*err, fmt.Errorf("%s rollback: %w", label, rollbackErr))

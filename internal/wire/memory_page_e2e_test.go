@@ -98,7 +98,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		t.Fatalf("corrected = %+v", corrected)
 	}
 	detail = read(corrected.ID)
-	if len(detail.Evidence) != 1 || detail.Evidence[0].SourceKind != domain.MemoryRequestSource || detail.Evidence[0].Speaker != "owner" || detail.Evidence[0].Quote != "我现在只喝茶" {
+	if len(detail.Evidence) != 1 || detail.Evidence[0].SourceKind != core.MemoryRequestSource || detail.Evidence[0].Speaker != "owner" || detail.Evidence[0].Quote != "我现在只喝茶" {
 		t.Fatalf("corrected evidence = %+v", detail.Evidence)
 	}
 	if len(detail.Earlier) != 1 || detail.Earlier[0].Content != "每天早上喝咖啡" {
@@ -119,7 +119,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		t.Fatalf("forgotten memory state = %q", detail.Memory.State)
 	}
 	_, err = memories.Forget(ctx, corrected.ID)
-	wantErr(t, "forget a retracted memory", err, domain.ErrMemoryNotFound)
+	wantErr(t, "forget a retracted memory", err, core.ErrMemoryNotFound)
 	if listed = list("", "喝茶", 50); len(listed.Memories) != 0 {
 		t.Fatalf("forgotten memory still found: %+v", listed.Memories)
 	}

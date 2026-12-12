@@ -15,7 +15,7 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/internal/oak/store"
 )
 
 var presenceTestNow = time.Date(2026, 10, 2, 4, 0, 0, 0, time.UTC)

@@ -11,7 +11,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/store"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 )
 
 // TestCloseFailsActiveRuns covers serve stopping while a run waits on the
@@ -74,7 +74,7 @@ func TestCloseFailsActiveRuns(t *testing.T) {
 				t.Fatalf("close: %v", err)
 			}
 
-			db, err := store.Open(cfg.Runtime.StorageDir)
+			db, err := oakstore.Open(cfg.Runtime.StorageDir)
 			if err != nil {
 				t.Fatalf("open store: %v", err)
 			}
@@ -105,7 +105,7 @@ func TestCloseFailsActiveRuns(t *testing.T) {
 func TestStartFailsRunsLeftRunning(t *testing.T) {
 	cfg := writeTestConfig(t, "http://127.0.0.1:1", "", briefingOff)
 	ctx := context.Background()
-	db, err := store.Open(cfg.Runtime.StorageDir)
+	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

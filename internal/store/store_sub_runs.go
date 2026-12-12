@@ -59,7 +59,7 @@ func (s *Store) StartSubRun(ctx context.Context, start core.SubRunStart) (core.S
 		return core.SubRun{}, fmt.Errorf("marshal sub-run brief: %w", err)
 	}
 	var out core.SubRun
-	err = s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err = s.Transaction(ctx, func(tx *sql.Tx) error {
 		var sessionID, status string
 		var turn int
 		err := tx.QueryRowContext(ctx, `SELECT session_id, turn_index, status FROM runs WHERE run_id = ?`, start.ParentRunID).Scan(&sessionID, &turn, &status)
@@ -104,7 +104,7 @@ func (s *Store) StartSubRun(ctx context.Context, start core.SubRunStart) (core.S
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO sub_runs(run_id, parent_run_id, task, attempt, brief, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
-			start.RunID, start.ParentRunID, task, attempt, string(brief), formatTimestamp(start.CreatedAt)); err != nil {
+			start.RunID, start.ParentRunID, task, attempt, string(brief), FormatTimestamp(start.CreatedAt)); err != nil {
 			return err
 		}
 		out = core.SubRun{
@@ -134,7 +134,7 @@ func reviewable(latest core.SubRun) error {
 // AcceptSubRun implements core.SubRunStore.
 func (s *Store) AcceptSubRun(ctx context.Context, parentRunID string, task int) (core.SubRun, error) {
 	var out core.SubRun
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		latest, err := latestSubRun(ctx, tx, parentRunID, task)
 		if err != nil {
 			return err
@@ -165,7 +165,7 @@ func (s *Store) SubmitSubRun(ctx context.Context, runID string, submission core.
 	if err != nil {
 		return fmt.Errorf("marshal sub-run submission: %w", err)
 	}
-	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
 		var status string
 		err := tx.QueryRowContext(ctx, `SELECT r.status FROM sub_runs s JOIN runs r ON r.run_id = s.run_id WHERE s.run_id = ?`, runID).Scan(&status)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -197,7 +197,7 @@ func (s *Store) SubRuns(ctx context.Context, parentRunID string) ([]core.SubRun,
 // attempt.
 func (s *Store) SubRunsOf(ctx context.Context, parentRunIDs []string) (map[string][]core.SubRun, error) {
 	out := map[string][]core.SubRun{}
-	placeholders, args := inClause(parentRunIDs)
+	placeholders, args := InClause(parentRunIDs)
 	if len(args) == 0 {
 		return out, nil
 	}
@@ -223,7 +223,7 @@ func (s *Store) LatestSubRun(ctx context.Context, parentRunID string, task int) 
 // TakeSubRunReports implements core.SubRunStore.
 func (s *Store) TakeSubRunReports(ctx context.Context, parentRunID string) ([]core.SubRun, error) {
 	var taken []core.SubRun
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		var err error
 		taken, err = querySubRuns(ctx, tx, `WHERE s.parent_run_id = ? AND s.delivered = 0 AND r.status <> 'running' ORDER BY r.finished_at, s.task, s.attempt`, parentRunID)
 		if err != nil {
@@ -246,7 +246,7 @@ func (s *Store) TakeSubRunReports(ctx context.Context, parentRunID string) ([]co
 	return taken, nil
 }
 
-func latestSubRun(ctx context.Context, q memorySQL, parentRunID string, task int) (core.SubRun, error) {
+func latestSubRun(ctx context.Context, q Querier, parentRunID string, task int) (core.SubRun, error) {
 	runs, err := querySubRuns(ctx, q, `WHERE s.parent_run_id = ? AND s.task = ? ORDER BY s.attempt DESC LIMIT 1`, parentRunID, task)
 	if err != nil {
 		return core.SubRun{}, err
@@ -257,7 +257,7 @@ func latestSubRun(ctx context.Context, q memorySQL, parentRunID string, task int
 	return runs[0], nil
 }
 
-func querySubRuns(ctx context.Context, q memorySQL, where string, args ...any) ([]core.SubRun, error) {
+func querySubRuns(ctx context.Context, q Querier, where string, args ...any) ([]core.SubRun, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+subRunColumns+` FROM sub_runs s JOIN runs r ON r.run_id = s.run_id `+where, args...)
 	if err != nil {
 		return nil, err
@@ -280,10 +280,10 @@ func querySubRuns(ctx context.Context, q memorySQL, where string, args ...any) (
 		}
 		sub.Status = core.RunStatus(status)
 		var err error
-		if sub.CreatedAt, err = parseTimestamp(created, "sub-run created_at"); err != nil {
+		if sub.CreatedAt, err = ParseTimestamp(created, "sub-run created_at"); err != nil {
 			return err
 		}
-		if sub.FinishedAt, err = parseOptionalTime(finished, "sub-run finished_at"); err != nil {
+		if sub.FinishedAt, err = ParseOptionalTime(finished, "sub-run finished_at"); err != nil {
 			return err
 		}
 		out = append(out, sub)

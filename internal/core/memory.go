@@ -9,7 +9,13 @@ import (
 var (
 	ErrMemoryConflict = errors.New("memory revision conflict")
 	ErrMemoryExcluded = errors.New("memory source excluded")
+	ErrMemoryNotFound = errors.New("memory not found")
 )
+
+// MemoryRequestSource is the kind of source that records a request the owner
+// made in the app, outside any conversation. Its body is the request; it is
+// evidence for the change it asked for and is never extracted on its own.
+const MemoryRequestSource = "request"
 
 // MemorySource identifies a version of a message, event, note or explicit thought.
 // Content is resolved from its owning record; Body is persisted only for sources

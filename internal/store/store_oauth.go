@@ -28,11 +28,11 @@ func (s *Store) GetOAuthToken(ctx context.Context, providerName string) (*core.O
 		}
 		return nil, fmt.Errorf("get oauth token: %w", err)
 	}
-	expiryAt, err := parseTimestamp(expiry, "mcp_oauth_token.expiry")
+	expiryAt, err := ParseTimestamp(expiry, "mcp_oauth_token.expiry")
 	if err != nil {
 		return nil, err
 	}
-	updatedAt, err := parseTimestamp(updated, "mcp_oauth_token.updated_at")
+	updatedAt, err := ParseTimestamp(updated, "mcp_oauth_token.updated_at")
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) GetOAuthToken(ctx context.Context, providerName string) (*core.O
 }
 
 func (s *Store) SaveOAuthToken(ctx context.Context, token core.OAuthToken) error {
-	now := formatTimestamp(time.Now())
+	now := FormatTimestamp(time.Now())
 	_, err := s.db.ExecContext(
 		ctx,
 		`INSERT INTO mcp_oauth_tokens(provider_name, access_token, refresh_token, expiry, updated_at)
@@ -55,7 +55,7 @@ func (s *Store) SaveOAuthToken(ctx context.Context, token core.OAuthToken) error
 		token.ProviderName,
 		token.AccessToken,
 		token.RefreshToken,
-		formatTimestamp(token.Expiry),
+		FormatTimestamp(token.Expiry),
 		now,
 	)
 	if err != nil {

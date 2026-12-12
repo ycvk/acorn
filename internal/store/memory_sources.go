@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/redact"
 )
 
@@ -18,15 +17,15 @@ func (s *Store) RegisterMemorySource(ctx context.Context, source core.MemorySour
 	if source.ID == "" || source.Kind == "" || source.ObjectID == "" || source.Version == "" || source.Speaker == "" || source.RecordedAt.IsZero() {
 		return source, errors.New("memory source requires id, kind, object_id, version, speaker and recorded_at")
 	}
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error { return registerMemorySource(ctx, tx, source) })
+	err := s.Transaction(ctx, func(tx *sql.Tx) error { return RegisterSource(ctx, tx, source) })
 	if err != nil {
 		return core.MemorySource{}, err
 	}
 	return s.LoadMemorySource(ctx, source.ID)
 }
 
-func registerMemorySource(ctx context.Context, q memorySQL, source core.MemorySource) error {
-	result, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO memory_sources(id,kind,object_id,version,speaker,session_id,run_id,body,recorded_at,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, source.ID, source.Kind, source.ObjectID, source.Version, source.Speaker, source.SessionID, source.RunID, source.Body, formatTimestamp(source.RecordedAt), formatZeroableTimestamp(source.OccurredAt))
+func RegisterSource(ctx context.Context, q Querier, source core.MemorySource) error {
+	result, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO memory_sources(id,kind,object_id,version,speaker,session_id,run_id,body,recorded_at,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, source.ID, source.Kind, source.ObjectID, source.Version, source.Speaker, source.SessionID, source.RunID, source.Body, FormatTimestamp(source.RecordedAt), FormatZeroableTimestamp(source.OccurredAt))
 	if err != nil {
 		return fmt.Errorf("register source %s: %w", source.ID, err)
 	}
@@ -52,56 +51,60 @@ func registerMemorySource(ctx context.Context, q memorySQL, source core.MemorySo
 	// Only the owner's own words are extracted automatically. Tool results,
 	// external documents and watch items stay registered as sources that
 	// evidence can cite, but nothing is extracted from them.
-	if source.Speaker == "owner" && source.Kind != domain.MemoryRequestSource {
-		return enqueueMemoryJob(ctx, q, "extract", source.ID, source.Version, source.RecordedAt)
+	if source.Speaker == "owner" && source.Kind != core.MemoryRequestSource {
+		_, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO memory_jobs(operation,object_id,version,available_at,created_at) VALUES('extract',?,?,?,?)`, source.ID, source.Version, FormatTimestamp(source.RecordedAt), FormatTimestamp(source.RecordedAt))
+		return err
 	}
 	return nil
 }
 
-// sourceView selects how a resolved source's content is rendered.
-type sourceView int
+// SourceView selects how a resolved source's content is rendered.
+type SourceView int
 
 const (
-	// sourceStored is the unfiltered content, for the store's own checks.
-	sourceStored sourceView = iota
-	// sourceThread is the conversation the agent continues: owner exclusions
+	// SourceStored is the unfiltered content, for the store's own checks.
+	SourceStored SourceView = iota
+	// SourceThread is the conversation the agent continues: owner exclusions
 	// apply and credentials stay, so a key or code the owner hands over remains
 	// usable in its thread.
-	sourceThread
-	// sourceMemory is what memory processing, evidence checks, recall and
+	SourceThread
+	// SourceMemory is what memory processing, evidence checks, recall and
 	// memory_read see: owner exclusions apply and credentials are redacted.
-	sourceMemory
+	SourceMemory
 )
 
 // LoadMemorySource reads a source as memory sees it.
 func (s *Store) LoadMemorySource(ctx context.Context, id string) (core.MemorySource, error) {
-	return loadMemorySource(ctx, s.db, id, sourceMemory)
+	return LoadSource(ctx, s.db, id, SourceMemory, s.ext.ReadSource)
 }
 
 // LoadThreadSource reads a source as thread history.
 func (s *Store) LoadThreadSource(ctx context.Context, id string) (core.MemorySource, error) {
-	return loadMemorySource(ctx, s.db, id, sourceThread)
+	return LoadSource(ctx, s.db, id, SourceThread, s.ext.ReadSource)
 }
 
-func loadMemorySource(ctx context.Context, q memorySQL, id string, view sourceView) (core.MemorySource, error) {
+// LoadSource reads a source in view. The kernel resolves the content of its
+// messages, tool events and trigger events; read resolves the kinds its owner
+// registers, and every other kind is its body.
+func LoadSource(ctx context.Context, q Querier, id string, view SourceView, read SourceReader) (core.MemorySource, error) {
 	var source core.MemorySource
 	var recorded, occurred string
 	err := q.QueryRowContext(ctx, `SELECT id,kind,object_id,version,speaker,session_id,run_id,body,recorded_at,occurred_at FROM memory_sources WHERE id=?`, id).Scan(&source.ID, &source.Kind, &source.ObjectID, &source.Version, &source.Speaker, &source.SessionID, &source.RunID, &source.Body, &recorded, &occurred)
 	if errors.Is(err, sql.ErrNoRows) {
-		return source, fmt.Errorf("%w: source %s", domain.ErrMemoryNotFound, id)
+		return source, fmt.Errorf("%w: source %s", core.ErrMemoryNotFound, id)
 	}
 	if err != nil {
 		return source, err
 	}
-	if source.RecordedAt, err = parseTimestamp(recorded, "memory_sources.recorded_at"); err != nil {
+	if source.RecordedAt, err = ParseTimestamp(recorded, "memory_sources.recorded_at"); err != nil {
 		return source, err
 	}
-	if source.OccurredAt, err = parseOptionalTime(occurred, "memory_sources.occurred_at"); err != nil {
+	if source.OccurredAt, err = ParseOptionalTime(occurred, "memory_sources.occurred_at"); err != nil {
 		return source, err
 	}
 	source.Content = source.Body
 	var quotes []string
-	if view != sourceStored {
+	if view != SourceStored {
 		if quotes, err = sourceExclusionQuotes(ctx, q, id); err != nil {
 			return source, err
 		}
@@ -113,10 +116,6 @@ func loadMemorySource(ctx context.Context, q memorySQL, id string, view sourceVi
 		}
 	}
 	switch source.Kind {
-	case "knowledge":
-		err = q.QueryRowContext(ctx, `SELECT body FROM knowledge_revisions WHERE path=? AND revision=?`, source.ObjectID, source.Version).Scan(&source.Content)
-	case "watch":
-		err = q.QueryRowContext(ctx, `SELECT title||char(10)||url||char(10)||summary FROM watch_items WHERE id=?`, source.ObjectID).Scan(&source.Content)
 	case "trigger":
 		err = q.QueryRowContext(ctx, `SELECT skill||'/'||trigger_name||' '||event_key||char(10)||text FROM skill_trigger_events WHERE id=?`, source.ObjectID).Scan(&source.Content)
 	case "message":
@@ -139,15 +138,23 @@ func loadMemorySource(ctx context.Context, q memorySQL, id string, view sourceVi
 				}
 			}
 		}
+	default:
+		if read != nil {
+			var content string
+			var owned bool
+			if content, owned, err = read(ctx, q, source); owned && err == nil {
+				source.Content = content
+			}
+		}
 	}
 	if err != nil {
 		return source, fmt.Errorf("resolve memory source %s: %w", id, err)
 	}
-	if view == sourceStored {
+	if view == SourceStored {
 		return source, nil
 	}
 	source.Excluded = len(quotes) > 0
-	source.Content = redact.Render(source.Content, quotes, view == sourceMemory)
+	source.Content = redact.Render(source.Content, quotes, view == SourceMemory)
 	if source.Content == "" && source.Excluded {
 		return source, fmt.Errorf("%w: source %s", core.ErrMemoryExcluded, id)
 	}
@@ -155,7 +162,7 @@ func loadMemorySource(ctx context.Context, q memorySQL, id string, view sourceVi
 }
 
 // sourceExclusionQuotes lists the exclusions of a source; "" excludes it whole.
-func sourceExclusionQuotes(ctx context.Context, q memorySQL, id string) ([]string, error) {
+func sourceExclusionQuotes(ctx context.Context, q Querier, id string) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT quote FROM memory_exclusions WHERE source_id=?`, id)
 	if err != nil {
 		return nil, err
@@ -177,17 +184,18 @@ func (s *Store) RunMemorySources(ctx context.Context, runID string) ([]core.Memo
 	if err != nil {
 		return nil, err
 	}
-	ids, err := memoryStringRows(rows)
+	ids, err := stringRows(rows)
 	if err != nil {
 		return nil, err
 	}
-	return resolveMemorySources(ctx, s.db, ids, sourceThread)
+	return ResolveSources(ctx, s.db, ids, SourceThread, s.ext.ReadSource)
 }
 
-func resolveMemorySources(ctx context.Context, q memorySQL, ids []string, view sourceView) ([]core.MemorySource, error) {
+// ResolveSources loads the sources ids in view, leaving out the excluded ones.
+func ResolveSources(ctx context.Context, q Querier, ids []string, view SourceView, read SourceReader) ([]core.MemorySource, error) {
 	result := make([]core.MemorySource, 0, len(ids))
 	for _, id := range ids {
-		source, err := loadMemorySource(ctx, q, id, view)
+		source, err := LoadSource(ctx, q, id, view, read)
 		if errors.Is(err, core.ErrMemoryExcluded) {
 			continue
 		}
@@ -199,7 +207,7 @@ func resolveMemorySources(ctx context.Context, q memorySQL, ids []string, view s
 	return result, nil
 }
 
-func memoryStringRows(rows *sql.Rows) ([]string, error) {
+func stringRows(rows *sql.Rows) ([]string, error) {
 	var out []string
 	err := scanRows(rows, func(scan func(...any) error) error {
 		var id string
@@ -212,39 +220,12 @@ func memoryStringRows(rows *sql.Rows) ([]string, error) {
 	return out, err
 }
 
-// Unfinished jobs are few; the unary plus keeps the planner on the state index.
-const memoryPendingSourcesWhere = `+j.operation='extract' AND j.state IN ('pending','running','failed') AND NOT EXISTS(SELECT 1 FROM memory_exclusions x WHERE x.source_id=s.id AND x.quote='')`
+// MemoryEpoch reads the exclusion epoch on the read pool, beside the writer;
+// runs check it before every model and tool call.
+func (s *Store) MemoryEpoch(ctx context.Context) (int64, error) { return Epoch(ctx, s.read) }
 
-func (s *Store) PendingMemorySources(ctx context.Context, query domain.MemoryQuery) ([]core.MemorySource, int, error) {
-	where := memoryPendingSourcesWhere
-	args := []any{}
-	if query.SessionID != "" {
-		where += " AND s.session_id=?"
-		args = append(args, query.SessionID)
-	}
-	if !query.From.IsZero() {
-		where += " AND s.recorded_at>=?"
-		args = append(args, formatTimestamp(query.From))
-	}
-	if !query.To.IsZero() {
-		where += " AND s.recorded_at<?"
-		args = append(args, formatTimestamp(query.To))
-	}
-	var count int
-	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_jobs j JOIN memory_sources s ON s.id=j.object_id WHERE `+where, args...).Scan(&count); err != nil {
-		return nil, 0, err
-	}
-	rows, err := s.read.QueryContext(ctx, `SELECT s.id FROM memory_jobs j JOIN memory_sources s ON s.id=j.object_id WHERE `+where+` ORDER BY s.recorded_at DESC LIMIT 100`, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	ids, err := memoryStringRows(rows)
-	if err != nil {
-		return nil, 0, err
-	}
-	sources, err := resolveMemorySources(ctx, s.read, ids, sourceMemory)
-	if err != nil {
-		return nil, 0, err
-	}
-	return sources, count, nil
+func Epoch(ctx context.Context, q Querier) (int64, error) {
+	var epoch int64
+	err := q.QueryRowContext(ctx, `SELECT epoch FROM memory_state WHERE id=1`).Scan(&epoch)
+	return epoch, err
 }

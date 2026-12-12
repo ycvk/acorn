@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestOwnerRequestSourcesAreNeverExtracted(t *testing.T) {
@@ -14,7 +13,7 @@ func TestOwnerRequestSourcesAreNeverExtracted(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	for _, source := range []core.MemorySource{
-		{ID: "request:1", Kind: domain.MemoryRequestSource, ObjectID: "request:1", Version: "1", Speaker: "owner", Body: "我现在只喝茶", RecordedAt: now},
+		{ID: "request:1", Kind: core.MemoryRequestSource, ObjectID: "request:1", Version: "1", Speaker: "owner", Body: "我现在只喝茶", RecordedAt: now},
 		{ID: "owner:1", Kind: "standalone", ObjectID: "owner:1", Version: "1", Speaker: "owner", Body: "我养了一只猫", RecordedAt: now},
 	} {
 		if _, err := s.RegisterMemorySource(ctx, source); err != nil {
@@ -25,7 +24,7 @@ func TestOwnerRequestSourcesAreNeverExtracted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extracted, err := memoryStringRows(rows)
+	extracted, err := stringRows(rows)
 	if err != nil {
 		t.Fatal(err)
 	}

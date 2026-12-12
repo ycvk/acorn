@@ -18,8 +18,8 @@ func (s *Store) CreateSession(ctx context.Context, sessionID, title string) (*co
 		`INSERT INTO sessions(session_id, title, created_at, updated_at) VALUES(?, ?, ?, ?)`,
 		sessionID,
 		title,
-		formatTimestamp(now),
-		formatTimestamp(now),
+		FormatTimestamp(now),
+		FormatTimestamp(now),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
@@ -27,8 +27,8 @@ func (s *Store) CreateSession(ctx context.Context, sessionID, title string) (*co
 	return &core.SessionRecord{SessionID: sessionID, Title: title, CreatedAt: now, UpdatedAt: now}, nil
 }
 
-// requireSession fails with core.ErrSessionNotFound unless the session exists.
-func requireSession(ctx context.Context, tx *sql.Tx, sessionID string) error {
+// RequireSession fails with core.ErrSessionNotFound unless the session exists.
+func RequireSession(ctx context.Context, tx *sql.Tx, sessionID string) error {
 	var exists int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE session_id = ?`, sessionID).Scan(&exists); err != nil {
 		return err
@@ -52,11 +52,11 @@ func (s *Store) LoadSession(ctx context.Context, sessionID string) (*core.Sessio
 		}
 		return nil, fmt.Errorf("load session: %w", err)
 	}
-	createdAt, err := parseTimestamp(created, "session.created_at")
+	createdAt, err := ParseTimestamp(created, "session.created_at")
 	if err != nil {
 		return nil, err
 	}
-	updatedAt, err := parseTimestamp(updated, "session.updated_at")
+	updatedAt, err := ParseTimestamp(updated, "session.updated_at")
 	if err != nil {
 		return nil, err
 	}
@@ -65,9 +65,7 @@ func (s *Store) LoadSession(ctx context.Context, sessionID string) (*core.Sessio
 	return &rec, nil
 }
 
-// ListSessions lists the newest conversations. A conversation that holds
-// only a piece about a briefing story is left out until the owner writes in
-// it.
+// ListSessions lists the newest conversations.
 func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionRecord, error) {
 	if limit <= 0 {
 		limit = 100
@@ -75,9 +73,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 	rows, err := s.db.QueryContext(
 		ctx,
 		`SELECT session_id, title, created_at, updated_at
-         FROM sessions s
-         WHERE NOT (EXISTS (SELECT 1 FROM news_story_messages m WHERE m.session_id = s.session_id AND m.intent = 'piece')
-           AND NOT EXISTS (SELECT 1 FROM session_messages o WHERE o.session_id = s.session_id AND o.role = 'user'))
+         FROM sessions
          ORDER BY updated_at DESC, created_at DESC
          LIMIT ?`,
 		limit,
@@ -97,11 +93,11 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 		if err := rows.Scan(&rec.SessionID, &rec.Title, &created, &updated); err != nil {
 			return nil, fmt.Errorf("scan session: %w", err)
 		}
-		createdAt, err := parseTimestamp(created, "session.created_at")
+		createdAt, err := ParseTimestamp(created, "session.created_at")
 		if err != nil {
 			return nil, err
 		}
-		updatedAt, err := parseTimestamp(updated, "session.updated_at")
+		updatedAt, err := ParseTimestamp(updated, "session.updated_at")
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +119,7 @@ func (s *Store) UpdateSessionTitleIfEmpty(ctx context.Context, sessionID, title 
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET title = ?, updated_at = ? WHERE session_id = ? AND trim(title) = ''`,
 		title,
-		formatTimestamp(time.Now()),
+		FormatTimestamp(time.Now()),
 		sessionID,
 	)
 	if err != nil {
@@ -139,7 +135,7 @@ func (s *Store) UpdateSessionTitle(ctx context.Context, sessionID, title string)
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET title = ?, updated_at = ? WHERE session_id = ?`,
 		strings.TrimSpace(title),
-		formatTimestamp(time.Now()),
+		FormatTimestamp(time.Now()),
 		sessionID,
 	)
 	if err != nil {
@@ -161,15 +157,15 @@ func (s *Store) CreateFreshSessionTurn(ctx context.Context, sessionID, title, in
 	if err != nil {
 		return 0, fmt.Errorf("begin create fresh session turn: %w", err)
 	}
-	defer rollbackOnErr(tx, &err, "create fresh session turn")
+	defer RollbackOnErr(tx, &err, "create fresh session turn")
 
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO sessions(session_id, title, created_at, updated_at) VALUES(?, ?, ?, ?)`,
 		sessionID,
 		title,
-		formatTimestamp(now),
-		formatTimestamp(now),
+		FormatTimestamp(now),
+		FormatTimestamp(now),
 	); err != nil {
 		return 0, fmt.Errorf("create fresh session turn: create session: %w", err)
 	}

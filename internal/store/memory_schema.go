@@ -202,19 +202,19 @@ CREATE TABLE IF NOT EXISTS memory_concern_revisions (
  review_at TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '', PRIMARY KEY(concern_id,revision)
 );`
 
-// memorySQL keeps transaction-scoped operations on the same connection.
-type memorySQL interface {
+// Querier keeps transaction-scoped operations on the same connection.
+type Querier interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func (s *Store) memoryTransaction(ctx context.Context, fn func(*sql.Tx) error) (resultErr error) {
+func (s *Store) Transaction(ctx context.Context, fn func(*sql.Tx) error) (resultErr error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin memory transaction: %w", err)
 	}
-	defer rollbackOnErr(tx, &resultErr, "memory transaction")
+	defer RollbackOnErr(tx, &resultErr, "memory transaction")
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func (s *Store) memoryTransaction(ctx context.Context, fn func(*sql.Tx) error) (
 // memorySourceLinkTrigger excludes a source derived from an excluded parent:
 // always for a whole exclusion, and for a fragment only when the source's run
 // read the parent before the fragment was excluded. A run that read it later
-// saw it without the fragment. forgetMemory excludes the sources derived
+// saw it without the fragment. ExcludeSources excludes the sources derived
 // before it ran. The v11 migration recreates it from this definition.
 const memorySourceLinkTrigger = `
 CREATE TRIGGER IF NOT EXISTS memory_source_link_ai AFTER INSERT ON memory_source_links BEGIN

@@ -2,12 +2,10 @@ package store
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // A run is stored the same way whether CreateRun, an owner message, the end
@@ -36,7 +34,7 @@ func TestStartedRunsAreStoredAlike(t *testing.T) {
 		if gotSession != session || gotTurn != turn || status != string(core.RunStatusRunning) || gotInput != input || output != "" || errText != "" || finished != "" || process != s.process {
 			t.Errorf("%s stored as session=%q turn=%d status=%q input=%q output=%q error=%q finished=%q process=%q", runID, gotSession, gotTurn, status, gotInput, output, errText, finished, process)
 		}
-		at, err := parseTimestamp(createdAt, "created_at")
+		at, err := ParseTimestamp(createdAt, "created_at")
 		if err != nil {
 			t.Fatalf("%s created_at: %v", runID, err)
 		}
@@ -44,8 +42,8 @@ func TestStartedRunsAreStoredAlike(t *testing.T) {
 			if at.Before(before) || at.After(time.Now().UTC().Add(time.Second)) {
 				t.Errorf("%s created_at = %v, want when it was stored", runID, at)
 			}
-		} else if createdAt != formatTimestamp(created) {
-			t.Errorf("%s created_at = %q, want %q", runID, createdAt, formatTimestamp(created))
+		} else if createdAt != FormatTimestamp(created) {
+			t.Errorf("%s created_at = %q, want %q", runID, createdAt, FormatTimestamp(created))
 		}
 	}
 
@@ -71,19 +69,4 @@ func TestStartedRunsAreStoredAlike(t *testing.T) {
 	delegatedAt := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
 	startSubRun(t, s, core.SubRunStart{RunID: "run_delegated", ParentRunID: "run_created", Brief: core.SubRunBrief{Objective: "读一篇"}, Input: "[brief] 读一篇", CreatedAt: delegatedAt})
 	stored("run_delegated", "created", 1, "[brief] 读一篇", delegatedAt)
-}
-
-// An owner message and a goal need their conversation.
-func TestOwnerMessagesAndGoalsNeedTheirConversation(t *testing.T) {
-	ctx := context.Background()
-	s := openTestStore(t)
-
-	_, err := s.SendOwnerMessage(ctx, core.OwnerMessage{SessionID: "gone", Content: "在吗", RunID: "run_1", ClientID: core.NewActionID()})
-	if !errors.Is(err, core.ErrSessionNotFound) || err.Error() != "send owner message to gone: session not found: gone" {
-		t.Errorf("owner message to a missing conversation = %v", err)
-	}
-	_, err = s.StartGoal(ctx, domain.Goal{SessionID: "gone", Objective: "读完四大名著", MaxRuns: 3, CreatedAt: time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)})
-	if !errors.Is(err, core.ErrSessionNotFound) || err.Error() != "start goal: session not found: gone" {
-		t.Errorf("goal in a missing conversation = %v", err)
-	}
 }

@@ -20,10 +20,10 @@ import (
 	"github.com/ycvk/acorn/internal/oak/news"
 	"github.com/ycvk/acorn/internal/oak/notify"
 	"github.com/ycvk/acorn/internal/oak/settings"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/wake"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -32,7 +32,7 @@ type Container struct {
 	news          *news.Processor
 	clock         func() time.Time
 	cfg           *config.Config
-	store         *store.Store
+	store         *oakstore.Store
 	runnerFactory *runtime.RunnerFactory
 	runController *runtime.RunController
 	runResume     *api.RunResumeService
@@ -191,7 +191,7 @@ func (c *Container) Close() error {
 func buildContainer(ctx context.Context, cfg *config.Config, options buildOptions) (*Container, error) {
 	runtime.RegisterTypes()
 
-	store, err := store.Open(cfg.Runtime.StorageDir)
+	store, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 	return container, nil
 }
 
-func buildContainerAppServices(cfg *config.Config, db *store.Store, deps *containerRuntimeDeps, clock func() time.Time) (*Container, error) {
+func buildContainerAppServices(cfg *config.Config, db *oakstore.Store, deps *containerRuntimeDeps, clock func() time.Time) (*Container, error) {
 	container := &Container{
 		cfg:           cfg,
 		settings:      deps.settings,

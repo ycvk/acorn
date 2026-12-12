@@ -44,6 +44,13 @@ type WatchChecker interface {
 	Apply(ctx context.Context, w domain.Watch, fetched watch.Fetched) (watch.Result, error)
 }
 
+// SkillReader lists the skills and counts the skill tool's loads per skill id
+// since a time, leaving out the night's own.
+type SkillReader interface {
+	Skills(ctx context.Context) ([]core.Skill, error)
+	SkillLoadsSince(ctx context.Context, since time.Time) (map[string]int, error)
+}
+
 // Config holds the scheduler's dependencies; every field but Backups and
 // Workstation is required.
 type Config struct {
@@ -51,7 +58,7 @@ type Config struct {
 	Store       domain.ActivityStore
 	Commitments domain.CommitmentStore
 	Memory      domain.MemoryStore
-	Skills      core.SkillStore
+	Skills      SkillReader
 	Knowledge   KnowledgeReader
 	RunRecords  RunReader
 	Events      core.EventAppender

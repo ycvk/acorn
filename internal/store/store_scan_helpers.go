@@ -17,13 +17,13 @@ func scanRunRecord(scanner interface{ Scan(dest ...any) error }) (*core.RunRecor
 		return nil, err
 	}
 	rec.Status = core.RunStatus(status)
-	createdAt, err := parseTimestamp(created, "run.created_at")
+	createdAt, err := ParseTimestamp(created, "run.created_at")
 	if err != nil {
 		return nil, err
 	}
 	rec.CreatedAt = createdAt
 	if strings.TrimSpace(finished) != "" {
-		finishedAt, err := parseTimestamp(finished, "run.finished_at")
+		finishedAt, err := ParseTimestamp(finished, "run.finished_at")
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +65,7 @@ func scanPendingActionRecord(scanner interface{ Scan(dest ...any) error }) (*cor
 	record.PayloadJSON = payload
 	record.Status = core.PendingActionStatus(status)
 	record.DecisionJSON = decision
-	createdParsed, err := parseTimestamp(createdAt, "pending_action.created_at")
+	createdParsed, err := ParseTimestamp(createdAt, "pending_action.created_at")
 	if err != nil {
 		return nil, err
 	}

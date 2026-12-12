@@ -15,8 +15,8 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/store"
 )
 
 // This test sends synthetic owner messages through extraction with the real

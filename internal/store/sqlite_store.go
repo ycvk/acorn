@@ -14,18 +14,14 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Compile-time assertions that *Store implements the core capability interfaces.
 var (
-	_ core.SessionStore      = (*Store)(nil)
-	_ core.ArtifactStore     = (*Store)(nil)
-	_ domain.MemoryStore     = (*Store)(nil)
-	_ domain.CommitmentStore = (*Store)(nil)
-	_ domain.ActivityStore   = (*Store)(nil)
-	_ domain.PersonaStore    = (*Store)(nil)
-	_ core.ThreadFiles       = (*Store)(nil)
+	_ core.SessionStore  = (*Store)(nil)
+	_ core.ArtifactStore = (*Store)(nil)
+	_ core.SourceStore   = (*Store)(nil)
+	_ core.ThreadFiles   = (*Store)(nil)
 )
 
 type Store struct {
@@ -43,26 +39,31 @@ type Store struct {
 	artifactDir string
 	artifactSvc *ArtifactService
 	filesDir    string
+	ext         Extension
 }
 
 const fixedTimestampLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-func formatTimestamp(value time.Time) string {
+func FormatTimestamp(value time.Time) string {
 	return value.UTC().Format(fixedTimestampLayout)
 }
 
 type OpenOptions struct {
 	Exclusive bool
+	// Extension is the layer above the kernel; opening already upgrades
+	// through it.
+	Extension Extension
 }
 
 func Open(dir string, options ...OpenOptions) (*Store, error) {
-	var exclusive bool
+	var opts OpenOptions
 	if len(options) > 1 {
 		return nil, fmt.Errorf("store.Open accepts one options value")
 	}
 	if len(options) == 1 {
-		exclusive = options[0].Exclusive
+		opts = options[0]
 	}
+	exclusive := opts.Exclusive
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create storage dir: %w", err)
 	}
@@ -106,7 +107,7 @@ func Open(dir string, options ...OpenOptions) (*Store, error) {
 	if err := os.MkdirAll(filesDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create thread files dir: %w", err)
 	}
-	store := &Store{dir: dir, lock: lock, exclusive: exclusive, process: process, processLock: processLock, db: db, artifactDir: artifactDir, filesDir: filesDir}
+	store := &Store{dir: dir, lock: lock, exclusive: exclusive, process: process, processLock: processLock, db: db, artifactDir: artifactDir, filesDir: filesDir, ext: opts.Extension}
 	artifactSvc, err := NewArtifactService(artifactDir, store)
 	if err != nil {
 		return nil, fmt.Errorf("create artifact service: %w", err)
@@ -156,10 +157,10 @@ func openReadPool(path string) (*sql.DB, error) {
 	return read, nil
 }
 
-// parseTimestamp reads a stored timestamp. Acorn writes them with
-// formatTimestamp; RFC 3339 also reads those written with fewer fraction
+// ParseTimestamp reads a stored timestamp. Acorn writes them with
+// FormatTimestamp; RFC 3339 also reads those written with fewer fraction
 // digits.
-func parseTimestamp(value, field string) (time.Time, error) {
+func ParseTimestamp(value, field string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("parse %s timestamp %q: %w", field, value, err)
@@ -171,9 +172,15 @@ func parseOptionalTimestamp(value, field string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
-	parsed, err := parseTimestamp(value, field)
+	parsed, err := ParseTimestamp(value, field)
 	if err != nil {
 		return nil, err
 	}
 	return &parsed, nil
 }
+
+// Writer is the single connection every write goes through.
+func (s *Store) Writer() *sql.DB { return s.db }
+
+// Reader is the read-only pool beside the writer.
+func (s *Store) Reader() *sql.DB { return s.read }

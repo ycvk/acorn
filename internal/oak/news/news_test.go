@@ -12,7 +12,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/internal/oak/store"
 )
 
 var testNow = time.Date(2026, 10, 22, 2, 0, 0, 0, time.UTC)

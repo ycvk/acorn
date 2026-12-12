@@ -19,20 +19,20 @@ func (s *Store) ThreadMemorySourceIDs(ctx context.Context, sessionID string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("list thread memory sources: %w", err)
 	}
-	return memoryStringRows(rows)
+	return stringRows(rows)
 }
 
 // DeleteThread removes a thread with what its runs left behind: messages,
-// queued messages, follow-ups, goals, files, views, runs and sub-runs,
-// events, pending actions, checkpoints, notifications, briefing picks, the
-// messages sent from briefing stories, artifacts and the context snapshots
-// no other run used. The thread's memory sources stay, so the exclusions
-// that forget them keep holding.
+// queued messages, files, runs and sub-runs, events, pending actions,
+// checkpoints, artifacts, thread summaries and the context snapshots no other
+// run used, and lets the extension purge its rows in the same transaction.
+// The thread's memory sources stay, so the exclusions that forget them keep
+// holding.
 func (s *Store) DeleteThread(ctx context.Context, sessionID string) error {
 	var paths, files []string
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		var running int
-		if err := requireSession(ctx, tx, sessionID); err != nil {
+		if err := RequireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE session_id = ? AND status = ?`, sessionID, string(core.RunStatusRunning)).Scan(&running); err != nil {
@@ -41,12 +41,17 @@ func (s *Store) DeleteThread(ctx context.Context, sessionID string) error {
 		if running > 0 {
 			return fmt.Errorf("%w: %s", core.ErrThreadBusy, sessionID)
 		}
-		var err error
-		if paths, err = purgeThread(ctx, tx, sessionID); err != nil {
+		var (
+			runIDs []string
+			err    error
+		)
+		if paths, runIDs, err = purgeThread(ctx, tx, sessionID); err != nil {
 			return err
 		}
-		if err := purgeThreadViews(ctx, tx, sessionID); err != nil {
-			return err
+		if s.ext.PurgeThread != nil {
+			if err := s.ext.PurgeThread(ctx, tx, sessionID, runIDs); err != nil {
+				return err
+			}
 		}
 		files, err = purgeThreadFiles(ctx, tx, sessionID)
 		return err
@@ -72,27 +77,27 @@ func (s *Store) DeleteThread(ctx context.Context, sessionID string) error {
 }
 
 // purgeThread deletes a thread's rows and returns the relative paths of its
-// artifact files.
-func purgeThread(ctx context.Context, tx *sql.Tx, sessionID string) ([]string, error) {
+// artifact files and the IDs of its runs.
+func purgeThread(ctx context.Context, tx *sql.Tx, sessionID string) ([]string, []string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT run_id FROM runs WHERE session_id = ?`, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	runIDs, err := memoryStringRows(rows)
+	runIDs, err := stringRows(rows)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	runs, err := json.Marshal(append([]string{}, runIDs...))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT relative_path FROM artifacts WHERE session_id = ? OR run_id IN (SELECT value FROM json_each(?))`, sessionID, string(runs))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	paths, err := memoryStringRows(rows)
+	paths, err := stringRows(rows)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, step := range []struct {
 		query string
@@ -109,23 +114,18 @@ func purgeThread(ctx context.Context, tx *sql.Tx, sessionID string) ([]string, e
 		{`DELETE FROM pending_actions WHERE run_id IN (SELECT value FROM json_each(?))`, []any{string(runs)}},
 		{`DELETE FROM agent_checkpoints WHERE checkpoint_id IN (SELECT value FROM json_each(?))`, []any{string(runs)}},
 		{`DELETE FROM artifacts WHERE session_id = ? OR run_id IN (SELECT value FROM json_each(?))`, []any{sessionID, string(runs)}},
-		{`DELETE FROM notifications WHERE thread_id = ? OR run_id IN (SELECT value FROM json_each(?))`, []any{sessionID, string(runs)}},
-		{`DELETE FROM briefing_picks WHERE run_id IN (SELECT value FROM json_each(?))`, []any{string(runs)}},
 		{`DELETE FROM thread_summary_sources WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM thread_summaries WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM sub_runs WHERE run_id IN (SELECT value FROM json_each(?))`, []any{string(runs)}},
 		{`DELETE FROM runs WHERE session_id = ?`, []any{sessionID}},
-		{`DELETE FROM news_story_messages WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM queued_messages WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM owner_message_sends WHERE session_id = ?`, []any{sessionID}},
-		{`DELETE FROM follow_ups WHERE session_id = ?`, []any{sessionID}},
-		{`DELETE FROM goals WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM session_messages WHERE session_id = ?`, []any{sessionID}},
 		{`DELETE FROM sessions WHERE session_id = ?`, []any{sessionID}},
 	} {
 		if _, err := tx.ExecContext(ctx, step.query, step.args...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return paths, nil
+	return paths, runIDs, nil
 }

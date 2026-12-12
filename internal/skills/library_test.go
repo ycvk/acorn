@@ -147,10 +147,6 @@ func (m *memorySkillStore) SkillSecrets(_ context.Context, skill string) (map[st
 	return out, nil
 }
 
-func (m *memorySkillStore) SkillLoadsSince(context.Context, time.Time) (map[string]int, error) {
-	return map[string]int{}, nil
-}
-
 func (m *memorySkillStore) StageSkillPackage(_ context.Context, pkg core.SkillPackage, _ time.Time) error {
 	m.staged[pkg.SHA256] = pkg
 	return nil

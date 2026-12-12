@@ -12,7 +12,6 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // sendOutcome is where an owner message went: a run started on it, it waits
@@ -109,7 +108,7 @@ func runEvents(t *testing.T, c *Container, runID string) []api.RunEvent {
 func wantMemoryGone(t *testing.T, c *Container, id string) {
 	t.Helper()
 	_, err := c.Services().Memories.Get(context.Background(), id)
-	if !errors.Is(err, domain.ErrMemoryNotFound) && !errors.Is(err, core.ErrMemoryExcluded) {
+	if !errors.Is(err, core.ErrMemoryNotFound) && !errors.Is(err, core.ErrMemoryExcluded) {
 		t.Fatalf("memory %s: err = %v, want it gone", id, err)
 	}
 }

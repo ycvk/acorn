@@ -24,7 +24,7 @@ func (s *Store) WriteSkill(ctx context.Context, w core.SkillWrite) (core.Skill, 
 		return core.Skill{}, fmt.Errorf("write skill %s: unknown author %q", w.ID, w.Author)
 	}
 	var skill core.Skill
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		current, err := loadSkill(ctx, tx, w.ID)
 		exists := err == nil
 		if err != nil && !errors.Is(err, core.ErrSkillNotFound) {
@@ -42,12 +42,12 @@ func (s *Store) WriteSkill(ctx context.Context, w core.SkillWrite) (core.Skill, 
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO skills (id, markdown, revision, retired, seed_sha256, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET markdown = excluded.markdown, revision = excluded.revision, retired = excluded.retired, seed_sha256 = excluded.seed_sha256, updated_at = excluded.updated_at`,
-			skill.ID, skill.Markdown, skill.Revision, skill.Retired, skill.SeedSHA256, formatTimestamp(skill.CreatedAt), formatTimestamp(skill.UpdatedAt)); err != nil {
+			skill.ID, skill.Markdown, skill.Revision, skill.Retired, skill.SeedSHA256, FormatTimestamp(skill.CreatedAt), FormatTimestamp(skill.UpdatedAt)); err != nil {
 			return err
 		}
 		sum := sha256.Sum256([]byte(skill.Markdown))
 		if _, err := tx.ExecContext(ctx, `INSERT INTO skill_revisions (id, revision, markdown, markdown_sha256, retired, author, run_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			skill.ID, skill.Revision, skill.Markdown, hex.EncodeToString(sum[:]), skill.Retired, string(w.Author), w.RunID, formatTimestamp(w.At)); err != nil {
+			skill.ID, skill.Revision, skill.Markdown, hex.EncodeToString(sum[:]), skill.Retired, string(w.Author), w.RunID, FormatTimestamp(w.At)); err != nil {
 			return err
 		}
 		for _, f := range w.Files {
@@ -71,7 +71,7 @@ func (s *Store) Skill(ctx context.Context, id string) (core.Skill, error) {
 	return loadSkill(ctx, s.db, id)
 }
 
-func loadSkill(ctx context.Context, q memorySQL, id string) (core.Skill, error) {
+func loadSkill(ctx context.Context, q Querier, id string) (core.Skill, error) {
 	skills, err := querySkills(ctx, q, ` WHERE s.id = ?`, id)
 	if err != nil {
 		return core.Skill{}, fmt.Errorf("read skill %s: %w", id, err)
@@ -92,7 +92,7 @@ func (s *Store) Skills(ctx context.Context) ([]core.Skill, error) {
 
 // querySkills reads skills with the author and the files of each current
 // revision; where narrows the skills.
-func querySkills(ctx context.Context, q memorySQL, where string, args ...any) ([]core.Skill, error) {
+func querySkills(ctx context.Context, q Querier, where string, args ...any) ([]core.Skill, error) {
 	rows, err := q.QueryContext(ctx, `SELECT s.id, s.markdown, s.revision, s.retired, r.author, s.seed_sha256, s.created_at, s.updated_at
 		FROM skills s JOIN skill_revisions r ON r.id = s.id AND r.revision = s.revision`+where+` ORDER BY s.id`, args...)
 	if err != nil {
@@ -137,10 +137,10 @@ func scanSkills(rows *sql.Rows) ([]core.Skill, error) {
 		}
 		skill.Author = core.SkillAuthor(author)
 		var err error
-		if skill.CreatedAt, err = parseTimestamp(created, "skills.created_at"); err != nil {
+		if skill.CreatedAt, err = ParseTimestamp(created, "skills.created_at"); err != nil {
 			return nil, err
 		}
-		if skill.UpdatedAt, err = parseTimestamp(updated, "skills.updated_at"); err != nil {
+		if skill.UpdatedAt, err = ParseTimestamp(updated, "skills.updated_at"); err != nil {
 			return nil, err
 		}
 		skills = append(skills, skill)
@@ -178,7 +178,7 @@ func (s *Store) SkillRevision(ctx context.Context, id string, revision int64) (c
 
 // querySkillRevisions reads the revisions of a skill, newest first, with
 // their files; where narrows the revisions.
-func querySkillRevisions(ctx context.Context, q memorySQL, id, where string, args ...any) ([]core.SkillRevision, error) {
+func querySkillRevisions(ctx context.Context, q Querier, id, where string, args ...any) ([]core.SkillRevision, error) {
 	args = append([]any{id}, args...)
 	rows, err := q.QueryContext(ctx, `SELECT revision, markdown, retired, author, run_id, at FROM skill_revisions WHERE id = ?`+where+` ORDER BY revision DESC`, args...)
 	if err != nil {
@@ -194,7 +194,7 @@ func querySkillRevisions(ctx context.Context, q memorySQL, id, where string, arg
 		}
 		r.Author = core.SkillAuthor(author)
 		var err error
-		if r.At, err = parseTimestamp(at, "skill_revisions.at"); err != nil {
+		if r.At, err = ParseTimestamp(at, "skill_revisions.at"); err != nil {
 			return err
 		}
 		index[r.Revision] = len(revisions)
@@ -266,16 +266,16 @@ func (s *Store) StageSkillPackage(ctx context.Context, pkg core.SkillPackage, st
 	if pkg.SHA256 == "" || pkg.Name == "" || pkg.Markdown == "" || pkg.StagedAt.IsZero() {
 		return errors.New("stage skill package: sha256, name, markdown and staged_at are required")
 	}
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		stale := `SELECT sha256 FROM skill_package_stages WHERE staged_at < ? OR sha256 = ?`
-		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stage_files WHERE sha256 IN (`+stale+`)`, formatTimestamp(staleBefore), pkg.SHA256); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stage_files WHERE sha256 IN (`+stale+`)`, FormatTimestamp(staleBefore), pkg.SHA256); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stages WHERE sha256 IN (`+stale+`)`, formatTimestamp(staleBefore), pkg.SHA256); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stages WHERE sha256 IN (`+stale+`)`, FormatTimestamp(staleBefore), pkg.SHA256); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO skill_package_stages (sha256, name, markdown, staged_at) VALUES (?, ?, ?, ?)`,
-			pkg.SHA256, pkg.Name, pkg.Markdown, formatTimestamp(pkg.StagedAt)); err != nil {
+			pkg.SHA256, pkg.Name, pkg.Markdown, FormatTimestamp(pkg.StagedAt)); err != nil {
 			return err
 		}
 		for _, f := range pkg.Files {
@@ -301,7 +301,7 @@ func (s *Store) StagedSkillPackage(ctx context.Context, sha string) (core.SkillP
 	if err != nil {
 		return core.SkillPackage{}, fmt.Errorf("read staged skill package %s: %w", sha, err)
 	}
-	if pkg.StagedAt, err = parseTimestamp(staged, "skill_package_stages.staged_at"); err != nil {
+	if pkg.StagedAt, err = ParseTimestamp(staged, "skill_package_stages.staged_at"); err != nil {
 		return core.SkillPackage{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT path, content FROM skill_package_stage_files WHERE sha256 = ? ORDER BY path`, sha)
@@ -315,44 +315,13 @@ func (s *Store) StagedSkillPackage(ctx context.Context, sha string) (core.SkillP
 }
 
 func (s *Store) DeleteStagedSkillPackage(ctx context.Context, sha string) error {
-	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stage_files WHERE sha256 = ?`, sha); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM skill_package_stages WHERE sha256 = ?`, sha)
 		return err
 	})
-}
-
-// SkillLoadsSince counts the skill tool calls since a time by the skill they
-// load. Calls whose arguments name no skill are left out, and so are the
-// calls of night reflections: the night reviews what other runs used, and
-// its own loads would bring every skill back the next night.
-func (s *Store) SkillLoadsSince(ctx context.Context, since time.Time) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT skill, COUNT(*) FROM (
-			SELECT CASE WHEN json_valid(json_extract(payload_json, '$.arguments')) THEN json_extract(json_extract(payload_json, '$.arguments'), '$.skill') END AS skill
-			FROM events WHERE kind = 'tool.call.started' AND json_extract(payload_json, '$.tool_name') = 'skill' AND created_at > ?
-			 AND run_id NOT IN (SELECT run_id FROM routine_runs WHERE routine = 'night'))
-		WHERE skill IS NOT NULL GROUP BY skill`, formatTimestamp(since))
-	if err != nil {
-		return nil, fmt.Errorf("count skill loads: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	loads := map[string]int{}
-	for rows.Next() {
-		var (
-			id string
-			n  int
-		)
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, fmt.Errorf("scan skill loads: %w", err)
-		}
-		loads[id] = n
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("scan skill loads: %w", err)
-	}
-	return loads, nil
 }
 
 // addSkillSecrets (12 to 13) adds the values of the secrets skill packages
@@ -368,9 +337,9 @@ func (s *Store) SetSkillSecret(ctx context.Context, skill, name, value string, a
 	if skill == "" || name == "" || value == "" || at.IsZero() {
 		return errors.New("set skill secret: skill, name, value and at are required")
 	}
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO skill_secrets (skill, name, value, updated_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT(skill, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, skill, name, value, formatTimestamp(at))
+			ON CONFLICT(skill, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, skill, name, value, FormatTimestamp(at))
 		return err
 	})
 	if err != nil {
@@ -385,7 +354,7 @@ func (s *Store) DeleteSkillSecret(ctx context.Context, skill, name string) error
 	if skill == "" || name == "" {
 		return errors.New("delete skill secret: skill and name are required")
 	}
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM skill_secrets WHERE skill = ? AND name = ?`, skill, name)
 		return err
 	})

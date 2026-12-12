@@ -18,11 +18,11 @@ import (
 	"github.com/ycvk/acorn/internal/oak/notify"
 	"github.com/ycvk/acorn/internal/oak/presence"
 	"github.com/ycvk/acorn/internal/oak/settings"
+	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/webaccess"
 	"github.com/ycvk/acorn/internal/workstation"
@@ -50,7 +50,7 @@ type containerRuntimeDeps struct {
 
 // buildNotifier returns the notification sender, or nil and the reason
 // notifications are off.
-func buildNotifier(db *store.Store, owner domain.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
+func buildNotifier(db *oakstore.Store, owner domain.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
 	if options.pusher == nil {
 		return nil, "no notification outlet", nil
 	}
@@ -58,7 +58,7 @@ func buildNotifier(db *store.Store, owner domain.SettingsReader, options buildOp
 	return sender, "", err
 }
 
-func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *store.Store, options buildOptions) (*containerRuntimeDeps, error) {
+func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *oakstore.Store, options buildOptions) (*containerRuntimeDeps, error) {
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
 		return nil, err
@@ -280,7 +280,7 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 // that stopped to wait on the owner pushes its pending actions. Without push
 // it does nothing. A failed push leaves the action in the app's inbox and is
 // logged; it does not fail the run.
-func pendingActionAnnouncement(db *store.Store, notifier *notify.Sender) (func(context.Context, *runtime.Result), error) {
+func pendingActionAnnouncement(db *oakstore.Store, notifier *notify.Sender) (func(context.Context, *runtime.Result), error) {
 	if notifier == nil {
 		return func(context.Context, *runtime.Result) {}, nil
 	}

@@ -65,8 +65,8 @@ func (s *Store) SendOwnerMessage(ctx context.Context, message core.OwnerMessage)
 	}
 	queued := core.QueuedMessage{SessionID: message.SessionID, Content: content, FileIDs: append([]string{}, message.FileIDs...), CreatedAt: time.Now().UTC()}
 	var sent core.SentOwnerMessage
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
-		if err := requireSession(ctx, tx, message.SessionID); err != nil {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
+		if err := RequireSession(ctx, tx, message.SessionID); err != nil {
 			return err
 		}
 		repeat, found, err := s.repeatedSend(ctx, tx, message)
@@ -74,7 +74,7 @@ func (s *Store) SendOwnerMessage(ctx context.Context, message core.OwnerMessage)
 			sent = repeat
 			return err
 		}
-		active, err := activeRunOf(ctx, tx, message.SessionID)
+		active, err := ActiveRunOf(ctx, tx, message.SessionID)
 		if err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func (s *Store) SendOwnerMessage(ctx context.Context, message core.OwnerMessage)
 			queuedID = sql.NullInt64{Int64: queued.ID, Valid: true}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO owner_message_sends(client_id, session_id, queued_id, message_id, created_at) VALUES(?, ?, ?, ?, ?)`,
-			message.ClientID, message.SessionID, queuedID, messageID, formatTimestamp(queued.CreatedAt)); err != nil {
+			message.ClientID, message.SessionID, queuedID, messageID, FormatTimestamp(queued.CreatedAt)); err != nil {
 			return err
 		}
 		if title := strings.TrimSpace(message.Title); title != "" {
@@ -130,7 +130,7 @@ func (s *Store) repeatedSend(ctx context.Context, tx *sql.Tx, message core.Owner
 		}
 		return core.SentOwnerMessage{RunID: runID, Repeat: true}, true, nil
 	}
-	active, err := activeRunOf(ctx, tx, message.SessionID)
+	active, err := ActiveRunOf(ctx, tx, message.SessionID)
 	if err != nil {
 		return core.SentOwnerMessage{}, false, err
 	}
@@ -177,13 +177,13 @@ func (s *Store) LatestOwnerMessageAt(ctx context.Context, sessionID string) (tim
 	if !at.Valid {
 		return time.Time{}, nil
 	}
-	return parseTimestamp(at.String, "session_messages.created_at")
+	return ParseTimestamp(at.String, "session_messages.created_at")
 }
 
 // TakeQueuedMessages implements core.SessionStore.
 func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.SessionMessageRecord, error) {
 	var taken []core.SessionMessageRecord
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
 		var sessionID, status string
 		var turn int
 		err := tx.QueryRowContext(ctx, `SELECT session_id, turn_index, status FROM runs WHERE run_id = ?`, runID).Scan(&sessionID, &turn, &status)
@@ -227,8 +227,8 @@ func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.Se
 // StartQueuedRun implements core.SessionStore.
 func (s *Store) StartQueuedRun(ctx context.Context, sessionID, runID string) (*core.RunStart, error) {
 	var start *core.RunStart
-	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
-		active, err := activeRunOf(ctx, tx, sessionID)
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
+		active, err := ActiveRunOf(ctx, tx, sessionID)
 		if err != nil || active != "" {
 			return err
 		}
@@ -256,23 +256,23 @@ func (s *Store) ListQueuedSessions(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list queued sessions: %w", err)
 	}
-	return memoryStringRows(rows)
+	return stringRows(rows)
 }
 
-// activeRunOf names the newest run of the conversation that runs or waits
+// ActiveRunOf names the newest run of the conversation that runs or waits
 // for the owner, else "". Sub-runs belong to the run that delegated them.
 // ActiveRunInSession is the conversation's run that runs or waits for the
 // owner, the newest when there are several, or "" when none does: the one
 // rule for a busy conversation.
 func (s *Store) ActiveRunInSession(ctx context.Context, sessionID string) (string, error) {
-	runID, err := activeRunOf(ctx, s.db, sessionID)
+	runID, err := ActiveRunOf(ctx, s.db, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("active run of %s: %w", sessionID, err)
 	}
 	return runID, nil
 }
 
-func activeRunOf(ctx context.Context, q memorySQL, sessionID string) (string, error) {
+func ActiveRunOf(ctx context.Context, q Querier, sessionID string) (string, error) {
 	var runID string
 	err := q.QueryRowContext(ctx, `SELECT run_id FROM runs r WHERE session_id = ? AND status IN (?, ?) AND `+notSubRun("r")+` ORDER BY created_at DESC, run_id DESC LIMIT 1`,
 		sessionID, string(core.RunStatusRunning), string(core.RunStatusInterrupted)).Scan(&runID)
@@ -303,14 +303,14 @@ func queueMessage(ctx context.Context, tx *sql.Tx, message *core.QueuedMessage) 
 		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO queued_messages(session_id, content, file_ids, created_at) VALUES(?, ?, ?, ?)`,
-		message.SessionID, message.Content, string(files), formatTimestamp(message.CreatedAt))
+		message.SessionID, message.Content, string(files), FormatTimestamp(message.CreatedAt))
 	if err != nil {
 		return err
 	}
 	if message.ID, err = result.LastInsertId(); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sessions SET updated_at = ? WHERE session_id = ?`, formatTimestamp(message.CreatedAt), message.SessionID)
+	_, err = tx.ExecContext(ctx, `UPDATE sessions SET updated_at = ? WHERE session_id = ?`, FormatTimestamp(message.CreatedAt), message.SessionID)
 	return err
 }
 
@@ -374,7 +374,7 @@ func takeQueuedMessage(ctx context.Context, tx *sql.Tx, message core.QueuedMessa
 	return record, nil
 }
 
-func queuedMessagesIn(ctx context.Context, q memorySQL, sessionID string) ([]core.QueuedMessage, error) {
+func queuedMessagesIn(ctx context.Context, q Querier, sessionID string) ([]core.QueuedMessage, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, session_id, content, file_ids, created_at FROM queued_messages WHERE session_id = ? ORDER BY id`, sessionID)
 	if err != nil {
 		return nil, err
@@ -390,7 +390,7 @@ func queuedMessagesIn(ctx context.Context, q memorySQL, sessionID string) ([]cor
 			return fmt.Errorf("queued message %d files: %w", message.ID, err)
 		}
 		var err error
-		if message.CreatedAt, err = parseTimestamp(created, "queued_message.created_at"); err != nil {
+		if message.CreatedAt, err = ParseTimestamp(created, "queued_message.created_at"); err != nil {
 			return err
 		}
 		messages = append(messages, message)

@@ -13,13 +13,13 @@ func (s *Store) LinkRunInputSources(ctx context.Context, runID string, parents [
 	if len(parents) == 0 {
 		return nil
 	}
-	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
 		var inputID string
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM memory_sources WHERE run_id=? AND kind='message' AND speaker='system' ORDER BY recorded_at DESC LIMIT 1`, runID).Scan(&inputID); err != nil {
 			return err
 		}
-		for _, parent := range uniqueMemoryStrings(parents) {
-			if _, err := loadMemorySource(ctx, tx, parent, sourceMemory); err != nil {
+		for _, parent := range UniqueStrings(parents) {
+			if _, err := LoadSource(ctx, tx, parent, SourceMemory, s.ext.ReadSource); err != nil {
 				return err
 			}
 			var excluded bool
