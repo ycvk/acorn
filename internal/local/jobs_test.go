@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,5 +240,32 @@ func TestJobsAreListedByThread(t *testing.T) {
 	}
 	if job, err := client.Job(ctx, other.Job.ID); err != nil || job.Thread != "thread_b" {
 		t.Fatalf("job by id = %+v, %v", job, err)
+	}
+}
+
+// Closing the host stops the jobs still running and says so in their
+// records, which the next host reads.
+func TestClosingTheHostStopsItsJobs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ctx := context.Background()
+	dir := t.TempDir()
+	host, err := New(Config{Dir: dir, Supervisor: NewSupervisor(io.Discard)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := host.StartJob(ctx, JobStartRequest{Thread: "thread_a", Command: "sleep 30", WaitSeconds: 0, MaxOutputBytes: 64})
+	if err != nil || started.Job.State != JobRunning {
+		t.Fatalf("start = %+v, %v", started, err)
+	}
+	host.Close()
+
+	again, err := New(Config{Dir: dir, Supervisor: NewSupervisor(io.Discard)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	job, err := again.Job(ctx, started.Job.ID)
+	if err != nil || job.State != JobStopped || job.Note != "stopped when Acorn quit" || job.EndedAt == nil {
+		t.Fatalf("job after the host closed = %+v, %v", job, err)
 	}
 }

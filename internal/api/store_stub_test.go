@@ -19,6 +19,12 @@ func (unimplementedStore) CreateSession(context.Context, string, string) (*core.
 func (unimplementedStore) CreateSessionInDir(context.Context, string, string, string) (*core.SessionRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }
+func (unimplementedStore) ThreadsEndedBy(context.Context, []string) ([]string, error) {
+	return nil, errUnexpectedClientStoreCall
+}
+func (unimplementedStore) LatestStartedRuns(context.Context, string, int) ([]core.StartedRun, error) {
+	return nil, errUnexpectedClientStoreCall
+}
 func (unimplementedStore) LoadSession(context.Context, string) (*core.SessionRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }

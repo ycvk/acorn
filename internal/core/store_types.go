@@ -96,8 +96,11 @@ type PendingActionInput struct {
 
 // MessageRoleWake is the role of a run input written by a commitment wake.
 // It reaches the model as a user message; clients show it apart from what the
-// owner wrote.
-const MessageRoleWake = "wake"
+// owner wrote. MessageRoleUser is the role of what the owner wrote.
+const (
+	MessageRoleWake = "wake"
+	MessageRoleUser = "user"
+)
 
 type SessionMessageRecord struct {
 	ID        int64     `json:"id"`

@@ -56,6 +56,18 @@ type RunRecord struct {
 	FinishedAt time.Time `json:"finished_at"`
 }
 
+// StartedRun is one of a thread's own runs with the message it began from:
+// Role is the owner's (MessageRoleUser) or one Acorn wrote to wake it
+// (MessageRoleWake), and Input that message's text.
+type StartedRun struct {
+	RunID     string
+	Status    RunStatus
+	Error     string
+	Role      string
+	Input     string
+	CreatedAt time.Time
+}
+
 type EventRecord struct {
 	Sequence  int64     `json:"sequence"`
 	RunID     string    `json:"run_id"`

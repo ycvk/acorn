@@ -69,6 +69,10 @@
   - `internal/store/store_run_process_test.go`
   - `internal/api/run_resume_ready_test.go`
   - `internal/wire/run_shutdown_e2e_test.go`
+- **被 Acorn 退出打断的 run 接着做**：Acorn 启动时 `RunService.ResumeCutRuns` 执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after Acorn quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；目标、跟进与例程起的 run 由唤醒调度处理，目标的下一轮写明上一轮被打断。`Container.ContinueRuns` 的定时清扫不做这一步。
+  - `internal/api/run_service_resume_test.go`
+  - `internal/store/store_resume_test.go`
+  - `internal/wire/resume_e2e_test.go`
 
 ## 持久化与 store 边界
 
@@ -454,7 +458,7 @@
   - `internal/local/host_test.go`
   - `internal/oak/knowledge/knowledge_test.go`
   - `internal/tools/workstation_tools_test.go`
-- **shell 的命令是任务，长命令留在后台**：Host 为每条命令建 `<storage_dir>/local/jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。Host 重新打开时仍记为 running 的任务标为 lost（Acorn 在它运行时退出），结束超过 7 天的任务目录被删除。
+- **shell 的命令是任务，长命令留在后台**：Host 为每条命令建 `<storage_dir>/local/jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。Host 关闭时停掉仍在运行的任务，记为 stopped，说明是 Acorn 退出时停止的；Host 重新打开时仍记为 running 的任务标为 lost（Acorn 在它运行时退出，没来得及停掉），结束超过 7 天的任务目录被删除。
   - `internal/local/jobs_test.go`
   - `internal/tools/workstation_tools_test.go`
 - **命令在 owner 的账户与环境里执行，看不到配置里的密钥**：Host 用 `bash -c` 以 Acorn 进程的用户执行命令，环境是进程的环境去掉配置文件在密钥字段（模型、embedding、搜索、审查的 key，GitHub token，MCP provider 的 `env`）里用 `${NAME}` 引用过的变量，不覆盖 `HOME`，也不改 `PATH`；技能包的 MCP 服务器与触发器同样如此，另加该包的密钥。`~` 是 owner 的主目录，相对路径从 `<storage_dir>/local/home/` 解析。

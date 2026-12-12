@@ -18,6 +18,11 @@ type SessionStore interface {
 	// LoadLatestRunForSession and LoadLatestRunsForSessions read the
 	// conversation's own runs; the sub-runs they delegate are left out.
 	LoadLatestRunForSession(ctx context.Context, sessionID string) (*RunRecord, error)
+	// ThreadsEndedBy lists the threads whose newest own run failed with one
+	// of reasons; LatestStartedRuns reads a thread's newest own runs, at most
+	// n, newest first, each with the message it began from.
+	ThreadsEndedBy(ctx context.Context, reasons []string) ([]string, error)
+	LatestStartedRuns(ctx context.Context, sessionID string, n int) ([]StartedRun, error)
 	LoadLatestRunsForSessions(ctx context.Context, sessionIDs []string) (map[string]*RunRecord, error)
 	LoadLatestRepliesForSessions(ctx context.Context, sessionIDs []string) (map[string]SessionMessageRecord, error)
 	UpdateSessionTitle(ctx context.Context, sessionID, title string) error

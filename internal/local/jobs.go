@@ -48,8 +48,8 @@ const (
 const (
 	JobRunning = "running"
 	JobExited  = "exited"
-	// JobStopped jobs were stopped by request or for running past
-	// MaxJobSeconds.
+	// JobStopped jobs were stopped by request, for running past
+	// MaxJobSeconds or as Acorn quit.
 	JobStopped = "stopped"
 	// JobLost jobs were running when the host restarted.
 	JobLost = "lost"
@@ -282,7 +282,7 @@ func (j *jobs) close() {
 	}
 	j.mu.Unlock()
 	for _, id := range ids {
-		j.stop(id, "the host stopped")
+		j.stop(id, "stopped when Acorn quit")
 	}
 	j.wg.Wait()
 }
