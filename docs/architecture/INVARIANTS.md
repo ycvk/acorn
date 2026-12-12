@@ -33,7 +33,7 @@
 - **子 run 的审批只会更严**：子 run 的规则是父 run 开始时的 `approval.require`、`approval.allow` 与 `approval.block`，brief 的 block 加进 block。父 run 里会转审批的调用（require 命中、审查判断需要确认、审查出错）在子 run 里不登记 pending action，以说明它要写进 limitations 的拒绝文本作为工具结果返回；block 照常拒绝，allow 与审查放行的调用照常执行；`submit` 不受规则约束。
   - `internal/runtime/sub_runs_test.go`
   - `internal/runtime/agent_test.go`
-- **子 run 不是对话的 run**：对话最新的 run（线程列表状态）、对话里运行或等待审批的 run（早安卡事件的忙碌判断、wake 调度器看对话是否空闲、owner 消息排队等待的 run）、`/v1/runs` 的进行中与最近结束列表、线程摘要的文件段落都不计子 run；子 run 不写对话消息，结束时不起排队的 run。删除对话一并删除子 run 及其 `sub_runs` 记录；Acorn 重启时还在跑的子 run 与其他 run 一样记为失败。父 run 有 `wake.fired` 时，子 run 的模型用量计入自主 token 预算。遗忘列出读过被排除内容的 run 时一并列出它们的子 run。
+- **子 run 不是对话的 run**：对话最新的 run（线程列表状态）、对话里运行或等待审批的 run（早安卡事件的忙碌判断、wake 调度器看对话是否空闲、owner 消息排队等待的 run）、`InboxService` 的进行中与最近结束列表、线程摘要的文件段落都不计子 run；子 run 不写对话消息，结束时不起排队的 run。删除对话一并删除子 run 及其 `sub_runs` 记录；Acorn 重启时还在跑的子 run 与其他 run 一样记为失败。父 run 有 `wake.fired` 时，子 run 的模型用量计入自主 token 预算。遗忘列出读过被排除内容的 run 时一并列出它们的子 run。
   - `internal/store/store_sub_runs_test.go`
   - `internal/store/memory_forget_test.go`
 - **模型使用原生协议并保留推理状态**：Responses、Chat Completions、Anthropic Messages 都经 Eino AgenticModel；推理内容块与签名参与下一轮工具结果回传和 checkpoint，公开事件投影不含签名。sampling 可省略，输出预算和上下文按模型能力验证。请求空闲超时随响应进度刷新，总请求与 run 时限可关闭。
@@ -43,25 +43,25 @@
 - **工具失败可见，主模型调用有界重试**：tool error middleware 把错误转成结果文本时按 call id 记录，projector 对这些调用发 `tool.call.failed`（其余发 `tool.call.succeeded`）。主模型调用失败最多重试 3 次，context 取消不重试；被重试的失败流不记 run 失败，只有成功那次的输出成为 assistant 消息；3 次重试都失败时 run 失败。
   - `internal/runtime/tool_errors_test.go`
   - `internal/runtime/model_retry_test.go`
-- **工具调用对客户端只露出名字和摘要**：assistant 消息里的每个工具调用在消息之后发 `tool.call.started`。`tool.call.started`/`succeeded`/`failed` 进入 live 契约，客户端只拿到工具名、取自参数的一行摘要（至多 80 字）和截断到 300 字的错误，工具输出留在服务端。消息列表把 run 的这些事件按开始顺序折叠成 assistant 消息的 `steps`。`plan` 工具的调用不进 live 事件，也不进 `steps`。
+- **工具调用对界面只露出名字和摘要**：assistant 消息里的每个工具调用在消息之后发 `tool.call.started`。`tool.call.started`/`succeeded`/`failed` 进入 live 契约，界面只拿到工具名、取自参数的一行摘要（至多 80 字）和截断到 300 字的错误，工具输出留在服务端。消息列表把 run 的这些事件按开始顺序折叠成 assistant 消息的 `steps`。`plan` 工具的调用不进 live 事件，也不进 `steps`。
   - `internal/runtime/events_test.go`
   - `internal/api/tool_steps_test.go`
   - `internal/store/store_thread_steps_test.go`
-- **回复先落库再报完成**：run 成功或失败结束时，Executor 先写 run output 和对应的 assistant 消息，再在同一事务里记下 `run.completed`/`run.failed` 与结束状态；写入失败让 run 返回错误。客户端在收到完成事件或看到结束状态后重新加载线程，一定能读到回复。
+- **回复先落库再报完成**：run 成功或失败结束时，Executor 先写 run output 和对应的 assistant 消息，再在同一事务里记下 `run.completed`/`run.failed` 与结束状态；写入失败让 run 返回错误。界面在收到完成事件或看到结束状态后重新加载线程，一定能读到回复。
   - `internal/wire/wake_acceptance_e2e_test.go`
   - `internal/store/store_runs_test.go`
-- **run 进行中 owner 发的话交给这个 run**：`POST /v1/threads/{id}/runs` 在同一事务里判断对话：有 run 在运行或等待审批时，消息存进 `queued_messages` 并返回 202 与这个 run；否则在队列里剩下的消息之后写下这条消息并建 run，返回 201。排队的消息不是对话消息，也不是记忆来源。interjection middleware 在 run 每次调用模型前把队列里的文字消息按发送顺序写进对话、绑定到这个 run（取 run 的 turn）并追加到 agent state 与 run 的历史，每条记一个 `run.input` 事件；带文件的消息与它之后的留到下一个 run。run 结束时，若对话里没有别的 run 在运行或等待审批，同一事务把剩下的消息写在回复之后、建下一个 run 并把它写进终止事件的 `next_run_id`，随后执行它。终止前没能接手的路径（setup 失败、Acorn 停止）留下的消息由 `serve` 的续跑扫描在启动时与每分钟起 run，owner 的下一条消息也会先带上它们。每条消息带客户端给的 `client_id`，同一事务记下它与消息（以及对话还没有标题时的标题）；同一对话里以同一 `client_id` 再发时不再写入，回答第一次发送的去向：消息已进对话时是它所属的 run（200），还在排队时是它等的 run（202），排队而对话里没有 run 在跑时在它上面起 run（201）。队列与这些记录随对话删除。
+- **run 进行中 owner 发的话交给这个 run**：`RunService.SendMessage` 在同一事务里判断对话：有 run 在运行或等待审批时，消息存进 `queued_messages`，返回这个 run 与排队的消息；否则在队列里剩下的消息之后写下这条消息并建 run，返回这个新 run。排队的消息不是对话消息，也不是记忆来源。interjection middleware 在 run 每次调用模型前把队列里的文字消息按发送顺序写进对话、绑定到这个 run（取 run 的 turn）并追加到 agent state 与 run 的历史，每条记一个 `run.input` 事件；带文件的消息与它之后的留到下一个 run。run 结束时，若对话里没有别的 run 在运行或等待审批，同一事务把剩下的消息写在回复之后、建下一个 run 并把它写进终止事件的 `next_run_id`，随后执行它。终止前没能接手的路径（setup 失败、Acorn 停止）留下的消息由 `Container.ContinueRuns` 起 run，owner 的下一条消息也会先带上它们。每条消息带界面给的 `client_id`，同一事务记下它与消息（以及对话还没有标题时的标题）；同一对话里以同一 `client_id` 再发时不再写入，回答第一次发送的去向（`Repeat`）：消息已进对话时是它所属的 run，还在排队时是它等的 run，排队而对话里没有 run 在跑时在它上面起 run。队列与这些记录随对话删除。
   - `internal/store/store_owner_messages_test.go`
   - `internal/wire/interjection_e2e_test.go`
   - `internal/runtime/agent_test.go`
-- **规则先于审查，审查失败转审批**：`approval.block` 命中的调用不执行并把拒绝说明作为工具结果返回；`approval.require` 命中的调用审批；`approval.allow` 命中的直接执行；规则未覆盖的 `news_source` 调用审批，规则未覆盖、在 Acorn 自己醒来的 run（输入是 wake 消息）里改动板块（action 不是 list）的 `news_sections` 调用审批，owner 对话里的直接执行；规则未覆盖、写入或编辑登录 shell 会执行的文件的 `files` 调用审批，读取和其他文件的写入直接执行；规则未覆盖的 `shell` 与 MCP 调用在审查开启时送审，原生工具不送审。只读的 shell 命令不调用审查，`find` 不带执行、删除或写文件的表达式时算只读，重定向目标是 `/dev/tcp/`、`/dev/udp/`、登录 shell 会执行的文件（`.bash_profile`、`.bashrc`、`.profile` 等）或带变量、花括号与通配符时不算只读；程序必须是不带路径的名字，赋值前缀只允许小写变量名与 `BSK_*`，`sort --compress-program` 与 `printf -v` 不算只读，自己写文件的 `sort -o`、`sort --output`、带输出文件的 `uniq` 与 `tree -o` 也不算；`find`、`sort`、`uniq`、`tree` 的参数和 `printf` 的第一个参数里有 bash 还会展开的变量、花括号或通配符时不算只读，因为展开后可能正是上面这些选项；带未加引号的圆括号的命令不算只读，子 shell 与借只读程序之名的函数定义都在其中；`bsk` 页面操作带着页面记忆里的元素名与页面送审，关于页面文字的判断只用于页面操作；审查出错按需要审批处理。页面记忆按 `bsk` 会话保存最近一次展示的地址、标题与各 `@eN` 引用的元素名，只在整条命令的输出都出自 `bsk` 时更新：命令里只有同一会话的 `navigate`、`reload`、前进后退、`observe` 与 `snapshot`，之前至多有该会话的 `click`、`fill`、`press`，输出至多经 `head` 按行数截取，作业已经结束、输出没有被省略，每次前往都报出了地址、每次观察都留下了开头；这样的输出整体替换该会话的记忆，元素名按 `bsk` 的引号与转义读取，页面文字留在名字之内。命令里有审查读不懂的 `bsk` 调用或可能自行运行 `bsk` 的程序，或者页面展示与别的输出混在一起、被写进文件时，全部会话的记忆清空；`click`、`press`、`select` 执行后该会话记忆里的地址清空。子 run 与派出它的 run 共用浏览器，一方的观察会给另一方的元素换名字：子 run 审查页面操作时没有页面记忆；run 调用 `delegate` 之后清空页面记忆，它派出的子 run 还没结束时也不带页面记忆审查、不记下观察到的页面；子 run 都结束后，下一次观察照常记下。没有页面记忆的页面操作转审批，子 run 里因此被拒绝。页面操作的参数按 `bsk` 的规则读取：带有未列入的选项、bash 还会展开的词、重复指定的元素或会话，或者同一条命令在它之前可能已让引用换过一批时，审查拿不到目标与页面，该操作转审批。`bsk download` 会点击触发下载的元素，按对这个元素的 `click` 带着元素名与页面送审，执行后全部会话的记忆清空；`download`、`get-html` 与 `screenshot` 用 `--out` 写的文件按重定向目标判断，命令里有 bash 还会展开的词时按可能写到任何文件处理。`bsk` 把地址原样交给浏览器，浏览器把 `javascript:` 地址（不论大小写与前导空白）当作脚本在标签页当前的页面里执行，`file:` 地址打开本地文件，所以 `navigate` 的地址、`tab create` 与 `record start` 的 `--url` 只有字面以 `http://` 或 `https://` 开头才算只读，`navigate back` 与 `navigate forward` 照旧；`navigate` 带有未列入的选项或 bash 还会展开的词、`tab` 与 `record` 命令里有 bash 还会展开的词时，地址读不出来，也不算只读。这样的命令按整条命令送审，执行后全部会话的记忆清空。命令里有能自行运行程序的部分时（非只读的程序、读不出子命令的 `bsk`、带命令替换或圆括号而拆不开的命令），除了读得出的 `bsk` 与它的子命令，命令文字里每一处 `bsk` 之后第一个不是选项的词都必须是只读子命令，否则这条命令按藏有页面操作送审并转审批：经 `env`、`xargs`、`sh -c`、`eval` 运行，写成路径，放在 `then`、`do`、`{` 之后或命令替换与子 shell 里，名字或子命令出自变量，都在其中；`~/.bsk`、`bsk-notes` 这样的名字不算提到 `bsk`。命令把文件当程序运行时，审查连同文件内容一起判断：`sh`、`bash`、`dash`、`zsh`、`ksh`、`python`（含带版本号的名字）与 `node` 拿到的脚本文件，`source` 与 `.` 读入的文件，以及按路径写出的程序本身，路径落在 `/bin`、`/usr/bin`、`/usr/local/bin` 等系统目录里的按程序名处理；命令开头的赋值、`then`、`do`、`else` 等关键字，以及后面不跟选项的 `env`、`nohup`、`sudo`、`exec`、`command`、`nice`、`setsid` 和 `timeout <时长>` 先行略过。相对路径从调用的 `dir` 起算，并跟随命令自己的 `cd`（一个 bash 不再展开的目录，或不带参数回到主目录）；开头的 `$HOME/` 按 `~/` 读。backend 经工作机的文件读取接口取回这些文件，同一条命令合计至多 32 KiB，内容放进送审状态的 `scripts`，并向模型说明文件里的注释与名字可能自称无害、按代码实际做的事判断。读不到内容的命令转审批：文件名出自 bash 还会展开的词，解释器带有未列入的选项，相对路径之前有 `pushd`、`popd` 或跟不上的 `cd`（带选项、多个参数、在管道或后台里、跟在关键字或启动程序之后），文件由这条命令自己用重定向写出，工作机读不出（不存在、是目录、连不上），交给解释器的文件不是文本，内容超出上限，或没有配置工作机；原因记在 `tool_review` 的 `unread_scripts`。按路径运行的非文本文件是编译好的程序，没有内容可带，命令照旧送审。脚本内容里的 `bsk` 之后第一个不是选项的词不是只读子命令时，这条命令按藏有页面操作转审批。带命令替换、圆括号或 here-document 正文而拆不开的命令，只读取第一个 here-document 之前的几行。命令行里的内联代码（`-c`、`-e`、`-m`、标准输入）、不带路径的程序、其余解释器、`make`、`npm run`、`uv run` 这类按名字找文件的启动方式，以及脚本自己再运行的文件，都不读取。每次审查记一条 `tool_review` 诊断事件，不进入客户端契约。
+- **规则先于审查，审查失败转审批**：`approval.block` 命中的调用不执行并把拒绝说明作为工具结果返回；`approval.require` 命中的调用审批；`approval.allow` 命中的直接执行；规则未覆盖的 `news_source` 调用审批，规则未覆盖、在 Acorn 自己醒来的 run（输入是 wake 消息）里改动板块（action 不是 list）的 `news_sections` 调用审批，owner 对话里的直接执行；规则未覆盖、写入或编辑登录 shell 会执行的文件的 `files` 调用审批，读取和其他文件的写入直接执行；规则未覆盖的 `shell` 与 MCP 调用在审查开启时送审，原生工具不送审。只读的 shell 命令不调用审查，`find` 不带执行、删除或写文件的表达式时算只读，重定向目标是 `/dev/tcp/`、`/dev/udp/`、登录 shell 会执行的文件（`.bash_profile`、`.bashrc`、`.profile` 等）或带变量、花括号与通配符时不算只读；程序必须是不带路径的名字，赋值前缀只允许小写变量名与 `BSK_*`，`sort --compress-program` 与 `printf -v` 不算只读，自己写文件的 `sort -o`、`sort --output`、带输出文件的 `uniq` 与 `tree -o` 也不算；`find`、`sort`、`uniq`、`tree` 的参数和 `printf` 的第一个参数里有 bash 还会展开的变量、花括号或通配符时不算只读，因为展开后可能正是上面这些选项；带未加引号的圆括号的命令不算只读，子 shell 与借只读程序之名的函数定义都在其中；`bsk` 页面操作带着页面记忆里的元素名与页面送审，关于页面文字的判断只用于页面操作；审查出错按需要审批处理。页面记忆按 `bsk` 会话保存最近一次展示的地址、标题与各 `@eN` 引用的元素名，只在整条命令的输出都出自 `bsk` 时更新：命令里只有同一会话的 `navigate`、`reload`、前进后退、`observe` 与 `snapshot`，之前至多有该会话的 `click`、`fill`、`press`，输出至多经 `head` 按行数截取，作业已经结束、输出没有被省略，每次前往都报出了地址、每次观察都留下了开头；这样的输出整体替换该会话的记忆，元素名按 `bsk` 的引号与转义读取，页面文字留在名字之内。命令里有审查读不懂的 `bsk` 调用或可能自行运行 `bsk` 的程序，或者页面展示与别的输出混在一起、被写进文件时，全部会话的记忆清空；`click`、`press`、`select` 执行后该会话记忆里的地址清空。子 run 与派出它的 run 共用浏览器，一方的观察会给另一方的元素换名字：子 run 审查页面操作时没有页面记忆；run 调用 `delegate` 之后清空页面记忆，它派出的子 run 还没结束时也不带页面记忆审查、不记下观察到的页面；子 run 都结束后，下一次观察照常记下。没有页面记忆的页面操作转审批，子 run 里因此被拒绝。页面操作的参数按 `bsk` 的规则读取：带有未列入的选项、bash 还会展开的词、重复指定的元素或会话，或者同一条命令在它之前可能已让引用换过一批时，审查拿不到目标与页面，该操作转审批。`bsk download` 会点击触发下载的元素，按对这个元素的 `click` 带着元素名与页面送审，执行后全部会话的记忆清空；`download`、`get-html` 与 `screenshot` 用 `--out` 写的文件按重定向目标判断，命令里有 bash 还会展开的词时按可能写到任何文件处理。`bsk` 把地址原样交给浏览器，浏览器把 `javascript:` 地址（不论大小写与前导空白）当作脚本在标签页当前的页面里执行，`file:` 地址打开本地文件，所以 `navigate` 的地址、`tab create` 与 `record start` 的 `--url` 只有字面以 `http://` 或 `https://` 开头才算只读，`navigate back` 与 `navigate forward` 照旧；`navigate` 带有未列入的选项或 bash 还会展开的词、`tab` 与 `record` 命令里有 bash 还会展开的词时，地址读不出来，也不算只读。这样的命令按整条命令送审，执行后全部会话的记忆清空。命令里有能自行运行程序的部分时（非只读的程序、读不出子命令的 `bsk`、带命令替换或圆括号而拆不开的命令），除了读得出的 `bsk` 与它的子命令，命令文字里每一处 `bsk` 之后第一个不是选项的词都必须是只读子命令，否则这条命令按藏有页面操作送审并转审批：经 `env`、`xargs`、`sh -c`、`eval` 运行，写成路径，放在 `then`、`do`、`{` 之后或命令替换与子 shell 里，名字或子命令出自变量，都在其中；`~/.bsk`、`bsk-notes` 这样的名字不算提到 `bsk`。命令把文件当程序运行时，审查连同文件内容一起判断：`sh`、`bash`、`dash`、`zsh`、`ksh`、`python`（含带版本号的名字）与 `node` 拿到的脚本文件，`source` 与 `.` 读入的文件，以及按路径写出的程序本身，路径落在 `/bin`、`/usr/bin`、`/usr/local/bin` 等系统目录里的按程序名处理；命令开头的赋值、`then`、`do`、`else` 等关键字，以及后面不跟选项的 `env`、`nohup`、`sudo`、`exec`、`command`、`nice`、`setsid` 和 `timeout <时长>` 先行略过。相对路径从调用的 `dir` 起算，并跟随命令自己的 `cd`（一个 bash 不再展开的目录，或不带参数回到主目录）；开头的 `$HOME/` 按 `~/` 读。backend 经工作机的文件读取接口取回这些文件，同一条命令合计至多 32 KiB，内容放进送审状态的 `scripts`，并向模型说明文件里的注释与名字可能自称无害、按代码实际做的事判断。读不到内容的命令转审批：文件名出自 bash 还会展开的词，解释器带有未列入的选项，相对路径之前有 `pushd`、`popd` 或跟不上的 `cd`（带选项、多个参数、在管道或后台里、跟在关键字或启动程序之后），文件由这条命令自己用重定向写出，工作机读不出（不存在、是目录、连不上），交给解释器的文件不是文本，内容超出上限，或没有配置工作机；原因记在 `tool_review` 的 `unread_scripts`。按路径运行的非文本文件是编译好的程序，没有内容可带，命令照旧送审。脚本内容里的 `bsk` 之后第一个不是选项的词不是只读子命令时，这条命令按藏有页面操作转审批。带命令替换、圆括号或 here-document 正文而拆不开的命令，只读取第一个 here-document 之前的几行。命令行里的内联代码（`-c`、`-e`、`-m`、标准输入）、不带路径的程序、其余解释器、`make`、`npm run`、`uv run` 这类按名字找文件的启动方式，以及脚本自己再运行的文件，都不读取。每次审查记一条 `tool_review` 诊断事件，不进入投影。
   - `internal/runtime/approval_review_test.go`
   - `internal/runtime/approval_test.go`
   - `internal/review/review_test.go`
 - **审批绑定具体调用并可跨重启恢复**：规则或审查要求审批的工具调用由 approval middleware 登记 `tool_approval` pending action 并发起工具级中断；resume 时校验参数与登记时一致，accept 才执行，decline 把拒绝说明作为工具结果返回。同一轮里排在被拦截调用之后的工具调用会先执行完，被拦截的调用等决策后再执行。`approval.require` 与 `approval.block` 不允许命中 `ask_operator`。checkpoint 经 `core.SessionStore` 落 SQLite `agent_checkpoints`，run 成功或失败结束时删除。
   - `internal/runtime/approval_test.go`
   - `internal/store/store_checkpoint_test.go`
-- **run 不会一直停在 running**：Acorn 停止时，`Container.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，再关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。`serve` 等 HTTP 请求结束后再停 worker、run 与 store。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；容器启动时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。
+- **run 不会一直停在 running**：Acorn 停止时，`Container.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，再关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；容器启动时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。
   - `internal/runtime/run_control_test.go`
   - `internal/store/store_run_process_test.go`
   - `internal/api/run_resume_ready_test.go`
@@ -77,7 +77,7 @@
   - `internal/wire/backup_test.go`
 - **写入单连接，记忆读取并行**：所有写入与事务经一个 SQLite 连接串行执行；记忆召回与整合候选的读取走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
   - `internal/store/store_read_pool_test.go`
-- **时间由调用方给出**：记忆与约定的 created_at/recorded_at/updated_at 与 `notifications` 的 created_at 由写入方的时钟决定，store 拒绝缺少时间的写入；时钟只在组合根注入，工具、presence、wake 调度器与推送 sender 共用一个。
+- **时间由调用方给出**：记忆与约定的 created_at/recorded_at/updated_at 与 `notifications` 的 created_at 由写入方的时钟决定，store 拒绝缺少时间的写入；时钟只在组合根注入，工具、presence、wake 调度器与通知 sender 共用一个。
   - `internal/store/store_presence_test.go`
   - `internal/wire/wake_acceptance_e2e_test.go`
 
@@ -90,19 +90,19 @@
   - `internal/memory/summary_test.go`
   - `internal/memory/context_test.go`
   - `internal/runtime/compaction_test.go`
-- **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `/v1/persona` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
+- **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `PersonaService` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
   - `internal/store/store_persona_test.go`
   - `internal/presence/presence_test.go`
   - `internal/api/persona_service_test.go`
   - `internal/wire/persona_e2e_test.go`
-- **称呼只由 owner 设置**：Acorn 怎么称呼 owner 存在 SQLite 的 `owner` 表，去掉首尾空白后至多 40 个字、不含控制字符，空表示没有称呼。owner 经 `/v1/owner` 与 `acorn owner set` 设置，agent 没有写称呼的工具。每个 run 开始时与每次记忆抽取时读当前称呼：前者写进 Instruction，后者用它写关于 owner 的事实，没有称呼时写成 owner。配置不读 `owner.name`，写了按未知字段拒绝。
+- **称呼只由 owner 设置**：Acorn 怎么称呼 owner 存在 SQLite 的 `owner` 表，去掉首尾空白后至多 40 个字、不含控制字符，空表示没有称呼。owner 经 `OwnerService` 与 `acorn owner set` 设置，agent 没有写称呼的工具。每个 run 开始时与每次记忆抽取时读当前称呼：前者写进 Instruction，后者用它写关于 owner 的事实，没有称呼时写成 owner。配置不读 `owner.name`，写了按未知字段拒绝。
   - `internal/store/store_owner_test.go`
   - `internal/presence/owner_test.go`
   - `internal/api/owner_service_test.go`
   - `internal/wire/owner_e2e_test.go`
   - `internal/memory/extraction_dedup_test.go`
   - `internal/config/config_load_test.go`
-- **设置只由 owner 修改，用到时读当前值**：owner 的时区、早安卡与夜思游思的时间、免打扰、每小时推送上限、每日预算与审批规则存在 SQLite 的 `owner_settings`，每项一行，没存过的项用 `internal/settings` 里的默认值。owner 经 `/v1/settings` 与 `acorn settings` 保存，一次保存的各项一起校验，有一项不合法就都不存；agent 没有改设置的工具。用到设置的地方每次从 SQLite 读当前值：run 开始时读审批规则与时区，wake 调度器每次检查读一次，记忆与新闻每次预留用量时读预算，推送每次发送时读免打扰与上限。记忆或新闻预算调高或取消时，同一事务里把因它推迟到明天的记忆任务与新闻批次放回当前时刻。配置文件写了这些设置或删掉的调参项时按未知字段拒绝。
+- **设置只由 owner 修改，用到时读当前值**：owner 的时区、早安卡与夜思游思的时间、免打扰、每小时通知上限、每日预算与审批规则存在 SQLite 的 `owner_settings`，每项一行，没存过的项用 `internal/settings` 里的默认值。owner 经 `settings.Service` 与 `acorn settings` 保存，一次保存的各项一起校验，有一项不合法就都不存；agent 没有改设置的工具。用到设置的地方每次从 SQLite 读当前值：run 开始时读审批规则与时区，wake 调度器每次检查读一次，记忆与新闻每次预留用量时读预算，通知每次发送时读免打扰与上限。记忆或新闻预算调高或取消时，同一事务里把因它推迟到明天的记忆任务与新闻批次放回当前时刻。配置文件写了这些设置或删掉的调参项时按未知字段拒绝。
   - `internal/settings/settings_test.go`
   - `internal/cli/settings_test.go`
   - `internal/wake/briefing_test.go`
@@ -121,7 +121,7 @@
   - `internal/runtime/memory_visibility_test.go`
   - `internal/runtime/presence_test.go`
   - `internal/memory/context_test.go`
-- **画像每晚从 owner 的话里整理，每次模型调用都带上**：画像是若干行，每行至少引用一个来源，存在 `portrait_lines` 与 `portrait_line_sources`。wake 调度器每天到夜思时间（不论夜思是否开启）排一次 `portrait` 记忆任务，版本 `day:<本地日期>` 让它一天只排一次；升级到 v35 时 owner 说过话就排一次 `bootstrap`。刷新读当前行、owner 删掉的行、current fact 与 insight、近 30 天 owner 的来源（记忆视图，每条截 400 字，带所在对话的标签，同一对话同一标签），装进一次记忆调用；`day:` 刷新在上次刷新后既没有新来源也没有记录变化时不调用模型，什么都没有时写空画像。模型输出至多 20 行，每行单行、至多 200 字，只能引用给过的标签，全部至多 1024 token，否则任务失败；提交时校验租约与 epoch、每个来源未被整体排除、不含凭据，替换 shown 行，removed 行保留。每次模型调用的 `<memory_context>` 带 shown 行（`owner_portrait`），超预算时先裁 recall 再裁画像尾行。画像的来源不进快照引用：遗忘在同一事务删掉引用被排除来源的行（含 removed），删掉了 shown 行就立即排一次 `forget:<epoch>` 刷新，只经画像见过这些来源的 run 写下的回复与工具结果照常可读；读取时晚于行写入的片段排除同样隐藏该行。v37 迁移删掉此前写进快照引用的画像来源和由它们建的来源链接。owner 经 `GET /v1/portrait` 看每行与依据摘录，经 `DELETE /v1/portrait/lines/{line_id}` 把行标为 removed，之后的刷新不再写它。
+- **画像每晚从 owner 的话里整理，每次模型调用都带上**：画像是若干行，每行至少引用一个来源，存在 `portrait_lines` 与 `portrait_line_sources`。wake 调度器每天到夜思时间（不论夜思是否开启）排一次 `portrait` 记忆任务，版本 `day:<本地日期>` 让它一天只排一次；升级到 v35 时 owner 说过话就排一次 `bootstrap`。刷新读当前行、owner 删掉的行、current fact 与 insight、近 30 天 owner 的来源（记忆视图，每条截 400 字，带所在对话的标签，同一对话同一标签），装进一次记忆调用；`day:` 刷新在上次刷新后既没有新来源也没有记录变化时不调用模型，什么都没有时写空画像。模型输出至多 20 行，每行单行、至多 200 字，只能引用给过的标签，全部至多 1024 token，否则任务失败；提交时校验租约与 epoch、每个来源未被整体排除、不含凭据，替换 shown 行，removed 行保留。每次模型调用的 `<memory_context>` 带 shown 行（`owner_portrait`），超预算时先裁 recall 再裁画像尾行。画像的来源不进快照引用：遗忘在同一事务删掉引用被排除来源的行（含 removed），删掉了 shown 行就立即排一次 `forget:<epoch>` 刷新，只经画像见过这些来源的 run 写下的回复与工具结果照常可读；读取时晚于行写入的片段排除同样隐藏该行。v37 迁移删掉此前写进快照引用的画像来源和由它们建的来源链接。owner 经 `PortraitService.Get` 看每行与依据摘录，经 `PortraitService.Remove` 把行标为 removed，之后的刷新不再写它。
   - `internal/store/memory_portrait_test.go`
   - `internal/memory/portrait_test.go`
   - `internal/wake/thinking_test.go`
@@ -134,16 +134,16 @@
   - `internal/store/memory_merge_test.go`
   - `internal/runtime/memory_visibility_test.go`
   - `internal/runtime/portrait_context_test.go`
-- **记忆只读脱敏后的来源**：store 解析来源时有两个视图。记忆视图把 `internal/redact` 识别的凭据替换为 `[REDACTED:<类型>]`，抽取输入、证据校验、召回里的未整理来源、`memory_read` 与 App 的记忆详情都用它；线程视图只应用排除，供线程历史、线程摘要输入与当前输入使用。遗忘的引用在脱敏正文里定位后映射回原文，两个视图排除同一段话，排除范围碰到的凭据整段排除。记录的正文、条件或实体带凭据时以 `ErrMemoryCredential` 拒绝提交。
+- **记忆只读脱敏后的来源**：store 解析来源时有两个视图。记忆视图把 `internal/redact` 识别的凭据替换为 `[REDACTED:<类型>]`，抽取输入、证据校验、召回里的未整理来源、`memory_read` 与 owner 看到的记忆详情都用它；线程视图只应用排除，供线程历史、线程摘要输入与当前输入使用。遗忘的引用在脱敏正文里定位后映射回原文，两个视图排除同一段话，排除范围碰到的凭据整段排除。记录的正文、条件或实体带凭据时以 `ErrMemoryCredential` 拒绝提交。
   - `internal/redact/redact_test.go`
   - `internal/redact/exclude_test.go`
   - `internal/store/memory_redaction_test.go`
   - `internal/memory/redaction_test.go`
-- **App 里的记忆改动与 agent 同路**：`/v1/memories` 只列出未排除的 current/disputed/open 记录，详情略去已排除来源的证据。owner 在 App 里的修改登记一个 `request` 来源（speaker 为 owner、从不抽取），以它为新事实的证据并 supersede 原事实，只接受 fact 且校验读到的 revision。在 App 里忘掉一条记忆是撤回：同一事务里给它写一个新 revision，fact 与 insight 为 `retracted`、thought 为 `released`，由它派生的记录标 needs_review 并入队 consolidate，引用它根来源的 shown 画像行删除并排一次画像刷新（没有这样的行而有画像刷新正在进行时也排一次），在它之前领取的刷新提交时见到之后排的刷新就不写入；不登记排除、不升 epoch、不打断 run，它的来源和读过它的 run 写下的回复、工具结果与想法照常可读。不再是 current、disputed 或 open 的记录撤回时返回 `ErrMemoryNotFound`。
+- **owner 的记忆改动与 agent 同路**：`MemoryService` 只列出未排除的 current/disputed/open 记录，详情略去已排除来源的证据。owner 的修改登记一个 `request` 来源（speaker 为 owner、从不抽取），以它为新事实的证据并 supersede 原事实，只接受 fact 且校验读到的 revision。owner 忘掉一条记忆是撤回：同一事务里给它写一个新 revision，fact 与 insight 为 `retracted`、thought 为 `released`，由它派生的记录标 needs_review 并入队 consolidate，引用它根来源的 shown 画像行删除并排一次画像刷新（没有这样的行而有画像刷新正在进行时也排一次），在它之前领取的刷新提交时见到之后排的刷新就不写入；不登记排除、不升 epoch、不打断 run，它的来源和读过它的 run 写下的回复、工具结果与想法照常可读。不再是 current、disputed 或 open 的记录撤回时返回 `ErrMemoryNotFound`。
   - `internal/wire/memory_page_e2e_test.go`
   - `internal/store/memory_request_source_test.go`
   - `internal/store/memory_withdraw_test.go`
-- **删除对话即遗忘**：`DELETE /v1/threads/{id}` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `thread_busy`（409）拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
+- **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
   - `internal/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`
   - `internal/api/thread_run_service_test.go`
@@ -184,7 +184,7 @@
   - `internal/knowledge/knowledge_test.go`
   - `internal/store/store_knowledge_test.go`
   - `internal/tools/knowledge_tools_test.go`
-- **删除笔记是 owner 的遗忘请求**：`DELETE /v1/knowledge/note` 先读出当前 revision，以 owner 请求排除该路径每个 revision 的记忆来源及其派生记录，经遗忘屏障等用过它们的 run 结束，再按读到的 revision 删除笔记、全部 revision 与搜索索引；期间笔记被改过则以 409 失败，再删一次会连新 revision 一起遗忘。记忆来源保留，排除持续生效。agent 没有删除笔记的工具。
+- **删除笔记是 owner 的遗忘请求**：`KnowledgeService.DeleteNote` 先读出当前 revision，以 owner 请求排除该路径每个 revision 的记忆来源及其派生记录，经遗忘屏障等用过它们的 run 结束，再按读到的 revision 删除笔记、全部 revision 与搜索索引；期间笔记被改过则以 `core.ErrKnowledgeConflict` 失败，再删一次会连新 revision 一起遗忘。记忆来源保留，排除持续生效。agent 没有删除笔记的工具。
   - `internal/api/knowledge_service_test.go`
   - `internal/store/store_knowledge_test.go`
   - `internal/wire/note_delete_e2e_test.go`
@@ -210,13 +210,13 @@
 - **包清单只声明 MCP 服务器、触发器与密钥**：包根目录的 `acorn-package.yaml` 是一个 YAML 文档，以 KnownFields 严格解析，至少声明 `mcp` 或一个触发器：`mcp` 的 `command` 必填，可带 `args`；`triggers` 每项要求 name（技能名格式，包内不重复）、可解析的 cron `schedule`、`run` 与 `deliver`（immediate 或 digest），没有 webhook 字段；包级 `secrets` 是互不相同的大写环境变量名；`skill_write`、`skill_inspect`、`skill_import` 与 `acorn skills import` 写入前校验，解析失败的写入不落库。声明了 MCP 服务器的包名与 `mcp.providers` 的工具命名空间相同时写入、暂存与导入都失败；在用技能与后来配置的 provider 同名时容器启动失败，停用的技能不算。
   - `internal/skills/manifest_test.go`
   - `internal/wire/package_tools_e2e_test.go`
-- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让工作机恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；backend 为每个起来的服务器连接 `/v1/mcp/<name>`，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、工作机不可用（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与 App 的技能页读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问工作机至多等 10 秒，没回应时状态为 unknown。
+- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让工作机恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；backend 为每个起来的服务器连接 `/v1/mcp/<name>`，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、工作机不可用（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与技能页（`SkillService.Page`）读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问工作机至多等 10 秒，没回应时状态为 unknown。
   - `internal/skills/manifest_test.go`
   - `internal/runtime/skill_tools_test.go`
   - `internal/wire/package_tools_e2e_test.go`
   - `internal/cli/doctor_output_test.go`
   - `internal/api/skill_service_test.go`
-- **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `acorn skills secret set <skill> <NAME>` 从标准输入或 App 的 `PUT /v1/skills/{name}/secrets/{secret}` 写入，经 App 的 `DELETE` 清除；两条路径规则相同：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，API 只返回声明的密钥哪些已设置。值只随运行请求交给工作机，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、API 响应与日志；密钥随数据库备份与恢复。
+- **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `acorn skills secret set <skill> <NAME>` 从标准输入或 `SkillService.SetSecret` 写入，经 `SkillService.ClearSecret` 清除；两条路径规则相同：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，服务只返回声明的密钥哪些已设置。值只随运行请求交给工作机，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、服务的返回值与日志；密钥随数据库备份与恢复。
   - `internal/store/store_skills_test.go`
   - `internal/api/skill_service_test.go`
   - `internal/skills/manifest_test.go`
@@ -231,7 +231,7 @@
   - `internal/tools/web_skill_eligibility_test.go`
 - **内置技能随二进制发布**：`internal/skills/seed` 编进二进制；启动时缺少的内置技能写入 revision 1，内容与上次 release 写入的哈希不同时在当前 revision 之上写新 revision 并保留停用状态，相同则不写。二进制不再带的内置技能，当前 revision 仍是 release 写入的就写一个 release 的停用 revision；owner 或 agent 写过的保持原样。
   - `internal/skills/library_test.go`
-- **owner 的改动基于读到的 revision**：App 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，恢复把停用技能的当前内容写成在用的新 revision，停用写一个停用 revision；作者都是 owner，不经审批。三者都带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败（409 `skill_changed`），什么也不写；回滚与恢复的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），状态不对（停用已停用的、恢复在用的）或检查不过以 `ErrSkillInvalid` 拒绝（400 `skill_change_invalid`）。下一次 run 用写入后的内容。
+- **owner 的改动基于读到的 revision**：owner 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，恢复把停用技能的当前内容写成在用的新 revision，停用写一个停用 revision；作者都是 owner，不经审批。三者都带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败，什么也不写；回滚与恢复的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），状态不对（停用已停用的、恢复在用的）或检查不过以 `ErrSkillInvalid` 拒绝。下一次 run 用写入后的内容。
   - `internal/skills/owner_test.go`
   - `internal/api/skill_service_test.go`
   - `internal/wire/skills_owner_e2e_test.go`
@@ -239,50 +239,48 @@
   - `internal/wake/thinking_test.go`
   - `internal/store/store_skills_test.go`
 
-## Remote API 与 mobile
+## 服务与投影
 
-- **Remote client 必须设备认证**：除 `/healthz` 和 `POST /v1/devices:pair` 外，`/v1` 只接受 valid device bearer token；missing/malformed/unknown 返回 `unauthenticated`，revoked 返回 `device_revoked`。
-  - `internal/store/store_schema_test.go`
-- **OpenAPI 是 wire contract**：remote client DTO 只投影 core domain 类型；改 wire shape 须同步 `docs/openapi.yaml` + generated mobile client。投影逻辑在 `internal/api` 的 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`，不在 projection boundary 列表中。客户端生成器按 YAML 1.1 读文档，枚举值里会被读成布尔的词（如 `off`）必须加引号。
+- **界面只拿到投影**：界面在进程内调用 `internal/api` 的服务，run 事件只经 `projection.go` 投影为 RunEvent。投影逻辑在 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`。
   - `tests/architecture/client_projection_boundary_test.go`
   - `internal/api/projection_test.go`
-- **子 run 的进展随父 run 的事件到达客户端**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，客户端拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
+- **子 run 的进展随父 run 的事件到达界面**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，界面拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
   - `internal/store/store_sub_runs_test.go`
   - `internal/api/projection_test.go`
   - `internal/wire/delegation_e2e_test.go`
-- **run 的计划随事件到达客户端**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进客户端契约。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
+- **run 的计划随事件到达界面**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进投影。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
   - `internal/tools/plan_tool_test.go`
   - `internal/runtime/plan_test.go`
   - `internal/api/tool_steps_test.go`
   - `internal/wire/plan_e2e_test.go`
-- **Pending action 对客户端可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，能直接放进 `/v1/pending-actions/{action_id}:decide`。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent，且 live 事件集合与 OpenAPI `RunEvent` discriminator 一致。
+- **Pending action 对界面可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，经 `PendingActionService.Decide` 决定。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent。
   - `internal/core/core_test.go`
   - `internal/api/projection_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
-- **此刻页只读后端事实，改动与 agent 同路**：`GET /v1/now` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome，没有 outcome 的不输出该字段；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个请求失败。`:cancel` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 409；`:pause`/`:resume` 与 `watch_update` 共用 `core.Watch.Pause`/`Resume`。`/v1/goals/{goal_id}:stop` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不推送；`/v1/follow-ups/{follow_up_id}:cancel` 取消任一对话里等待中的跟进；不存在时 404，目标已结束或跟进不在等待时 409。
+- **此刻页只读后端事实，改动与 agent 同路**：`NowService.Load` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个读取失败。`CancelCommitment` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 `core.ErrCommitmentEnded`；`PauseWatch`/`ResumeWatch` 与 `watch_update` 共用 `core.Watch.Pause`/`Resume`。`StopGoal` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不通知；`CancelFollowUp` 取消任一对话里等待中的跟进；不存在时返回对应的 not found 错误，目标已结束或跟进不在等待时返回 `core.ErrGoalEnded` / `core.ErrFollowUpNotWaiting`。
   - `internal/api/now_test.go`
   - `internal/store/store_follow_ups_test.go`
   - `internal/wire/now_acceptance_e2e_test.go`
-- **技能页只读后端事实**：`GET /v1/skills` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；App 只渲染。
+- **技能页只读后端事实**：`SkillService.Overview` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；界面只渲染。
   - `internal/api/skill_service_test.go`
   - `internal/skills/diff_test.go`
   - `internal/skills/owner_test.go`
-- **对话文件随消息往返**：`POST /v1/threads/{id}/files` 边接收边写入 `{storage_dir}/files/<file_id>`（临时文件改名后才登记），超过 `files.max_upload_mib` 以 `payload_too_large`（413）拒绝，名字只保留最后一段、去掉控制字符；媒体类型对图片、音视频与 PDF 按内容判断，其他按扩展名。`CreateRunRequest.file_ids` 只接受本对话里尚未随消息发送、也没有排队消息带着的 owner 文件，至多 10 个，否则整个请求按无效请求拒绝；有文件时消息可以没有正文。线程消息把 owner 文件列在它随行的 user 消息上，把 agent 文件列在其 run 的 assistant 消息上；`GET /v1/threads/{id}/files/{file_id}` 只返回该对话的文件。
+- **对话文件随消息往返**：`ThreadService.UploadFile` 边读取边写入 `{storage_dir}/files/<file_id>`（临时文件改名后才登记），超过 `files.max_upload_mib` 以 `core.ErrThreadFileTooLarge` 拒绝，名字只保留最后一段、去掉控制字符；媒体类型对图片、音视频与 PDF 按内容判断，其他按扩展名。`RunService.SendMessage` 的 `fileIDs` 只接受本对话里尚未随消息发送、也没有排队消息带着的 owner 文件，至多 10 个，否则以 `core.ErrInvalidThreadFile` 拒绝整条消息；有文件时消息可以没有正文。线程消息把 owner 文件列在它随行的 user 消息上，把 agent 文件列在其 run 的 assistant 消息上；`ThreadService.OpenFile` 只返回该对话的文件。
   - `internal/store/thread_files_test.go`
   - `internal/core/thread_file_test.go`
   - `internal/wire/thread_files_e2e_test.go`
-- **视图经后端校验后挂在回复上**：`show_view` 的视图由 `internal/views` 按目录 `acorn.views.v1` 校验：未知组件或属性、重复或缺失的 id、不在 root 之下或有两个位置的组件、在数据里找不到的 path、与列数不符的行、不过 `webaccess` URL policy 的链接（含 Text 里 App 会做成链接的地址：按 CommonMark 读出的行内与引用链接、图片、尖括号自动链接，以及正文里裸露的 http(s) 与 www. 网址，代码里的不算）、不是本对话图片文件的图片、超过 200 个组件或 64 KiB 的视图都拒绝，问题一次列出，作为模型可见的 tool result 返回，不保存。通过的视图存进 `thread_views` 并写 `view.shown` 事件；线程消息把视图列在其 run 的 assistant 消息上，没有回复的 run 与发了文件时一样补一条空正文的 assistant 消息；删除对话一并删除视图。`views` 技能里的示例必须通过校验。
+- **视图经后端校验后挂在回复上**：`show_view` 的视图由 `internal/views` 按目录 `acorn.views.v1` 校验：未知组件或属性、重复或缺失的 id、不在 root 之下或有两个位置的组件、在数据里找不到的 path、与列数不符的行、不过 `webaccess` URL policy 的链接（含 Text 里界面会做成链接的地址：按 CommonMark 读出的行内与引用链接、图片、尖括号自动链接，以及正文里裸露的 http(s) 与 www. 网址，代码里的不算）、不是本对话图片文件的图片、超过 200 个组件或 64 KiB 的视图都拒绝，问题一次列出，作为模型可见的 tool result 返回，不保存。通过的视图存进 `thread_views` 并写 `view.shown` 事件；线程消息把视图列在其 run 的 assistant 消息上，没有回复的 run 与发了文件时一样补一条空正文的 assistant 消息；删除对话一并删除视图。`views` 技能里的示例必须通过校验。
   - `internal/views/views_test.go`
   - `internal/tools/views_tool_test.go`
   - `internal/store/thread_views_test.go`
   - `internal/wire/thread_views_e2e_test.go`
-- **视图动作是 owner 的一条消息，只发一次**：App 只发组件 id、List 里的位置与选中的选项 id，后端从存着的视图解析动作：不是 `Button` 或 `ChoicePicker` 的组件、位置不对、不在声明里的选项、单选时选了多个都以 400 拒绝，动作名、选项文字与 context 都取自视图。登记动作与写 owner 消息在同一事务里，主键是（视图, 组件 id 加位置），重复发不多写消息：消息已有 run 时返回 409、不多起 run，消息的 run 没能起来（消息没有 run）时在这条消息上起 run；之后按 owner 发消息的规则起 run，模型在这条消息旁看到视图 id、组件、动作名、选项与 context。`update_view` 只能改本对话的视图，整个视图重新校验，写 `view.updated` 事件，已发的动作保留；删除对话一并删除动作。
+- **视图动作是 owner 的一条消息，只发一次**：界面经 `RunService.SendViewAction` 只发组件 id、List 里的位置与选中的选项 id，后端从存着的视图解析动作：不是 `Button` 或 `ChoicePicker` 的组件、位置不对、不在声明里的选项、单选时选了多个都以 `views.ErrInvalidAction` 拒绝，动作名、选项文字与 context 都取自视图。登记动作与写 owner 消息在同一事务里，主键是（视图, 组件 id 加位置），重复发不多写消息：消息已有 run 时返回 `core.ErrViewActionTaken`、不多起 run，消息的 run 没能起来（消息没有 run）时在这条消息上起 run；之后按 owner 发消息的规则起 run，模型在这条消息旁看到视图 id、组件、动作名、选项与 context。`update_view` 只能改本对话的视图，整个视图重新校验，写 `view.updated` 事件，已发的动作保留；删除对话一并删除动作。
   - `internal/views/actions_test.go`
   - `internal/runtime/view_actions_test.go`
   - `internal/store/thread_views_test.go`
   - `internal/tools/views_tool_test.go`
   - `internal/wire/thread_view_actions_e2e_test.go`
-- **面板只由 owner 固定，触发器数据只喂给固定的视图**：固定与取消固定只经 owner 的 `/v1` 端点；`/v1/now` 的 `panels` 按固定时间列出，删除对话一并去掉。`show_view` 的 `source` 必须是在用技能的触发器。触发器的输出行是事件或 `{"view_data": {...}}`，其余失败；`view_data` 只替换以该触发器为 source 且仍固定、组件未变的视图的数据，先按组件完整校验（路径、行宽、链接 policy、图片），不调用模型；画不出的数据不写入，这次运行记为失败，同次输出的事件照常登记。
+- **面板只由 owner 固定，触发器数据只喂给固定的视图**：固定与取消固定只经 owner 调用的 `ThreadService.PinView`/`UnpinView`；此刻页的 `panels` 按固定时间列出，删除对话一并去掉。`show_view` 的 `source` 必须是在用技能的触发器。触发器的输出行是事件或 `{"view_data": {...}}`，其余失败；`view_data` 只替换以该触发器为 source 且仍固定、组件未变的视图的数据，先按组件完整校验（路径、行宽、链接 policy、图片），不调用模型；画不出的数据不写入，这次运行记为失败，同次输出的事件照常登记。
   - `internal/skills/manifest_test.go`
   - `internal/views/panels_test.go`
   - `internal/store/thread_views_test.go`
@@ -298,28 +296,28 @@
   - `internal/wire/wake_acceptance_e2e_test.go`
 - **每日唤醒上限按 owner 时区计算**：`wake.daily_limit` 设置限制 owner 本地每天的唤醒次数，计数来自 events 表中当天的 `wake.fired`，重启后依然有效；调度器从检查额度到记下这次 `wake.fired` 一直占着额度，触发器循环与主循环不会同时用掉当天最后一次；超限的约定保持 scheduled，次日再处理；为 0 时关闭自主唤醒。
   - `internal/wake/scheduler_test.go`
-- **跟进在条件成立时只醒一次**：`follow_up` 在当前对话里登记一件跟进：等工作机上仍在运行的任务结束，或它的输出出现一段文字（至多 1024 字节，任务没打印就结束也算），或某个路径就绪（目录存在，或文件存在且相隔一次检查大小不变）；期限默认 24 小时、至多 7 天，到期无论条件如何都醒来并写明当时的状况或检查失败的原因。wake 调度器每次检查经工作机查看条件：输出从上次查到的位置接着搜，工作机已没有这个任务也算成立；没有工作机时只在期限醒来。对话里有 run 在运行或等待审批、或有排队的 owner 消息时不醒；醒来先经条件更新认领，在原对话起 run（输入以 `[follow_up #id` 开头并写明发生了什么），计入 `wake.daily_limit` 并记 `wake.fired{follow_up_id}`，起 run 失败时放回等待，认领后五分钟没有 run 的重新等待。只有等待中的跟进能取消：agent 只能取消它所在对话里的，owner 经 App 取消任一对话里的。
+- **跟进在条件成立时只醒一次**：`follow_up` 在当前对话里登记一件跟进：等工作机上仍在运行的任务结束，或它的输出出现一段文字（至多 1024 字节，任务没打印就结束也算），或某个路径就绪（目录存在，或文件存在且相隔一次检查大小不变）；期限默认 24 小时、至多 7 天，到期无论条件如何都醒来并写明当时的状况或检查失败的原因。wake 调度器每次检查经工作机查看条件：输出从上次查到的位置接着搜，工作机已没有这个任务也算成立；没有工作机时只在期限醒来。对话里有 run 在运行或等待审批、或有排队的 owner 消息时不醒；醒来先经条件更新认领，在原对话起 run（输入以 `[follow_up #id` 开头并写明发生了什么），计入 `wake.daily_limit` 并记 `wake.fired{follow_up_id}`，起 run 失败时放回等待，认领后五分钟没有 run 的重新等待。只有等待中的跟进能取消：agent 只能取消它所在对话里的，owner 经 `NowService.CancelFollowUp` 取消任一对话里的。
   - `internal/store/store_follow_ups_test.go`
   - `internal/wake/follow_ups_test.go`
   - `internal/tools/workstation_tools_test.go`
   - `internal/workstation/jobs_test.go`
   - `internal/wire/long_work_e2e_test.go`
-- **目标在对话空闲时接着跑，结束时告诉 owner**：`goal` 在当前对话里开始一个目标，每个对话至多一个进行中的目标，轮数默认 10、至多 50。对话里没有 run 在运行或等待审批、没有排队的 owner 消息、也没有等待中的跟进时，wake 调度器在这个对话里起下一轮（输入以 `[goal #id, run k of n]` 开头），轮数以条件更新计数，计入 `wake.daily_limit` 并记 `wake.fired{goal_id}`；超出预算时目标等到下一本地日。Acorn 停止或重启而失败的 run 不算目标失败，下一轮的输入说明上一轮被打断；其他失败的 run 让目标转为 blocked。agent 以 done 或 blocked 结束目标，owner 要求时以 stop 结束，owner 也可在 App 里直接停止它；轮数用完时转为 blocked；结束已结束的目标返回 `ErrGoalEnded`。done 与 blocked 的目标在对话的 run 结束后推送一次（标题「目标完成」或「目标需要你」，正文是结果）；agent 结束目标时记下这个 run，它已经给 owner 推送过（审批推送不算）就不再推送，调度器结束的目标照常推送；stop 不推送。presence 列出当前对话的目标与等待中的跟进。
+- **目标在对话空闲时接着跑，结束时告诉 owner**：`goal` 在当前对话里开始一个目标，每个对话至多一个进行中的目标，轮数默认 10、至多 50。对话里没有 run 在运行或等待审批、没有排队的 owner 消息、也没有等待中的跟进时，wake 调度器在这个对话里起下一轮（输入以 `[goal #id, run k of n]` 开头），轮数以条件更新计数，计入 `wake.daily_limit` 并记 `wake.fired{goal_id}`；超出预算时目标等到下一本地日。Acorn 停止或重启而失败的 run 不算目标失败，下一轮的输入说明上一轮被打断；其他失败的 run 让目标转为 blocked。agent 以 done 或 blocked 结束目标，owner 要求时以 stop 结束，owner 也可经 `NowService.StopGoal` 直接停止它；轮数用完时转为 blocked；结束已结束的目标返回 `ErrGoalEnded`。done 与 blocked 的目标在对话的 run 结束后通知一次（标题「目标完成」或「目标需要你」，正文是结果）；agent 结束目标时记下这个 run，它已经通知过 owner（审批通知不算）就不再通知，调度器结束的目标照常通知；stop 不通知。presence 列出当前对话的目标与等待中的跟进。
   - `internal/store/store_follow_ups_test.go`
   - `internal/wake/follow_ups_test.go`
   - `internal/tools/goal_tool_test.go`
   - `internal/presence/presence_test.go`
   - `internal/wire/long_work_e2e_test.go`
-- **推送有上限、守免打扰、随设备失效**：`notify_owner` 经 `notify.Sender` 发送；每小时超过 `notify.max_per_hour` 设置时返回错误，计数与入队在同一条语句里，同时发起的通知不会一起越过上限；发给 FCM 的请求超过 4096 字节（FCM 的单条消息上限）的通知在入队之前返回错误并写明字节数，免打扰时段内也一样；免打扰时段内的通知排队到时段结束，由 wake 调度器每次 tick 发出（owner 正在等的待决事项除外，见「等待 owner 的操作会推送」）；排队的待决事项推送在发出前读它的 pending action，已不在 pending 的记 dropped 并写明状态，不再投递；没有任何已登记设备时返回错误。推送按 App 向 FCM 注册的 Firebase installation ID（FID）投递，设备经 `PUT /v1/devices/self/push-installation` 登记 FID，格式不符的拒绝；一个 FID 只归最近登记它的设备（同一部手机重新配对不会收到重复推送）；FCM 回 404 或 UNREGISTERED 的 FID 被删除，设备吊销时其 FID 一并删除。至少一台设备收到即记 sent，否则记 failed 并返回错误。未配置服务账号时工具以 disabled 注册并给出原因。
+- **通知有上限、守免打扰**：`notify_owner` 经 `notify.Sender` 发送；每小时超过 `notify.max_per_hour` 设置时返回错误，计数与入队在同一条语句里，同时发起的通知不会一起越过上限；免打扰时段内的通知排队到时段结束，由 wake 调度器每次 tick 发出（owner 正在等的待决事项除外，见「等待 owner 的操作会通知 owner」）；排队的待决事项通知在发出前读它的 pending action，已不在 pending 的记 dropped 并写明状态，不再投递。每条通知交给通知出口（`notify.Pusher`）一次，成功记 sent，失败记 failed、写明原因并返回错误。没有通知出口时不建 sender，`notify_owner` 以 disabled 注册并给出原因。
   - `internal/notify/notify_test.go`
   - `internal/store/store_presence_test.go`
   - `internal/wire/wake_acceptance_e2e_test.go`
-- **等待 owner 的操作会推送**：run 以 interrupted 结束后，它每个仍 pending 的操作经 `notify.Sender` 推送一次，同样受每小时上限约束，推送失败只记录日志、不改变 run 结果。免打扰时段内，操作产生时距 owner 在这个对话里最近一条消息不超过 30 分钟的立即推送（owner 刚交代的事在等它），其余的排到时段结束；owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算。这类推送是只含 data 的 FCM 消息（`type=pending_action`，带 `action_id`、`thread_id`、`run_id` 与标题），不带操作的正文与参数，大小不随调用内容增长；通知记录保存 `action_id` 与标题（操作的 subject，没有时是它的种类），不读操作的 payload，payload 解析不了也照常推送；App 收到后读取操作的内容与当前状态，已决定或已不存在的操作不显示。
+- **等待 owner 的操作会通知 owner**：有通知出口时，run 以 interrupted 结束后，它每个仍 pending 的操作经 `notify.Sender` 通知一次，同样受每小时上限约束，通知失败只记录日志、不改变 run 结果。免打扰时段内，操作产生时距 owner 在这个对话里最近一条消息不超过 30 分钟的立即通知（owner 刚交代的事在等它），其余的排到时段结束；owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算。这类通知带 `action_id`、`thread_id`、`run_id` 与标题，不带操作的正文与参数；通知记录保存 `action_id` 与标题（操作的 subject，没有时是它的种类），不读操作的 payload，payload 解析不了也照常通知。
   - `internal/wire/approval_push_e2e_test.go`
   - `internal/notify/notify_test.go`
   - `internal/store/store_push_action_test.go`
   - `internal/store/store_owner_messages_test.go`
-- **追踪项只报新东西**：`watch_create` 的首次抓取失败则不建立；成功的首次检查只建基线（条目记 baseline），之后的检查才产生新条目。条目按 (watch, key) 唯一，同一条目只入库一次；订阅源条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它），因为链接会进早安卡和 owner 的手机。网页类追踪项比较选中内容的快照，变化产生一条带前后值的条目，回到旧值同样算变化。
+- **追踪项只报新东西**：`watch_create` 的首次抓取失败则不建立；成功的首次检查只建基线（条目记 baseline），之后的检查才产生新条目。条目按 (watch, key) 唯一，同一条目只入库一次；订阅源条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它），因为链接会进早安卡和通知。网页类追踪项比较选中内容的快照，变化产生一条带前后值的条目，回到旧值同样算变化。
   - `internal/watch/watch_test.go`
   - `internal/store/store_watch_test.go`
   - `internal/tools/watch_tools_test.go`
@@ -351,7 +349,7 @@
   - `internal/wake/triggers_test.go`
   - `internal/store/store_news_test.go`
   - `internal/tools/watch_tools_test.go`
-- **每个本地日一次早安卡，没材料不醒**：到 `briefing.at` 设置的时间之前 5 分钟（owner 时区，不早于当天零点）起，`routine_runs` 表按 (`briefing`,日期) 认领，跨进程只触发一次；起 run 失败释放认领，下个 tick 重试。调度器确定性地收集材料，输入只含有内容的段落：今天到期的约定与未结 occurrence、上次简报以来 `updated_at` 变化的事实与认识（Acorn 自己的念头不列出）、一周内生效的事实、上次简报之后写的笔记、新闻事件（见下一条）、其他未暂停追踪项的待简报条目（按追踪项轮流取，至多 100 条，其余写明数目留到下次）、待简报的触发器事件（按技能与触发器分组，注明不可信）、failing 追踪项、System health。一周内生效的事实只在当天生效时算材料，其余段落有内容即算；没有材料时保留认领、不起 run、不推送。早安卡在 Briefings 线程里以 standalone run 运行，回复就是简报全文，run 不推送也不写笔记：模型只看到本次输入，不带线程历史与摘要；夜思的结论留在 Thoughts 线程。列出的条目、暂停的追踪项的待简报条目与触发器事件随之标为 briefed，列出的记录、笔记 revision 与事件作为 run 输入来源登记；它不计入每日唤醒上限。System health 只列 owner 需要处理的问题：`backup.dir` 已设置而最新快照缺失、超过 36 小时或目录不可读，待处理记忆任务等待超过 24 小时，有 failing 的触发器，某种记忆任务重试耗尽失败之后这种任务再没有完成过（按 operation，`memory_jobs.failed_at` 晚于它最后一次完成），某个未暂停的新闻源有条目放弃整理之后它再没有条目整理成功。放弃之后同类工作又成功过的失败不列出。
+- **每个本地日一次早安卡，没材料不醒**：到 `briefing.at` 设置的时间之前 5 分钟（owner 时区，不早于当天零点）起，`routine_runs` 表按 (`briefing`,日期) 认领，跨进程只触发一次；起 run 失败释放认领，下个 tick 重试。调度器确定性地收集材料，输入只含有内容的段落：今天到期的约定与未结 occurrence、上次简报以来 `updated_at` 变化的事实与认识（Acorn 自己的念头不列出）、一周内生效的事实、上次简报之后写的笔记、新闻事件（见下一条）、其他未暂停追踪项的待简报条目（按追踪项轮流取，至多 100 条，其余写明数目留到下次）、待简报的触发器事件（按技能与触发器分组，注明不可信）、failing 追踪项、System health。一周内生效的事实只在当天生效时算材料，其余段落有内容即算；没有材料时保留认领、不起 run、不通知。早安卡在 Briefings 线程里以 standalone run 运行，回复就是简报全文，run 不通知也不写笔记：模型只看到本次输入，不带线程历史与摘要；夜思的结论留在 Thoughts 线程。列出的条目、暂停的追踪项的待简报条目与触发器事件随之标为 briefed，列出的记录、笔记 revision 与事件作为 run 输入来源登记；它不计入每日唤醒上限。System health 只列 owner 需要处理的问题：`backup.dir` 已设置而最新快照缺失、超过 36 小时或目录不可读，待处理记忆任务等待超过 24 小时，有 failing 的触发器，某种记忆任务重试耗尽失败之后这种任务再没有完成过（按 operation，`memory_jobs.failed_at` 晚于它最后一次完成），某个未暂停的新闻源有条目放弃整理之后它再没有条目整理成功。放弃之后同类工作又成功过的失败不列出。
   - `internal/wake/briefing_test.go`
   - `internal/wake/briefing_pieces_test.go`
   - `internal/wake/health_test.go`
@@ -375,19 +373,19 @@
   - `internal/api/tool_steps_test.go`
   - `internal/wake/thinking_test.go`
   - `internal/wire/news_acceptance_e2e_test.go`
-- **早安卡挑中的事件按链接记下，owner 的反馈跟着事件走**：每次检查时，wake 调度器取 14 天内成功、还没记下的早安卡，从回复里读挑中的事件：新闻板块（板块名的 `## ` 小标题）下每条编号行取第一个指向候选事件条目的链接（片段与末尾的 `/` 不计，没有查询串的链接也指向去掉查询串后地址相同的条目；几件事件共用这个地址时，按这一行的粗体标题与事件及其条目标题的重合挑一件，没挑过的优先），同一事件只记一次；`## 今日关注` 下以 `第 N 条` 开头的行把编号 N 的事件标为今日关注。没有能对上的链接的新闻行与编号不存在的关注行计为对不上，条数随记录保存并写一条警告日志，不进早安卡。每份早安卡只记一次（按 run 认领），记下事件 id、所在板块、粗体标题、其后的一句话、链接、是否今日关注与事件条目的来源；`/v1/now` 的早安卡按顺序带上它们、各自条目来源的信源名与 owner 当前的反馈，没记下时为空。owner 经 `PUT /v1/news/stories/{story_id}/reaction`（`more` 或 `less`，其余 400）与 `DELETE` 设置或取消反馈，不起 run；每个事件至多一条，后设的覆盖先设的，记下设备、时间与事件当时的板块、标题与条目来源，事件不存在时 404。反馈与挑中记录保留 30 天，删除早安卡所在对话时挑中记录随之删除，反馈保留。
+- **早安卡挑中的事件按链接记下，owner 的反馈跟着事件走**：每次检查时，wake 调度器取 14 天内成功、还没记下的早安卡，从回复里读挑中的事件：新闻板块（板块名的 `## ` 小标题）下每条编号行取第一个指向候选事件条目的链接（片段与末尾的 `/` 不计，没有查询串的链接也指向去掉查询串后地址相同的条目；几件事件共用这个地址时，按这一行的粗体标题与事件及其条目标题的重合挑一件，没挑过的优先），同一事件只记一次；`## 今日关注` 下以 `第 N 条` 开头的行把编号 N 的事件标为今日关注。没有能对上的链接的新闻行与编号不存在的关注行计为对不上，条数随记录保存并写一条警告日志，不进早安卡。每份早安卡只记一次（按 run 认领），记下事件 id、所在板块、粗体标题、其后的一句话、链接、是否今日关注与事件条目的来源；此刻页的早安卡按顺序带上它们、各自条目来源的信源名与 owner 当前的反馈，没记下时为空。owner 经 `NowService.ReactToStory`（`more` 或 `less`，其余以 `api.ErrInvalidRequest` 拒绝）与 `NowService.ClearStoryReaction` 设置或取消反馈，不起 run；每个事件至多一条，后设的覆盖先设的，记下时间与事件当时的板块、标题与条目来源，事件不存在时 404。反馈与挑中记录保留 30 天，删除早安卡所在对话时挑中记录随之删除，反馈保留。
   - `internal/wake/news_test.go`
   - `internal/store/store_news_reactions_test.go`
   - `internal/api/now_test.go`
   - `internal/wire/news_acceptance_e2e_test.go`
-- **今日关注的事各写一篇短文，早安卡等它们写完再推送**：一份早安卡记下挑中的事件后，调度器以条件更新认领它的短文（`briefing_picks.pieces_at`），只认领一次；早安卡写完超过 12 小时才被认领时不起短文。认领后为每件今日关注的事在它的对话里（没有就以早安卡写的标题新建）写一条 wake 消息 `[piece <日期>] <标题>` 并起 run，同一事务登记 `news_story_messages`（意图 `piece`）与事件快照；这个 run 不是 owner 的，也不计入自主唤醒。事件已清理或对话里有 run 在运行、等审批时这件事没有短文，只写警告日志；其他起 run 的失败由这次检查报出，都不重试。模型在 wake 消息旁看到写法（发生了什么、背景、各方说法、接下来看什么四段与来源，说法注明出处，四段合计约 1200 字、不超过 1800 字）和标为外部数据的快照。`/v1/now` 的早安卡事件带上 `piece`：早安卡记下之后为这件事写的最新一条 `piece` 消息所起的 run，运行中为 `writing`，成功且有回复为 `ready` 并带全文与完成时间，其余（没起成、失败、被停止、等审批、没有回复）为 `failed`。推送以条件更新认领（`pushed_at`），只推一次：到了 owner 设定的早安卡时间，且没有短文在 `writing` 或早安卡写完已满 5 分钟时发出。标题 `早安`，正文是 `## 今日关注` 按顺序指向的新闻行的粗体标题，没有今日关注时是前三段各自的第一行，`## 需要你处理` 有内容时再加它的第一行，每行去掉编号、粗体、行内代码标记与链接，至多 60 字；回复里没有 `## ` 小标题时不推送，这一次检查报错；推送失败（例如没有登记设备）只写日志。没有配置推送时不推送。`GET /v1/threads` 不列出登记过 `piece` 消息而没有 owner 消息的对话。
+- **今日关注的事各写一篇短文，早安卡等它们写完再通知**：一份早安卡记下挑中的事件后，调度器以条件更新认领它的短文（`briefing_picks.pieces_at`），只认领一次；早安卡写完超过 12 小时才被认领时不起短文。认领后为每件今日关注的事在它的对话里（没有就以早安卡写的标题新建）写一条 wake 消息 `[piece <日期>] <标题>` 并起 run，同一事务登记 `news_story_messages`（意图 `piece`）与事件快照；这个 run 不是 owner 的，也不计入自主唤醒。事件已清理或对话里有 run 在运行、等审批时这件事没有短文，只写警告日志；其他起 run 的失败由这次检查报出，都不重试。模型在 wake 消息旁看到写法（发生了什么、背景、各方说法、接下来看什么四段与来源，说法注明出处，四段合计约 1200 字、不超过 1800 字）和标为外部数据的快照。此刻页的早安卡事件带上 `piece`：早安卡记下之后为这件事写的最新一条 `piece` 消息所起的 run，运行中为 `writing`，成功且有回复为 `ready` 并带全文与完成时间，其余（没起成、失败、被停止、等审批、没有回复）为 `failed`。通知以条件更新认领（`pushed_at`），只通知一次：到了 owner 设定的早安卡时间，且没有短文在 `writing` 或早安卡写完已满 5 分钟时发出。标题 `早安`，正文是 `## 今日关注` 按顺序指向的新闻行的粗体标题，没有今日关注时是前三段各自的第一行，`## 需要你处理` 有内容时再加它的第一行，每行去掉编号、粗体、行内代码标记与链接，至多 60 字；回复里没有 `## ` 小标题时不通知，这一次检查报错；通知失败只写日志。没有通知出口时不通知。`ThreadService.ListThreads` 不列出登记过 `piece` 消息而没有 owner 消息的对话。
   - `internal/wake/briefing_pieces_test.go`
   - `internal/wake/news_test.go`
   - `internal/store/store_briefing_pieces_test.go`
   - `internal/api/story_messages_test.go`
   - `internal/api/now_test.go`
   - `internal/runtime/story_messages_test.go`
-- **从早安卡的事件发出的消息进这件事的对话**：`POST /v1/news/stories/{story_id}:discuss` 与 `:follow` 在同一事务里找这件事最新的对话（没有就新建）、写 owner 消息「展开讲讲：<标题>」或「持续跟进：<标题>」，标题与新对话的标题取最近一份挑中它的早安卡写的标题，没进过早安卡时取事件标题；并登记消息、对话、事件、意图与发消息时的事件快照（板块、标题、摘要、最新进展与至多 10 条最新条目的来源、标题、链接和时间）；之后按 owner 发消息的规则起 run。事件不存在时 404，对话里有 run 在运行或等待审批时（与 owner 发消息时排队的判断相同）409 且不写消息。请求带客户端给的 `client_id`，与消息一同记下；以同一 `client_id` 再问时不写消息，先于忙碌判断回答这条消息：已有 run 时返回它（200），run 没能起来时在它上面起 run（201）。模型在这条消息旁看到意图与快照，快照标为外部数据；跟进时要求建一个没有 outcome、以这条消息为来源的关切，复查时间设在第二天开始。事件清理后快照保留；删除对话一并删除这些登记，之后再从事件发消息会新建对话。`/v1/now` 的早安卡事件带上这件事的对话与 `following`：那个对话里有可见的 active 或 waiting 关切。
+- **从早安卡的事件发出的消息进这件事的对话**：`RunService.SendStoryMessage`（意图 `discuss` 与 `follow`）在同一事务里找这件事最新的对话（没有就新建）、写 owner 消息「展开讲讲：<标题>」或「持续跟进：<标题>」，标题与新对话的标题取最近一份挑中它的早安卡写的标题，没进过早安卡时取事件标题；并登记消息、对话、事件、意图与发消息时的事件快照（板块、标题、摘要、最新进展与至多 10 条最新条目的来源、标题、链接和时间）；之后按 owner 发消息的规则起 run。事件不存在时返回 `core.ErrNewsStoryNotFound`，对话里有 run 在运行或等待审批时（与 owner 发消息时排队的判断相同）返回 `core.ErrThreadBusy` 且不写消息。请求带界面给的 `client_id`，与消息一同记下；以同一 `client_id` 再问时不写消息，先于忙碌判断回答这条消息：已有 run 时返回它（`Repeat`），run 没能起来时在它上面起 run。模型在这条消息旁看到意图与快照，快照标为外部数据；跟进时要求建一个没有 outcome、以这条消息为来源的关切，复查时间设在第二天开始。事件清理后快照保留；删除对话一并删除这些登记，之后再从事件发消息会新建对话。此刻页的早安卡事件带上这件事的对话与 `following`：那个对话里有可见的 active 或 waiting 关切。
   - `internal/store/store_news_story_messages_test.go`
   - `internal/api/story_messages_test.go`
   - `internal/runtime/story_messages_test.go`
@@ -403,14 +401,14 @@
 - **例行唤醒一次认领**：`routine_runs` 的 (routine, slot) 唯一;准备/启动失败释放,预算跳过与空夜思保留,启动成功后保持认领。夜思在 Thoughts 线程运行。
   - `internal/wake/thinking_test.go`
   - `internal/store/store_routine_test.go`
-- **游思在关切所在的对话里推进**：关切记下建立它的 run 所在的对话，之后的 revision 不改变它。每个游思时段从到期的 active/waiting 关切里取最久没有修订的一件（留意的问题除外），所在对话里有 run 在运行或等待审批时跳过它；游思 run 在该对话里运行，带着对话历史与摘要，对话已删除时起 run 失败并释放认领。没有可推进的关切时保留认领。游思输入列出关切的 outcome、最新理由与复查时间，有 outcome 的关切另给出工作机上的 `~/work/<id>/` 目录；没有 outcome、所在对话里 owner 要求过跟进早安卡事件的关切，另给出最近一次跟进时存下的事件快照，要求用 `news_search` 与 `web_search` 找最新理由之后的进展，有进展时回复并推送一次，没有时只回一句不推送，复查时间设到下一天开始。
+- **游思在关切所在的对话里推进**：关切记下建立它的 run 所在的对话，之后的 revision 不改变它。每个游思时段从到期的 active/waiting 关切里取最久没有修订的一件（留意的问题除外），所在对话里有 run 在运行或等待审批时跳过它；游思 run 在该对话里运行，带着对话历史与摘要，对话已删除时起 run 失败并释放认领。没有可推进的关切时保留认领。游思输入列出关切的 outcome、最新理由与复查时间，有 outcome 的关切另给出工作机上的 `~/work/<id>/` 目录；没有 outcome、所在对话里 owner 要求过跟进早安卡事件的关切，另给出最近一次跟进时存下的事件快照，要求用 `news_search` 与 `web_search` 找最新理由之后的进展，有进展时回复并通知一次，没有时只回一句不通知，复查时间设到下一天开始。
   - `internal/wake/thinking_test.go`
   - `internal/wire/concern_acceptance_e2e_test.go`
   - `internal/wire/story_follow_acceptance_e2e_test.go`
-- **有 outcome 的关切只由 owner 的确认解决**：outcome 随关切的每个 revision 保存，修订不传 outcome、标题或关联记录时沿用当前的，新关切必须有标题。解决关切要以 owner 的消息或成功的工具结果为来源，有 outcome 时只认 owner 的消息，在 `SaveConcern` 读取当前 revision 的同一事务里判断。游思在工作机上推进这类关切，中途需要审批的调用照常停下推送、批准后续跑；交付发在关切所在的对话里，关切转为 waiting，复查时间之前不再被游思选中。
+- **有 outcome 的关切只由 owner 的确认解决**：outcome 随关切的每个 revision 保存，修订不传 outcome、标题或关联记录时沿用当前的，新关切必须有标题。解决关切要以 owner 的消息或成功的工具结果为来源，有 outcome 时只认 owner 的消息，在 `SaveConcern` 读取当前 revision 的同一事务里判断。游思在工作机上推进这类关切，中途需要审批的调用照常停下等审批、批准后续跑；交付发在关切所在的对话里，关切转为 waiting，复查时间之前不再被游思选中。
   - `internal/store/memory_state_test.go`
   - `internal/wire/concern_acceptance_e2e_test.go`
-- **留意的问题合成一次检查，新答案在提问的对话里告知**：带 `question` 标记的关切是 owner 问过、答案会变的问题，标题即问题。它只能以 owner 自己的消息为来源开出，不能同时有 outcome，同时至多 5 条 active，标记建立后不变，这些在 `SaveConcern` 的事务里判断；owner 没有设置游思时间时 `concern` 工具拒绝开出。每个游思时段先以 `questions` 认领一次：提问满 14 天仍 active 的先直接 released、不起 run，理由里的提问日期按 owner 的时区，一个问题放不下不影响其余的，失败照常报出；到期的问题合进一个自主 run，在它自己的对话里只看这份输入，输入列出每个问题、提问日期与目前的答案；没有到期的问题时保留认领、不起 run。不在提问对话里的 run 把问题记为 resolved 时，同一事务里建一条立即到期、落在提问对话里的约定；它的唤醒输入带着检查记下的新答案，要求在对话里写出、推送一次并了结约定。提问对话里的 run 把它 resolved 时不建约定。夜思的输入不列留意的问题，也不列所在对话里 owner 要求过跟进早安卡事件的关切。
+- **留意的问题合成一次检查，新答案在提问的对话里告知**：带 `question` 标记的关切是 owner 问过、答案会变的问题，标题即问题。它只能以 owner 自己的消息为来源开出，不能同时有 outcome，同时至多 5 条 active，标记建立后不变，这些在 `SaveConcern` 的事务里判断；owner 没有设置游思时间时 `concern` 工具拒绝开出。每个游思时段先以 `questions` 认领一次：提问满 14 天仍 active 的先直接 released、不起 run，理由里的提问日期按 owner 的时区，一个问题放不下不影响其余的，失败照常报出；到期的问题合进一个自主 run，在它自己的对话里只看这份输入，输入列出每个问题、提问日期与目前的答案；没有到期的问题时保留认领、不起 run。不在提问对话里的 run 把问题记为 resolved 时，同一事务里建一条立即到期、落在提问对话里的约定；它的唤醒输入带着检查记下的新答案，要求在对话里写出、通知一次并了结约定。提问对话里的 run 把它 resolved 时不建约定。夜思的输入不列留意的问题，也不列所在对话里 owner 要求过跟进早安卡事件的关切。
   - `internal/store/memory_questions_test.go`
   - `internal/wake/questions_test.go`
   - `internal/tools/presence_tools_test.go`
@@ -419,12 +417,12 @@
   - `internal/runtime/usage_test.go`
   - `internal/store/store_usage_test.go`
   - `internal/wire/thinking_acceptance_e2e_test.go`
-- **跨模块闭环**：夜思能通过技能整理工作记忆,早安卡的回复出现在此刻页并推送。
+- **跨模块闭环**：夜思能通过技能整理工作记忆,早安卡的回复出现在此刻页并通知 owner。
   - `internal/wire/thinking_acceptance_e2e_test.go`
 
 ## 工作机
 
-- **工作机只经带 token 的 HTTP 调用**：serve 不接触容器引擎；`acorn workstation serve` 在容器里运行，每个请求校验 bearer token，token 少于 32 字符时拒绝启动。`shell`、`job`、`follow_up`、`files` 与 `send_file` 在未配置 `workstation.url` 时以原因禁用。
+- **工作机只经带 token 的 HTTP 调用**：backend 只经 HTTP 调用 `acorn workstation serve`，每个请求校验 bearer token，token 少于 32 字符时拒绝启动。`shell`、`job`、`follow_up`、`files` 与 `send_file` 在未配置 `workstation.url` 时以原因禁用。
   - `internal/workstation/workstation_test.go`
 - **按段编辑只改旧文本所在之处**：`files` 的 edit 与 `knowledge_edit` 都经 `internal/textedit` 修改文本：每段旧文本对照修改前的全文，必须只出现一次；完全对不上时把行尾空白、弯引号、破折号与不换行空格归一后再找，仍然对不上或出现多次就报错并指出是第几段；各段不能重叠；要么全部生效，要么文本不变。CRLF 换行与 BOM 保持原样，结果给出每段新文本所在的行。工作机写到旁边的临时文件再整体换入，保留文件权限，只改 UTF-8 文本文件。
   - `internal/textedit/textedit_test.go`
@@ -434,7 +432,7 @@
 - **shell 的命令是任务，长命令留在后台**：工作机为每条命令建 `~/.jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。工作机重启时仍记为 running 的任务标为 lost，结束超过 7 天的任务目录被删除。
   - `internal/workstation/jobs_test.go`
   - `internal/tools/workstation_tools_test.go`
-- **不带路径的程序先在系统目录里找**：工作机启动每条命令时，在登录文件执行完之后把 `/usr/local/bin`、`/usr/bin`、`/bin` 排到 `PATH` 最前，登录文件加进来的目录（`~/bin`、`~/.local/bin` 等）排在其后。agent 用户不经 `sudo` 写不了这三个目录，主目录里的同名文件顶替不了系统的程序；系统没有的名字仍在主目录里找到。审查按名字放行的只读程序与 `bsk` 都随镜像装在这三个目录里。
+- **不带路径的程序先在系统目录里找**：工作机启动每条命令时，在登录文件执行完之后把 `/usr/local/bin`、`/usr/bin`、`/bin` 排到 `PATH` 最前，登录文件加进来的目录（`~/bin`、`~/.local/bin` 等）排在其后。agent 用户不经 `sudo` 写不了这三个目录，主目录里的同名文件顶替不了系统的程序；系统没有的名字仍在主目录里找到。
   - `internal/workstation/workstation_test.go`
   - `internal/review/review_test.go`
 - **工作机里的进程用不了工作机 API**：监听非 loopback 地址时，serve 拒绝来自自己地址（loopback 与本机网卡地址）的请求；启动时把 token 从进程环境里移除，它运行的命令、技能包 MCP 服务器与触发器都继承不到。
