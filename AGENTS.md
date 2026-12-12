@@ -4,7 +4,7 @@ Acorn 的协作约定。`CLAUDE.md` 软链接至此。具体行为以代码和�
 
 ## 项目
 
-Go 1.27 + Eino ADK 的单用户 agent,module `github.com/ycvk/acorn`。Acorn 正在收为 Oak(MyGo 写的 macOS 桌面程序)的内核，重构分期见 ADR 0021。界面在进程内调用 `internal/api` 的服务，数据是本机的一个 SQLite 文件;在 Oak 的界面落地之前，用 `acorn` 命令和测试驱动。shell 与文件工具经 `acorn workstation serve` 在工作机上执行。
+Go 1.27 + Eino ADK 的单用户 agent,module `github.com/ycvk/acorn`。Acorn 正在收为 Oak(MyGo 写的 macOS 桌面程序)的内核，重构分期见 ADR 0021。界面在进程内调用 `internal/api` 与 `internal/oak/api` 的服务，数据是本机的一个 SQLite 文件;在 Oak 的界面落地之前，用 `acorn` 命令和测试驱动。shell 与文件工具经 `acorn workstation serve` 在工作机上执行。
 
 ## 常用命令
 
@@ -21,10 +21,12 @@ make test-architecture             # 架构边界守卫
 
 ## 架构边界
 
-- `internal/wire.Container` 是唯一的组合根，具体实现只在这里实例化;依赖方向是 `cmd/acorn → cli → wire → 业务包`,只有 wire 导入 `internal/store`。
-- `internal/core` 只放 domain 类型与 consumer-owned 接口，不导入任何内部包;业务包只依赖 core 接口。
-- SQLite(modernc.org/sqlite)是运行时、记忆、设置和索引的唯一真相，写入经单连接串行执行。owner 的偏好与预算是 `internal/settings` 定义的设置，用到时读当前值，不在进程里缓存。
-- 界面只接收 `internal/api/projection.go` 投影的 RunEvent;投影与 DTO 不导入 `internal/runtime`。
+- 两层加一个组合层。内核是 `internal/` 下除 `oak/`、`wire`、`cli` 以外的包：run 的执行与续跑、审批与审查、子 run、工具、技能、MCP、网页抓取、线程与 run 的存储，以及开线程、发起 run 这一层服务(`internal/api`)。产品是 `internal/oak/` 下的个人代理：记忆、关切、约定、追踪项、新闻、知识库、视图、通知、设置和它们的服务(`internal/oak/api`)。依赖方向是 `cmd/acorn → cli → wire → 产品 → 内核`;内核不导入产品，测试也一样。
+- 产品只经内核给出的扩展点进入：run 的 `runtime.Extension`、工具注册、store 打开时给的 `store.Extension`(线程清理、来源被排除后的清理、产品来源种类的读取)和旧库的升级函数。
+- `internal/wire.Container` 是唯一的组合根，具体实现只在这里实例化;装配内核的函数只接收内核的类型，个人代理经 `kernelHooks` 交给内核。只有 wire 导入两个 store。
+- `internal/core` 放内核的类型与 consumer-owned 接口,`internal/oak/domain` 放产品的类型;两者只依赖外部 SDK,domain 另外只导入 core。业务包只依赖这两处的接口。
+- SQLite(modernc.org/sqlite)是运行时、记忆、设置和索引的唯一真相，写入经单连接串行执行。`internal/store` 管内核的表：线程、run、事件、技能，以及记忆所依据的来源、排除与版本号;`internal/oak/store` 建在它上面，用同一条写连接和只读池，管产品的表。产品的 SQL 可以读写内核的表，内核的 SQL 不碰产品的表。owner 的偏好与预算是 `internal/oak/settings` 定义的设置，用到时读当前值，不在进程里缓存。
+- 界面只接收投影过的 RunEvent:内核的投影在 `internal/api/projection.go`,产品在 `internal/oak/api/projection.go` 补上视图事件;投影与 DTO 不导入 `internal/runtime`。
 - backend 不接触容器引擎，只经 `internal/workstation` 的 HTTP 客户端和 bearer token 调用工作机。
 
 ## 安全边界
@@ -48,12 +50,12 @@ make test-architecture             # 架构边界守卫
 - Go 1.27,tab 缩进,goimports 分组。保持纯 Go,不引入 cgo。
 - 需要被 `errors.Is` 比对的错误是包级 `var ErrXxx`;不该发生的前置条件错误用 inline `errors.New`,消息含字段或参数名。
 - SQLite 关闭 Rows/Stmt 并检查 `rows.Err()`;HTTP 带 context 并关闭 body。
-- 改表结构:`schemaVersion` 加一，在 `migrations` 末尾追加从上一版本升级的迁移，用 `ACORN_RECORD_SCHEMA=1 go test ./internal/store -run TestOpenCreatesTheRecordedLayout` 记录 `testdata/schema/vN.sql`;已发布版本的结构快照不修改。
+- 改表结构按模块，结构版本记在 `schema_modules`,`PRAGMA user_version` 停在 43。改内核的表：在 `internal/store` 的 `kernelModule.Migrations` 末尾追加迁移，用 `ACORN_RECORD_SCHEMA=1 go test ./internal/store -run TestOpenCreatesTheRecordedLayout` 记录 `internal/store/testdata/schema/kernel-vN.sql`。改产品的表：在 `internal/oak/store` 的 `Schema.Migrations` 末尾追加迁移，用 `ACORN_RECORD_SCHEMA=1 go test ./internal/oak/store -run TestOpenCreatesTheRecordedLayout` 记录 `internal/oak/store/testdata/schema/kernel-vK-oak-vN.sql`。`internal/oak/store/legacy.go` 的旧迁移链与 `v1.sql` 到 `v43.sql` 冻结不改;已发布版本的结构快照不修改。
 
 ## 配置与文档
 
 - 配置文件只放定一次、带密钥或要和本机其他服务一起改的项;偏好与预算是设置，调参数值是代码常量。config 以 `KnownFields` 严格解析，增删字段时同步 config struct、defaults、validation、`internal/cli/acorn.init.yaml` 与测试。`configs/acorn.local.yaml` 是被忽略的本地配置。
-- 增删设置时同步 `internal/settings` 的键与默认值和测试。
+- 增删设置时同步 `internal/oak/settings` 的键与默认值和测试。
 - 改了某条不变量对应的行为，同步 INVARIANTS.md 里那一条和它引用的测试。不写复述代码的架构文档，不把未来计划写成现状。
 
 ## 验证

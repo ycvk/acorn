@@ -6,7 +6,7 @@
 
 - **core 有零内部导入**：`internal/core` 不导入任何 `github.com/ycvk/acorn/internal/*` 包；core 是 Layer 0，只依赖外部 SDK（Eino schema/adk）。产品的类型在 `internal/oak/domain`，它与 core 同在 Layer 0，只导入 core。
   - `tests/architecture/dependency_direction_test.go`
-- **持久化接口归 core 与 domain**：内核依赖的 store 接口由 core 定义，产品依赖的由 `internal/oak/domain` 定义，`*store.Store` 在编译期断言实现它们。
+- **持久化接口归 core 与 domain**：内核依赖的 store 接口由 core 定义，产品依赖的由 `internal/oak/domain` 定义；`internal/store` 的 Store 在编译期断言实现 core 的接口，`internal/oak/store` 的 Store 断言实现 domain 的接口。
   - `internal/core/store.go`
   - `internal/oak/domain/presence.go`
   - `internal/oak/domain/knowledge.go`
@@ -69,7 +69,9 @@
 
 ## 持久化与 store 边界
 
-- **SQLite adapter 不跨层泄漏**：production 代码只允许 `internal/wire` 直接 import `internal/store`；其他包只依赖 core 定义的接口或 `internal/store` 导出的记录与错误。
+- **内核不认识产品**：`internal/` 下除 `oak/`、`wire` 与 `cli` 以外的包不导入 `internal/oak/`，测试文件也一样。产品经内核给出的扩展点进入：run 的 `runtime.Extension`、工具注册、store 打开时给的 `store.Extension`（线程清理、来源被排除后的清理、产品来源种类的读取）和旧库的升级函数；`wire` 里装配内核的函数只接收内核的类型。
+  - `tests/architecture/dependency_direction_test.go`
+- **SQLite adapter 不跨层泄漏**：production 代码只有 `internal/wire` 与 `internal/oak/store` 导入 `internal/store`，只有 `internal/wire` 导入 `internal/oak/store`；其他包只依赖 core 与 domain 定义的接口。两个 store 共用一条写连接和一个只读池：`internal/store` 管内核的表，`internal/oak/store` 管产品的表，产品的 SQL 可以读写内核的表，内核的 SQL 不碰产品的表。
   - `tests/architecture/dependency_direction_test.go`
 - **数据库结构按模块记版本**：`schema_modules` 记录内核与 oak 两个模块各自的版本，`PRAGMA user_version` 停在 43。库里没有的模块在一个事务里按当前结构建好并写入版本；旧版本的模块在独占存储锁下按顺序迁移，每一步与模块版本在同一事务提交，外键在迁移期间关闭、每一步结束时不得有失效外键；版本比本构建新的模块拒绝打开。没有 `schema_modules` 的库是分模块之前的库：oak 的 store 用冻结的旧迁移链把它升到 v43，两个模块都从第 1 版开始；只打开内核时拒绝这样的库，没有版本号的库也拒绝。oak 挂在内核表上的触发器每次打开时补建。内核的结构记录在 `internal/store/testdata/schema/kernel-vN.sql`，两个模块合起来的结构与旧结构 `v1.sql` 到 `v43.sql` 记录在 `internal/oak/store/testdata/schema/`，从任一旧结构升级的结果必须与新建库完全一致。
   - `internal/store/schema_version_test.go`
@@ -132,7 +134,7 @@
   - `internal/oak/wake/thinking_test.go`
   - `internal/oak/agent/memory_context_test.go`
   - `internal/oak/api/portrait_service_test.go`
-- **事实修订保留历史，来源排除约束所有读取**：精确证据引用、revision CAS、known_at 与 as_of 分离；更正使派生认识待复核。遗忘按独立证据判断：当前 revision 引用被排除来源（整体或片段匹配）的记录，去掉这些证据后仍有未排除的支持证据时写一个新 revision（证据、只由被排除证据提及的实体与别名、根来源重算，reason 为 `evidence excluded by owner`，入队 embed），否则整条排除并沿 derives_from 级联；被剥离的存活记录不级联，其派生认识标 needs_review 并入队 consolidate。旧 revision 仍引用被排除来源，`memoryRevisionVisibility` 让历史读取、向量与别名看不到它；整合经记忆视图读来源，无法把剥离的证据加回来。遗忘事务同时处理来源片段、向量和摘要。run 的回复与工具结果派生自模型读到的来源：本对话的历史、预算内留下的 recall 与本 run 的来源，它们写进快照引用。来源的整体排除传给由它派生的全部来源；片段排除只传给在排除之前读过它的 run 派生的来源，之后写成的派生来源与线程摘要读到的是去掉片段的正文，照常可读。旧 worker、checkpoint 与模型输入受 epoch 约束。确认前等待在排除之前读过被排除内容的在途 run 退出。
+- **事实修订保留历史，来源排除约束所有读取**：精确证据引用、revision CAS、known_at 与 as_of 分离；更正使派生认识待复核。遗忘按独立证据判断：当前 revision 引用被排除来源（整体或片段匹配）的记录，去掉这些证据后仍有未排除的支持证据时写一个新 revision（证据、只由被排除证据提及的实体与别名、根来源重算，reason 为 `evidence excluded by owner`，入队 embed），否则整条排除并沿 derives_from 级联；被剥离的存活记录不级联，其派生认识标 needs_review 并入队 consolidate。旧 revision 仍引用被排除来源，`memoryRevisionVisibility` 让历史读取、向量与别名看不到它；整合经记忆视图读来源，无法把剥离的证据加回来。遗忘事务同时处理来源片段、向量和摘要：产品把要忘的事实解析成它们引用的片段，内核在同一事务里写下排除并回调产品清理派生数据。run 的回复与工具结果派生自模型读到的来源：本对话的历史、预算内留下的 recall 与本 run 的来源，它们写进快照引用。来源的整体排除传给由它派生的全部来源；片段排除只传给在排除之前读过它的 run 派生的来源，之后写成的派生来源与线程摘要读到的是去掉片段的正文，照常可读。旧 worker、checkpoint 与模型输入受 epoch 约束。确认前等待在排除之前读过被排除内容的在途 run 退出。
   - `internal/oak/store/memory_contract_test.go`
   - `internal/oak/store/memory_state_test.go`
   - `internal/oak/store/memory_forget_test.go`
@@ -148,7 +150,7 @@
   - `internal/wire/memory_page_e2e_test.go`
   - `internal/oak/store/memory_request_source_test.go`
   - `internal/oak/store/memory_withdraw_test.go`
-- **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
+- **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。遗忘与删除都在内核与产品之间的同一个事务里完成：内核写排除、版本号并删掉覆盖被排除来源的线程摘要，产品在同一事务里清理派生的记录、向量与任务；删除对话时内核清自己的表，在同一事务里调用产品清理视图、跟进、目标、通知与早安卡的行。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
   - `internal/store/store_thread_delete_test.go`
   - `internal/oak/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`

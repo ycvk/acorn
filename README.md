@@ -11,7 +11,7 @@
 
 Acorn is a Go module that runs agents for one person. Each run is one [Eino](https://github.com/cloudwego/eino) `ChatModelAgent` with checkpoints, so a run that stops for the owner's approval continues after a restart. Around it sit approval rules and action review, sub-runs, tools, skills, MCP providers, three model protocols, sourced memory, a scheduler for appointments and watches, and a knowledge base. Everything is stored in one SQLite file.
 
-Acorn is being reshaped into the kernel of Oak, a macOS app where each thread works in its own git worktree. [ADR 0021](docs/adr/0021-oak-desktop-and-acorn-kernel.md) records the direction and its phases. Until Oak's interface lands, the `acorn` command and the tests are how Acorn is used: an interface calls the services in `internal/api` in process, and `acorn run` runs one conversation turn from the terminal.
+Acorn is being reshaped into the kernel of Oak, a macOS app where each thread works in its own git worktree. [ADR 0021](docs/adr/0021-oak-desktop-and-acorn-kernel.md) records the direction and its phases. Until Oak's interface lands, the `acorn` command and the tests are how Acorn is used: an interface calls the services in `internal/api` and `internal/oak/api` in process, and `acorn run` runs one conversation turn from the terminal.
 
 ## Build and run
 
@@ -50,14 +50,14 @@ go test -race ./...
 | --- | --- |
 | `cmd/acorn`, `internal/cli` | The `acorn` command |
 | `internal/wire` | Composition root, the only place concrete implementations are built |
-| `internal/api` | The services an interface calls, and what they project for it |
-| `internal/core` | Domain types and the interfaces other packages depend on |
-| `internal/runtime` | Runs: agent assembly, middleware, approval, event projection |
-| `internal/memory`, `internal/store` | Sourced memory and recall; SQLite storage and schema migrations |
-| `internal/tools`, `internal/skills` | The agent's tools and skills |
+| `internal/api` | The kernel's services an interface calls, and what they project for it |
+| `internal/core` | The kernel's types and the interfaces other packages depend on |
+| `internal/runtime` | Runs: agent assembly, middleware, approval, event projection, and the extension the personal agent fills |
+| `internal/history`, `internal/store` | Thread history and summaries; SQLite storage of threads, runs, skills and the sources memory is built on, with the kernel's schema module |
+| `internal/tools`, `internal/skills` | The kernel's tools and skills |
 | `internal/workstation` | The workstation API and its client |
-| `internal/wake`, `internal/watch`, `internal/notify` | Scheduler, watches and notifications |
-| `internal/knowledge`, `internal/webaccess`, `internal/mcp` | Knowledge base, web access, MCP providers |
+| `internal/webaccess`, `internal/mcp` | Web access, MCP providers |
+| `internal/oak/...` | The personal agent on the kernel: `domain` types, `agent` (its run extension and tools), `memory`, `presence`, `knowledge`, `news`, `watch`, `wake`, `notify`, `views`, `settings`, its services in `api` and its tables in `store` |
 
 ## Documentation
 
