@@ -14,7 +14,7 @@ import (
 // nowStore is the part of the store the now page reads and changes.
 type nowStore interface {
 	ListCommitments(ctx context.Context, activeOnly bool) ([]domain.Commitment, error)
-	ListDueOccurrences(ctx context.Context) ([]core.CommitmentOccurrence, error)
+	ListDueOccurrences(ctx context.Context) ([]domain.CommitmentOccurrence, error)
 	SettleCommitment(ctx context.Context, change domain.CommitmentSettlement) error
 	ListConcerns(ctx context.Context, activeOnly bool) ([]domain.MemoryConcern, error)
 	ActiveGoals(ctx context.Context) ([]domain.Goal, error)
@@ -348,7 +348,7 @@ func nowBriefingParts(body string, stories []domain.BriefingStory) []NowBriefing
 	return out
 }
 
-func nowCommitments(commitments []domain.Commitment, occurrences []core.CommitmentOccurrence) ([]NowCommitmentDTO, error) {
+func nowCommitments(commitments []domain.Commitment, occurrences []domain.CommitmentOccurrence) ([]NowCommitmentDTO, error) {
 	out := make([]NowCommitmentDTO, 0, len(commitments))
 	index := make(map[int64]int, len(commitments))
 	for _, c := range commitments {

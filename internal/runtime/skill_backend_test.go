@@ -53,12 +53,12 @@ func TestSkillBackendServesEligibleSkills(t *testing.T) {
 
 func TestSkillToolLoadsSkillsThroughTheToolChain(t *testing.T) {
 	ctx := context.Background()
-	store := newMemPresenceStore()
+	store := newMemSnapshots()
 	skillHandler, err := newSkillMiddleware(ctx, testSkillSnapshot(), "/home/agent/skills")
 	if err != nil {
 		t.Fatal(err)
 	}
-	present := newTestPresenceMiddleware(t, store)
+	present := newTestContextMiddleware(t, store, fixedContext(lastContext))
 	model := &scriptedModel{replies: []*schema.AgenticMessage{
 		toolCallReply("call_0", "skill", `{"skill":"link-to-note"}`),
 		toolCallReply("call_1", "skill", `{"skill":"made-up"}`),

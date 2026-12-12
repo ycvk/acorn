@@ -25,9 +25,6 @@ type agentRunnerRequest struct {
 	Skills      *skills.Snapshot
 	SkillDir    string
 	Instruction string
-	// Persona is the owner's persona the run started with; it ends every
-	// model call.
-	Persona     string
 	FailedCalls *failedToolCalls
 	// Settings are the owner's settings the run started with.
 	Settings core.RunSettings
@@ -77,7 +74,7 @@ func buildAgentRunner(ctx context.Context, deps RuntimeDeps, req agentRunnerRequ
 	return adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{
 		Agent:           agent,
 		EnableStreaming: true,
-		CheckPointStore: storeCheckpointStore{store: deps.Store, memory: deps.MemoryStore, visibility: req.Memory},
+		CheckPointStore: storeCheckpointStore{store: deps.Store, memory: deps.Sources, visibility: req.Memory},
 	}), nil
 }
 
@@ -146,43 +143,38 @@ func buildAgentHandlers(ctx context.Context, deps RuntimeDeps, req agentRunnerRe
 	if err != nil {
 		return nil, err
 	}
-	// The persona is appended to every call outside agent state, so
-	// summarization does not count it.
-	personaTokens, err := counter.CountText(ctx, req.Persona)
-	if err != nil {
-		return nil, err
-	}
-	inputBudget -= req.Memory.budget + personaTokens + 64
+	// The contexts are appended to every call outside agent state, so
+	// summarization does not count them.
+	inputBudget -= req.Memory.reserved + 64
 	contextHandlers, err := newContextHandlers(ctx, deps, req.ChatModel, counter, inputBudget)
 	if err != nil {
 		return nil, err
 	}
-	approval, err := newApprovalMiddleware(req.Settings.Approval, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service)
+	approval, err := newApprovalMiddleware(req.Settings.Approval, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service, deps.Extension.OwnerDecides)
 	if err != nil {
 		return nil, err
 	}
-	present, err := newPresenceMiddleware(deps, counter, req.RunID, req.Settings.Location, req.Persona)
+	contexts, err := newContextMiddleware(deps, counter, req.RunID, req.Memory)
 	if err != nil {
 		return nil, err
 	}
-	present.runMemory = req.Memory
 	skillHandler, err := newSkillMiddleware(ctx, req.Skills, req.SkillDir)
 	if err != nil {
 		return nil, err
 	}
 	handlers := []adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage]{
-		&memoryVisibilityMiddleware{TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{}, memory: req.Memory},
+		&memoryVisibilityMiddleware{TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{}, memory: req.Memory, forgetTool: deps.Extension.ForgetTool},
 		newInterjectionMiddleware(deps.Store, req.RunID, req.Memory),
 		req.Reports,
 	}
 	handlers = append(handlers, contextHandlers...)
 	// Earlier handlers wrap later ones. The skill handler adds its tool and
-	// instruction before presence reads the final instruction. Presence
-	// follows summarization so the present is not counted toward compaction
-	// (presence.max_tokens bounds it). Approval sits outside the tool error
+	// instruction before the contexts read the final instruction. The
+	// contexts follow summarization so they are not counted toward compaction
+	// (the budget leaves room for them). Approval sits outside the tool error
 	// handler so a failure to record an approval fails the run instead of
 	// reaching the model as a tool error.
-	handlers = append(handlers, skillHandler, present, approval, newToolErrorMiddleware(req.FailedCalls))
+	handlers = append(handlers, skillHandler, contexts, approval, newToolErrorMiddleware(req.FailedCalls))
 	return handlers, nil
 }
 
@@ -202,7 +194,7 @@ func buildSubRunHandlers(ctx context.Context, deps RuntimeDeps, req subRunRunner
 	if err != nil {
 		return nil, err
 	}
-	approval, err := newApprovalMiddleware(req.Rules, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service)
+	approval, err := newApprovalMiddleware(req.Rules, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service, deps.Extension.OwnerDecides)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +214,7 @@ func newContextHandlers(ctx context.Context, deps RuntimeDeps, chatModel einomod
 	if err != nil {
 		return nil, fmt.Errorf("patchtoolcalls middleware: %w", err)
 	}
-	summarize, err := newCompactionMiddleware(ctx, deps.Memory.MeterCompaction(chatModel), inputBudget, counter)
+	summarize, err := newCompactionMiddleware(ctx, deps.Extension.meter("context_compaction", chatModel), inputBudget, counter)
 	if err != nil {
 		return nil, fmt.Errorf("summarization middleware: %w", err)
 	}

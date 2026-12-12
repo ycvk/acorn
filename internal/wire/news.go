@@ -17,7 +17,7 @@ import (
 // the model background memory work uses and the pages of issues read under
 // the outbound policy.
 func buildNews(cfg *config.Config, db *store.Store, owner domain.SettingsReader, fetcher *webaccess.FetchService, clock func() time.Time) (*news.Processor, error) {
-	model, err := runtime.NewMemoryModel(cfg)
+	model, err := memory.NewModel(cfg, runtime.NewChatModel)
 	if err != nil {
 		return nil, err
 	}

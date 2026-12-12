@@ -16,8 +16,8 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 )
 
-// newChatModel builds a chat model from the configured primary provider.
-func newChatModel(ctx context.Context, cfg *config.Config) (einomodel.AgenticModel, error) {
+// NewChatModel builds a chat model from the configured primary provider.
+func NewChatModel(ctx context.Context, cfg *config.Config) (einomodel.AgenticModel, error) {
 	provider, err := cfg.EnabledProvider()
 	if err != nil {
 		return nil, err

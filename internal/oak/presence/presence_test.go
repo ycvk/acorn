@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -37,7 +36,7 @@ func mustRender(t *testing.T, in RenderInput) string {
 func TestRenderOrdersSectionsInOwnerTime(t *testing.T) {
 	in := RenderInput{Now: t0, Location: shanghai(t), Wake: "commitment #3", Count: runeCount, MaxTokens: 10000,
 		Commitments: []domain.Commitment{{ID: 2, State: "scheduled", Content: "later", WakeAt: t0.Add(48 * time.Hour), Recurrence: "0 9 * * *"}, {ID: 3, State: "due", Content: "提醒 owner 看 X", WakeAt: t0}, {ID: 5, State: "scheduled", Content: "sooner", WakeAt: t0.Add(time.Hour)}},
-		Occurrences: []core.CommitmentOccurrence{{ID: 30, CommitmentID: 3, State: "due", DueAt: t0}},
+		Occurrences: []domain.CommitmentOccurrence{{ID: 30, CommitmentID: 3, State: "due", DueAt: t0}},
 		Thoughts:    []domain.MemoryRecord{{ID: "thought", Kind: "thought", State: "open", Content: "owner 在读论文", UpdatedAt: t0}},
 		Concerns:    []domain.MemoryConcern{{ID: "concern", State: "active", Title: "准备面试", Revision: 2, UpdatedAt: t0}, {ID: "asked", State: "active", Title: "Qwen 4 发布了吗", Question: true, Revision: 1, UpdatedAt: t0}}}
 	out := mustRender(t, in)
@@ -66,7 +65,7 @@ func TestRenderShowsTheConversationsGoalAndFollowUps(t *testing.T) {
 			{ID: 5, Task: "服务起来就测", JobID: "job-00000002", OutputContains: "ready", DeadlineAt: t0.Add(time.Hour)},
 			{ID: 6, Task: "书到了就读", Path: "book.epub", DeadlineAt: t0.Add(2 * time.Hour)},
 		},
-		Occurrences: []core.CommitmentOccurrence{{ID: 30, CommitmentID: 3, State: "due", DueAt: t0}},
+		Occurrences: []domain.CommitmentOccurrence{{ID: 30, CommitmentID: 3, State: "due", DueAt: t0}},
 		Commitments: []domain.Commitment{{ID: 3, State: "due", Content: "提醒", WakeAt: t0}}}
 	out := mustRender(t, in)
 	last := -1
@@ -90,7 +89,7 @@ func TestRenderShowsTheConversationsGoalAndFollowUps(t *testing.T) {
 
 func TestRenderPreservesDueOccurrenceAndEnforcesBudget(t *testing.T) {
 	in := RenderInput{Now: t0, Location: time.UTC, Wake: "owner message", Count: runeCount,
-		Commitments: []domain.Commitment{{ID: 1, State: "due", Content: "must stay", WakeAt: t0}}, Occurrences: []core.CommitmentOccurrence{{ID: 10, CommitmentID: 1, State: "due", DueAt: t0}},
+		Commitments: []domain.Commitment{{ID: 1, State: "due", Content: "must stay", WakeAt: t0}}, Occurrences: []domain.CommitmentOccurrence{{ID: 10, CommitmentID: 1, State: "due", DueAt: t0}},
 		Thoughts: []domain.MemoryRecord{{ID: "old", Kind: "thought", State: "open", Content: strings.Repeat("x", 200), UpdatedAt: t0.Add(-time.Hour)}, {ID: "new", Kind: "thought", State: "open", Content: "recent thought", UpdatedAt: t0}}}
 	full := mustRender(t, in)
 	in.MaxTokens = utf8.RuneCountInString(full) - 120

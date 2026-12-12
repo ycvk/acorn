@@ -49,10 +49,8 @@ func (s *memStore) AppendEvent(_ context.Context, runID, kind string, _ any) (co
 }
 
 type fakeRuns struct {
-	commitments domain.CommitmentStore
 	// records, when set, gets a running run for each start.
 	records    *store.Store
-	clock      func() time.Time
 	mu         sync.Mutex
 	starts     []string   // threadID|wake|input
 	standalone []bool     // per start
@@ -123,8 +121,8 @@ func (r *fakeRuns) StartWakeRun(ctx context.Context, threadID, input string, wak
 	r.starts = append(r.starts, threadID+"|"+wake.Reason+"|"+input)
 	r.standalone = append(r.standalone, wake.Standalone)
 	runID := fmt.Sprintf("run_%d", len(r.starts))
-	if commitment := wake.Commitment; commitment != nil {
-		if err := r.commitments.StartCommitmentOccurrence(ctx, commitment.Occurrence, runID, commitment.Next, r.clock()); err != nil {
+	if wake.Prepare != nil {
+		if err := wake.Prepare(ctx, runID); err != nil {
 			return "", err
 		}
 	}
@@ -179,8 +177,6 @@ func newHarnessWith(t *testing.T, limit int, briefing domain.DailyTime) *harness
 			t.Error(err)
 		}
 	})
-	h.runs.commitments = h.data
-	h.runs.clock = func() time.Time { return h.now }
 	h.store = &memStore{clock: func() time.Time { return h.now }}
 	h.checker = &fakeChecker{watches: h.watches, found: map[int64][]domain.WatchItem{}, clock: func() time.Time { return h.now }}
 	h.sorter = &fakeSorter{checker: h.checker}

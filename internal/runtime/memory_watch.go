@@ -8,12 +8,11 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Each active execution follows the durable exclusion epoch. This also stops
 // model calls owned by a different Acorn process sharing the database.
-func watchRunMemory(ctx context.Context, store domain.MemoryStore, runID string, epoch int64, cancel context.CancelCauseFunc) {
+func watchRunMemory(ctx context.Context, store core.SourceStore, runID string, epoch int64, cancel context.CancelCauseFunc) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {

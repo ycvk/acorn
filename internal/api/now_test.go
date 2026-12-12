@@ -16,7 +16,7 @@ var nowTestTime = time.Date(2026, 10, 11, 8, 0, 0, 0, time.UTC)
 
 type nowStoreFake struct {
 	commitments []domain.Commitment
-	occurrences []core.CommitmentOccurrence
+	occurrences []domain.CommitmentOccurrence
 	concerns    []domain.MemoryConcern
 	watches     []domain.Watch
 	settled     []domain.CommitmentSettlement
@@ -93,7 +93,7 @@ func (f *nowStoreFake) ListCommitments(context.Context, bool) ([]domain.Commitme
 	return f.commitments, nil
 }
 
-func (f *nowStoreFake) ListDueOccurrences(context.Context) ([]core.CommitmentOccurrence, error) {
+func (f *nowStoreFake) ListDueOccurrences(context.Context) ([]domain.CommitmentOccurrence, error) {
 	return f.occurrences, nil
 }
 
@@ -149,7 +149,7 @@ func TestNowListsBriefingCommitmentsConcernsAndFailingWatchesFirst(t *testing.T)
 			{ID: 1, Content: "看 X", State: "due", SessionID: "thread_a", WakeAt: nowTestTime.Add(-time.Hour)},
 			{ID: 2, Content: "周报", State: "scheduled", SessionID: "thread_b", WakeAt: nowTestTime.Add(time.Hour), Recurrence: "0 9 * * 1"},
 		},
-		occurrences: []core.CommitmentOccurrence{{ID: 9, CommitmentID: 1, DueAt: nowTestTime.Add(-time.Hour), State: "due", RunID: "run_x"}},
+		occurrences: []domain.CommitmentOccurrence{{ID: 9, CommitmentID: 1, DueAt: nowTestTime.Add(-time.Hour), State: "due", RunID: "run_x"}},
 		concerns: []domain.MemoryConcern{
 			{ID: "concern_1", Title: "准备 Go 面试", State: "waiting", Reason: "等面试时间", ThreadID: "thread_goals", UpdatedAt: nowTestTime},
 			{ID: "concern_2", Title: "整理 tokio 变更", Outcome: "一份 Markdown，列出 v1.4 到 v1.7 的不兼容变更", State: "active", Reason: "读完了 v1.5", ThreadID: "thread_tokio", ReviewAt: nowTestTime.Add(time.Hour), UpdatedAt: nowTestTime},
@@ -218,7 +218,7 @@ func TestNowWithoutBriefingOmitsIt(t *testing.T) {
 }
 
 func TestNowFailsOnAnOccurrenceWithoutActiveCommitment(t *testing.T) {
-	store := &nowStoreFake{occurrences: []core.CommitmentOccurrence{{ID: 9, CommitmentID: 4, State: "due"}}}
+	store := &nowStoreFake{occurrences: []domain.CommitmentOccurrence{{ID: 9, CommitmentID: 4, State: "due"}}}
 	if _, err := newNowTestService(t, store).Load(t.Context()); err == nil {
 		t.Fatal("an occurrence without its commitment loaded")
 	}

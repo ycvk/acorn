@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -21,7 +20,7 @@ func TestCommitmentClaimOnceAndRetainOccurrence(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var claims []core.CommitmentOccurrence
+	var claims []domain.CommitmentOccurrence
 	for range 8 {
 		wg.Go(func() {
 			occ, err := s.ClaimCommitment(ctx, rule.ID, now)

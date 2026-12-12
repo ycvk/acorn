@@ -27,8 +27,9 @@ func TestCompactionAttemptsShareRunUsage(t *testing.T) {
 	engine, db := testEngine(t, &protocolModel{}, 0)
 	ctx := WithRun(context.Background(), "owner-run", false)
 	model := &compactionFixture{}
-	meter := engine.MeterCompaction(model)
-	if _, err := meter.Generate(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("history")}); err != nil {
+	meter := engine.Meter("context_compaction", model)
+	capped := einomodel.WithMaxTokens(4096)
+	if _, err := meter.Generate(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("history")}, capped); err != nil {
 		t.Fatal(err)
 	}
 	used, err := db.MemoryUsageSince(ctx, time.Time{}, "owner")
@@ -36,7 +37,7 @@ func TestCompactionAttemptsShareRunUsage(t *testing.T) {
 		t.Fatalf("reported usage %d %v", used, err)
 	}
 	model.fail = true
-	if _, err := meter.Generate(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("history")}); err == nil {
+	if _, err := meter.Generate(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("history")}, capped); err == nil {
 		t.Fatal("provider error hidden")
 	}
 	failed, err := db.MemoryUsageSince(ctx, time.Time{}, "owner")

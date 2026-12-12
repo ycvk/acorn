@@ -52,7 +52,7 @@ func TestMemoryLiveExtractionLeavesTasksToTheirConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := runtime.NewMemoryModel(cfg)
+	model, err := memory.NewModel(cfg, runtime.NewChatModel)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,21 +8,22 @@ import (
 
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
-	"github.com/ycvk/acorn/internal/history"
 )
 
-// MeterCompaction accounts for every Eino summarization attempt, including
-// retries, in the current run's budget. The native protocol is preserved.
-func (e *Engine) MeterCompaction(model einomodel.AgenticModel) einomodel.AgenticModel {
-	return &compactionModel{AgenticModel: model, engine: e}
+// Meter accounts for every call of model, including retries, in the current
+// run's budget as operation, reserving the output its options allow. The
+// native protocol is preserved.
+func (e *Engine) Meter(operation string, model einomodel.AgenticModel) einomodel.AgenticModel {
+	return &meteredModel{AgenticModel: model, engine: e, operation: operation}
 }
 
-type compactionModel struct {
+type meteredModel struct {
 	einomodel.AgenticModel
-	engine *Engine
+	engine    *Engine
+	operation string
 }
 
-func (m *compactionModel) Generate(ctx context.Context, messages []*schema.AgenticMessage, options ...einomodel.Option) (*schema.AgenticMessage, error) {
+func (m *meteredModel) Generate(ctx context.Context, messages []*schema.AgenticMessage, options ...einomodel.Option) (*schema.AgenticMessage, error) {
 	data, err := json.Marshal(messages)
 	if err != nil {
 		return nil, err
@@ -31,12 +32,15 @@ func (m *compactionModel) Generate(ctx context.Context, messages []*schema.Agent
 	if err != nil {
 		return nil, err
 	}
-	usage, err := m.engine.reserve(ctx, "context_compaction", m.engine.cfg.ModelName, n, history.CompactionOutputTokens)
+	var maxOutput int
+	if limit := einomodel.GetCommonOptions(nil, options...).MaxTokens; limit != nil {
+		maxOutput = *limit
+	}
+	usage, err := m.engine.reserve(ctx, m.operation, m.engine.cfg.ModelName, n, maxOutput)
 	if err != nil {
 		return nil, err
 	}
-	opts := append(append([]einomodel.Option(nil), options...), einomodel.WithMaxTokens(history.CompactionOutputTokens))
-	reply, callErr := m.AgenticModel.Generate(ctx, messages, opts...)
+	reply, callErr := m.AgenticModel.Generate(ctx, messages, options...)
 	if callErr == nil && reply != nil {
 		if reply.ResponseMeta != nil && reply.ResponseMeta.TokenUsage != nil {
 			u := reply.ResponseMeta.TokenUsage

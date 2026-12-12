@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/ycvk/acorn/internal/core"
 )
 
 var (
@@ -28,6 +26,16 @@ type Commitment struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+type CommitmentOccurrence struct {
+	ID               int64     `json:"id"`
+	CommitmentID     int64     `json:"commitment_id"`
+	DueAt            time.Time `json:"due_at"`
+	State            string    `json:"state"`
+	RunID            string    `json:"run_id,omitempty"`
+	EvidenceSourceID string    `json:"evidence_source_id,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type CommitmentSettlement struct {
 	CommitmentID int64
 	OccurrenceID int64
@@ -43,7 +51,9 @@ type ScheduledWake struct {
 	Autonomous bool
 	// Standalone runs see their input alone, without the thread's history.
 	Standalone bool
-	Commitment *core.CommitmentWake
+	// Prepare runs once the run exists and before it is assembled, as
+	// core.ExecuteRequest.Prepare.
+	Prepare func(ctx context.Context, runID string) error
 }
 
 type CommitmentStore interface {
@@ -52,11 +62,11 @@ type CommitmentStore interface {
 	LoadCommitment(context.Context, int64) (Commitment, error)
 	ListCommitments(context.Context, bool) ([]Commitment, error)
 	DueCommitments(context.Context, time.Time) ([]Commitment, error)
-	ClaimCommitment(context.Context, int64, time.Time) (core.CommitmentOccurrence, error)
-	StartCommitmentOccurrence(context.Context, core.CommitmentOccurrence, string, time.Time, time.Time) error
-	RetryCommitment(context.Context, core.CommitmentOccurrence, time.Time, time.Time) error
+	ClaimCommitment(context.Context, int64, time.Time) (CommitmentOccurrence, error)
+	StartCommitmentOccurrence(context.Context, CommitmentOccurrence, string, time.Time, time.Time) error
+	RetryCommitment(context.Context, CommitmentOccurrence, time.Time, time.Time) error
 	SettleCommitment(context.Context, CommitmentSettlement) error
-	ListDueOccurrences(context.Context) ([]core.CommitmentOccurrence, error)
+	ListDueOccurrences(context.Context) ([]CommitmentOccurrence, error)
 }
 
 // ActivityStore serves scheduling budgets and the usage report.

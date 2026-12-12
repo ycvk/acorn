@@ -309,7 +309,10 @@ func (s *Scheduler) wake(ctx context.Context, item domain.Commitment, now time.T
 	case concern != nil:
 		input += "\nConcern " + concernText(*concern)
 	}
-	runID, err := s.cfg.Runs.StartWakeRun(ctx, item.SessionID, input, domain.ScheduledWake{Reason: wake, Autonomous: true, Commitment: &core.CommitmentWake{Occurrence: occurrence, Next: next}})
+	start := func(ctx context.Context, runID string) error {
+		return s.cfg.Commitments.StartCommitmentOccurrence(ctx, occurrence, runID, next, s.cfg.Clock())
+	}
+	runID, err := s.cfg.Runs.StartWakeRun(ctx, item.SessionID, input, domain.ScheduledWake{Reason: wake, Autonomous: true, Prepare: start})
 	if err != nil {
 		return s.retryLater(ctx, occurrence, now, err)
 	}
@@ -381,7 +384,7 @@ func (s *Scheduler) budgetLeft(ctx context.Context, subject string, now time.Tim
 }
 
 // retryLater records the failed occurrence and moves the appointment forward.
-func (s *Scheduler) retryLater(ctx context.Context, occurrence core.CommitmentOccurrence, now time.Time, cause error) error {
+func (s *Scheduler) retryLater(ctx context.Context, occurrence domain.CommitmentOccurrence, now time.Time, cause error) error {
 	next := now.Add(retryDelay)
 	if err := s.cfg.Commitments.RetryCommitment(ctx, occurrence, next, now); err != nil {
 		return errors.Join(fmt.Errorf("start wake run: %w", cause), fmt.Errorf("reschedule: %w", err))

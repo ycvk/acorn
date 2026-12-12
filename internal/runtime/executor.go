@@ -90,18 +90,18 @@ func (e *Executor) ExecuteMessages(ctx context.Context, req core.ExecuteRequest,
 			return nil, err
 		}
 	}
-	if err := e.runRuntime.deps.MemoryStore.LinkRunInputSources(ctx, runID, req.SourceIDs); err != nil {
+	if err := e.runRuntime.deps.Sources.LinkRunInputSources(ctx, runID, req.SourceIDs); err != nil {
 		return nil, e.failSetupOrErr(ctx, runID, err, sink)
 	}
-	if req.Commitment != nil {
-		if err := e.runRuntime.deps.Commitments.StartCommitmentOccurrence(ctx, req.Commitment.Occurrence, runID, req.Commitment.Next, e.runRuntime.deps.Clock()); err != nil {
+	if req.Prepare != nil {
+		if err := req.Prepare(ctx, runID); err != nil {
 			return nil, e.failSetupOrErr(ctx, runID, err, sink)
 		}
 	}
 	if err := e.emitRunStarted(ctx, runID, req.Input, sink); err != nil {
 		return nil, err
 	}
-	runCtxBase = memoryScope(runCtxBase, runID, req.Autonomous)
+	runCtxBase = e.runRuntime.deps.Extension.scope(runCtxBase, runID, req.Autonomous)
 	active, err := e.runRuntime.New(runCtxBase, RunnerBuildRequest{
 		SessionID:  req.SessionID,
 		RunID:      runID,
@@ -137,7 +137,7 @@ func (e *Executor) createBoundRun(ctx context.Context, runID string, req core.Ex
 }
 
 func (e *Executor) newManagedRunContext(ctx context.Context, runID string) (context.Context, func(), error) {
-	epoch, err := e.runRuntime.deps.MemoryStore.MemoryEpoch(ctx)
+	epoch, err := e.runRuntime.deps.Sources.MemoryEpoch(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -151,7 +151,7 @@ func (e *Executor) newManagedRunContext(ctx context.Context, runID string) (cont
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchRunMemory(runCtxBase, e.runRuntime.deps.MemoryStore, runID, epoch, stop)
+		watchRunMemory(runCtxBase, e.runRuntime.deps.Sources, runID, epoch, stop)
 	}()
 	return runCtxBase, func() { cancel(); <-done; unregister() }, nil
 }
@@ -186,7 +186,7 @@ func (e *Executor) ResumeWithTargets(ctx context.Context, runID string, targets 
 }
 
 func (e *Executor) executeResume(ctx context.Context, runCtxBase context.Context, run core.RunRecord, runID string, targets map[string]any, sink core.StreamSink) (*Result, error) {
-	sources, err := e.runRuntime.deps.MemoryStore.RunMemorySources(ctx, runID)
+	sources, err := e.runRuntime.deps.Sources.RunMemorySources(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (e *Executor) executeResume(ctx context.Context, runCtxBase context.Context
 			break
 		}
 	}
-	runCtxBase = memoryScope(runCtxBase, runID, autonomous)
+	runCtxBase = e.runRuntime.deps.Extension.scope(runCtxBase, runID, autonomous)
 	active, err := e.runRuntime.New(runCtxBase, RunnerBuildRequest{
 		SessionID:  run.SessionID,
 		RunID:      runID,

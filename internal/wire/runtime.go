@@ -10,6 +10,7 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/history"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
+	"github.com/ycvk/acorn/internal/oak/agent"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/memory"
@@ -190,9 +191,13 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 
 	workstationTools := buildWorkstationTools(cfg, workstationClient, db, ctxBridge, ownerSettings, options.clock)
 	var uploads runtime.UploadHost
-	var work runtime.WorkHost
+	var work agent.WorkHost
 	if workstationClient != nil {
 		uploads, work = workstationClient, workstationClient
+	}
+	extension, err := agent.New(agent.Config{Store: db, Memory: memoryEngine, Work: work, Clock: options.clock})
+	if err != nil {
+		return nil, err
 	}
 	reviewer, err := buildReviewer(cfg)
 	if err != nil {
@@ -206,28 +211,20 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 		Config:          cfg,
 		Store:           db,
 		Files:           db,
-		Views:           db,
-		Stories:         db,
 		Uploads:         uploads,
-		Work:            work,
-		Persona:         db,
-		Owner:           db,
 		Skills:          skillLibrary,
 		SkillPackages:   skillPackages,
 		SkillServers:    skillServers,
 		ArtifactService: db,
 		ToolRegistry:    toolRegistry,
-		MemoryStore:     db,
-		Memory:          memoryEngine,
+		Sources:         db,
 		History:         threads,
-		Commitments:     db,
-		FollowUps:       db,
-		Goals:           db,
 		Workstation:     workstationTools,
 		Reviewer:        actionReviewer,
 		Describer:       tools.ApprovalDescriber{News: db, Skills: skillLibrary},
 		Clock:           options.clock,
 		Settings:        ownerSettings,
+		Extension:       extension,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init runner factory: %w", err)

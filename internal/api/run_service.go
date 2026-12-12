@@ -367,7 +367,7 @@ func (s *RunService) startRun(ctx context.Context, threadID string, message *cor
 		Wake:           wake,
 	}
 	if scheduled != nil {
-		req.Commitment = scheduled.Commitment
+		req.Prepare = scheduled.Prepare
 		req.SourceIDs = append([]string(nil), scheduled.SourceIDs...)
 		req.Autonomous = scheduled.Autonomous
 		req.Standalone = scheduled.Standalone

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -91,8 +90,8 @@ func (s *Store) queryCommitments(ctx context.Context, query string, args ...any)
 	return out, err
 }
 
-func (s *Store) ClaimCommitment(ctx context.Context, id int64, now time.Time) (core.CommitmentOccurrence, error) {
-	var out core.CommitmentOccurrence
+func (s *Store) ClaimCommitment(ctx context.Context, id int64, now time.Time) (domain.CommitmentOccurrence, error) {
+	var out domain.CommitmentOccurrence
 	if now.IsZero() {
 		return out, errors.New("commitment claim requires now")
 	}
@@ -116,7 +115,7 @@ func (s *Store) ClaimCommitment(ctx context.Context, id int64, now time.Time) (c
 		if err != nil {
 			return err
 		}
-		out = core.CommitmentOccurrence{ID: occurrenceID, CommitmentID: id, DueAt: c.WakeAt, State: "claimed", UpdatedAt: now}
+		out = domain.CommitmentOccurrence{ID: occurrenceID, CommitmentID: id, DueAt: c.WakeAt, State: "claimed", UpdatedAt: now}
 		return nil
 	})
 	return out, err
@@ -136,7 +135,7 @@ func commitmentChanged(result sql.Result, err error) error {
 	return nil
 }
 
-func (s *Store) StartCommitmentOccurrence(ctx context.Context, occ core.CommitmentOccurrence, runID string, next, now time.Time) error {
+func (s *Store) StartCommitmentOccurrence(ctx context.Context, occ domain.CommitmentOccurrence, runID string, next, now time.Time) error {
 	if runID == "" || now.IsZero() {
 		return errors.New("start commitment requires run_id and now")
 	}
@@ -156,7 +155,7 @@ func (s *Store) StartCommitmentOccurrence(ctx context.Context, occ core.Commitme
 	})
 }
 
-func (s *Store) RetryCommitment(ctx context.Context, occ core.CommitmentOccurrence, next, now time.Time) error {
+func (s *Store) RetryCommitment(ctx context.Context, occ domain.CommitmentOccurrence, next, now time.Time) error {
 	if now.IsZero() || !next.After(now) {
 		return errors.New("retry commitment requires future next and now")
 	}
@@ -170,14 +169,14 @@ func (s *Store) RetryCommitment(ctx context.Context, occ core.CommitmentOccurren
 	})
 }
 
-func (s *Store) ListDueOccurrences(ctx context.Context) ([]core.CommitmentOccurrence, error) {
+func (s *Store) ListDueOccurrences(ctx context.Context) ([]domain.CommitmentOccurrence, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,commitment_id,due_at,state,run_id,evidence_source_id,updated_at FROM commitment_occurrences WHERE state IN ('claimed','due') ORDER BY due_at,id`)
 	if err != nil {
 		return nil, err
 	}
-	out := []core.CommitmentOccurrence{}
+	out := []domain.CommitmentOccurrence{}
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var o core.CommitmentOccurrence
+		var o domain.CommitmentOccurrence
 		var due, updated string
 		if err := scan(&o.ID, &o.CommitmentID, &due, &o.State, &o.RunID, &o.EvidenceSourceID, &updated); err != nil {
 			return err

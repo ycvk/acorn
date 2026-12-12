@@ -169,7 +169,7 @@ type gateFixture struct {
 func newGateFixture(t *testing.T, rules core.ApprovalRules) *gateFixture {
 	t.Helper()
 	f := &gateFixture{store: &approvalTestStore{input: "帮我把购物车里的东西买了"}, reviewer: &fakeReviewer{}, files: &gateFiles{text: map[string]string{}, compiled: map[string]bool{}}}
-	mw, err := newApprovalMiddleware(rules, f.reviewer, describedCalls{}, f.store, f.files)
+	mw, err := newApprovalMiddleware(rules, f.reviewer, describedCalls{}, f.store, f.files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,14 +35,15 @@ func newCompactionMiddleware(ctx context.Context, model einomodel.AgenticModel, 
 	})
 }
 
-// checkedCompactionModel fails a summary that does not have its sections, so
-// the middleware asks again.
+// checkedCompactionModel caps a summary at history.CompactionOutputTokens and
+// fails one that does not have its sections, so the middleware asks again.
 type checkedCompactionModel struct {
 	einomodel.AgenticModel
 }
 
 func (m checkedCompactionModel) Generate(ctx context.Context, input []*schema.AgenticMessage, opts ...einomodel.Option) (*schema.AgenticMessage, error) {
-	reply, err := m.AgenticModel.Generate(ctx, input, opts...)
+	capped := append(append([]einomodel.Option(nil), opts...), einomodel.WithMaxTokens(history.CompactionOutputTokens))
+	reply, err := m.AgenticModel.Generate(ctx, input, capped...)
 	if err != nil {
 		return nil, err
 	}

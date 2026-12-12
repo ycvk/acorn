@@ -188,18 +188,20 @@ func TestSubRunInputCarriesTheBriefAndTheRedo(t *testing.T) {
 	}
 }
 
-// Sub-runs get the tools that look things up or work on the workstation,
-// and none that reach the owner or change Acorn's records. An MCP
-// provider's tools stay out, since its server may ask the owner; a skill
-// package's server tools come with their skill while it stays in the run.
+// Sub-runs get the tools that look things up or work on the workstation and
+// those the extension names, and none that reach the owner or change
+// Acorn's records. An MCP provider's tools stay out, since its server may
+// ask the owner; a skill package's server tools come with their skill while
+// it stays in the run.
 func TestSubRunToolsLeaveOutTheOwnersTools(t *testing.T) {
-	for _, name := range []string{"web_search", "web_fetch", "artifact_read", "shell", "job", "files", "knowledge_read", "knowledge_search", "knowledge_list", "news_search", "feed_discover", "submit"} {
-		if !subRunTool(name) {
+	extension := Extension{SubRunTools: []string{"lookup"}}
+	for _, name := range []string{"web_search", "web_fetch", "artifact_read", "shell", "job", "files", "submit", "lookup"} {
+		if !extension.subRunTool(name) {
 			t.Fatalf("sub-runs lack %s", name)
 		}
 	}
-	for _, name := range []string{"delegate", "notify_owner", "ask_operator", "keep", "think", "recall", "memory_read", "schedule_wake", "settle", "concern", "goal", "follow_up", "send_file", "knowledge_write", "knowledge_edit", "skill_write", "skill_import", "watch_create", "news_source", "news_sections", "show_view", "artifact_write", "artifact_list", "mcp__github__list_issues"} {
-		if subRunTool(name) {
+	for _, name := range []string{"delegate", "ask_operator", "plan", "send_file", "skill_write", "skill_import", "skill_retire", "artifact_write", "artifact_list", "remember", "mcp__github__list_issues"} {
+		if extension.subRunTool(name) {
 			t.Fatalf("sub-runs get %s", name)
 		}
 	}
@@ -254,7 +256,7 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caps, err := buildRunCapabilities(ctx, deps, nil, []core.ToolSpec{submit}, subRunTool)
+	caps, err := buildRunCapabilities(ctx, deps, nil, []core.ToolSpec{submit}, Extension{}.subRunTool)
 	if err != nil {
 		t.Fatal(err)
 	}

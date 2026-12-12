@@ -172,12 +172,15 @@ func TestMemoryWatcherCancelsForeignRunAndPreservesForgetCaller(t *testing.T) {
 }
 
 func TestForgetAcknowledgementRequiresSuccessfulMatchingToolResult(t *testing.T) {
-	success := toolResultMessage(`{"exclusion_version":7,"excluded_record_ids":["record"]}`, "call", "memory_forget")
-	if !memoryForgetConfirmed([]*schema.AgenticMessage{success}, 7) {
+	success := toolResultMessage(`{"exclusion_version":7,"excluded_record_ids":["record"]}`, "call", "forget")
+	if !memoryForgetConfirmed([]*schema.AgenticMessage{success}, 7, "forget") {
 		t.Fatal("successful cancellation outcome missing")
 	}
-	for _, message := range []*schema.AgenticMessage{toolResultMessage("memory exclusions committed; termination unconfirmed", "call", "memory_forget"), toolResultMessage(`{"exclusion_version":6,"excluded_record_ids":["record"]}`, "call", "memory_forget"), toolResultMessage(`{"exclusion_version":7,"excluded_record_ids":["record"]}`, "call", "recall")} {
-		if memoryForgetConfirmed([]*schema.AgenticMessage{message}, 7) {
+	if memoryForgetConfirmed([]*schema.AgenticMessage{success}, 7, "") {
+		t.Fatal("a run without a forget tool acknowledged an exclusion")
+	}
+	for _, message := range []*schema.AgenticMessage{toolResultMessage("memory exclusions committed; termination unconfirmed", "call", "forget"), toolResultMessage(`{"exclusion_version":6,"excluded_record_ids":["record"]}`, "call", "forget"), toolResultMessage(`{"exclusion_version":7,"excluded_record_ids":["record"]}`, "call", "lookup")} {
+		if memoryForgetConfirmed([]*schema.AgenticMessage{message}, 7, "forget") {
 			t.Fatal("unconfirmed cancellation was acknowledged as complete")
 		}
 	}

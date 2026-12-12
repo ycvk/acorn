@@ -1,4 +1,4 @@
-package runtime
+package memory
 
 import (
 	"context"
@@ -11,32 +11,37 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/cloudwego/eino/schema/openai"
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/oak/memory"
 )
+
+// NewChatModel builds the configured model for a call.
+type NewChatModel func(context.Context, *config.Config) (einomodel.AgenticModel, error)
 
 type memoryModel struct {
 	model einomodel.AgenticModel
+	build NewChatModel
 	cfg   *config.Config
 	mu    sync.Mutex
 }
 
-func NewMemoryModel(cfg *config.Config) (memory.Model, error) {
-	if cfg == nil {
-		return nil, errors.New("memory model requires config")
+// NewModel is the configured chat model answering memory calls, built with
+// build on the first call.
+func NewModel(cfg *config.Config, build NewChatModel) (Model, error) {
+	if cfg == nil || build == nil {
+		return nil, errors.New("memory model requires config and a model builder")
 	}
-	return &memoryModel{cfg: cfg}, nil
+	return &memoryModel{cfg: cfg, build: build}, nil
 }
 
-func (m *memoryModel) GenerateMemory(ctx context.Context, instruction, input string, maxOutput int) (memory.Generation, error) {
+func (m *memoryModel) GenerateMemory(ctx context.Context, instruction, input string, maxOutput int) (Generation, error) {
 	if err := m.cfg.ValidateExecutionReady(); err != nil {
-		return memory.Generation{}, err
+		return Generation{}, err
 	}
 	m.mu.Lock()
 	if m.model == nil {
-		model, err := newChatModel(ctx, m.cfg)
+		model, err := m.build(ctx, m.cfg)
 		if err != nil {
 			m.mu.Unlock()
-			return memory.Generation{}, err
+			return Generation{}, err
 		}
 		m.model = model
 	}
@@ -44,13 +49,13 @@ func (m *memoryModel) GenerateMemory(ctx context.Context, instruction, input str
 	m.mu.Unlock()
 	reply, err := model.Generate(ctx, []*schema.AgenticMessage{schema.SystemAgenticMessage(instruction), schema.UserAgenticMessage(input)}, einomodel.WithMaxTokens(maxOutput))
 	if err != nil {
-		return memory.Generation{}, err
+		return Generation{}, err
 	}
 	if reply == nil {
-		return memory.Generation{}, errors.New("memory model returned no message")
+		return Generation{}, errors.New("memory model returned no message")
 	}
 	if reason := outputCutOff(reply.ResponseMeta); reason != "" {
-		return memory.Generation{}, fmt.Errorf("memory model output stopped at the %d-token limit (%s)", maxOutput, reason)
+		return Generation{}, fmt.Errorf("memory model output stopped at the %d-token limit (%s)", maxOutput, reason)
 	}
 	var text strings.Builder
 	for _, block := range reply.ContentBlocks {
@@ -58,7 +63,7 @@ func (m *memoryModel) GenerateMemory(ctx context.Context, instruction, input str
 			text.WriteString(block.AssistantGenText.Text)
 		}
 	}
-	result := memory.Generation{Text: text.String()}
+	result := Generation{Text: text.String()}
 	if reply.ResponseMeta != nil && reply.ResponseMeta.TokenUsage != nil {
 		usage := reply.ResponseMeta.TokenUsage
 		result.InputTokens = usage.PromptTokens

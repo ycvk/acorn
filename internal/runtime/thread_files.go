@@ -29,10 +29,9 @@ type ownerFiles struct {
 	byMessage map[int64][]core.ThreadFile
 	dir       string
 	missing   string
-	// viewNotes say which view and action sent an owner message.
-	viewNotes map[int64]string
-	// storyNotes give the briefing story an owner message was sent from.
-	storyNotes map[int64]string
+	// notes are what the extension tells the model about owner messages, by
+	// message id.
+	notes []map[int64]string
 }
 
 // loadOwnerFiles reads the files the owner sent in the thread and copies
@@ -137,10 +136,14 @@ func readThreadFile(ctx context.Context, files core.ThreadFiles, sessionID, file
 	return data, errors.Join(readErr, content.Close())
 }
 
-// note tells the model what came with an owner message: the view action or
-// briefing story that sent it and the files the owner attached.
+// note tells the model what came with an owner message: the extension's
+// notes on it and the files the owner attached.
 func (o ownerFiles) note(messageID int64) string {
-	return strings.TrimSpace(o.viewNotes[messageID] + "\n" + o.storyNotes[messageID] + "\n" + o.filesNote(messageID))
+	parts := make([]string, 0, len(o.notes)+1)
+	for _, notes := range o.notes {
+		parts = append(parts, notes[messageID])
+	}
+	return strings.TrimSpace(strings.Join(append(parts, o.filesNote(messageID)), "\n"))
 }
 
 // filesNote lists the files the owner sent with a message for the model.

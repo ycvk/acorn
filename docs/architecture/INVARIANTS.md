@@ -15,7 +15,7 @@
 
 ## 运行时与编排
 
-- **每个 run 一个 Eino ChatModelAgent**：`buildAgentRunner` 组装 `adk.TypedRunner[*schema.AgenticMessage]{ChatModelAgent, EnableStreaming, CheckPointStore}`；handlers 依次为 memory visibility → interjection → sub-run reports → patchtoolcalls → summarization → reduction(clear-only) → skill → presence → approval → tool errors；子 run 的 `buildSubRunRunner` 不带 checkpoint store，handlers 依次为 patchtoolcalls → summarization → reduction(clear-only) → skill → approval → tool errors。catalog 里启用的工具从 run 的第一次模型调用起全部在工具列表里，没有按需加载。工具串行执行（`ExecuteSequentially`），普通工具失败与未知工具调用作为模型可见的 tool result 返回。Executor 只负责把 `AgentEvent` 投影成 RunEvent。
+- **每个 run 一个 Eino ChatModelAgent**：`buildAgentRunner` 组装 `adk.TypedRunner[*schema.AgenticMessage]{ChatModelAgent, EnableStreaming, CheckPointStore}`；handlers 依次为 memory visibility → interjection → sub-run reports → patchtoolcalls → summarization → reduction(clear-only) → skill → context → approval → tool errors；子 run 的 `buildSubRunRunner` 不带 checkpoint store，handlers 依次为 patchtoolcalls → summarization → reduction(clear-only) → skill → approval → tool errors。catalog 里启用的工具从 run 的第一次模型调用起全部在工具列表里，没有按需加载。工具串行执行（`ExecuteSequentially`），普通工具失败与未知工具调用作为模型可见的 tool result 返回。Executor 只负责把 `AgentEvent` 投影成 RunEvent。
   - `internal/runtime/agent_test.go`
   - `internal/runtime/events_test.go`
   - `internal/wire/thread_views_e2e_test.go`
@@ -114,19 +114,21 @@
   - `internal/wire/approval_restart_e2e_test.go`
   - `internal/config/config_load_test.go`
 - **Instruction = 称呼 + 内置规则 + 技能说明，人格在每次模型调用的最后**：有称呼时 Instruction 先用一句话说明 owner 是谁；内置 operating rules 说明工作记忆、约定、知识库、审批和工具发现的用法；Eino skill middleware 追加技能说明并提供 `skill` 工具，工具描述列出本 run 可用（eligible）的技能，按名加载正文。人格是 run 开始时的当前人格，每次模型调用都把它作为最后一条消息放在 `<presence>` 之后，不写回 agent state，所以不管前面有多少工具输出和历史，模型动笔前最后读到的都是人格。这些都不参与总结。context 快照记录 skill middleware 追加之后的 Instruction、`<presence>` 与人格。
-  - `internal/runtime/agent_test.go`
-  - `internal/runtime/presence_test.go`
+  - `internal/oak/agent/instruction_test.go`
+  - `internal/runtime/run_context_test.go`
+  - `internal/oak/agent/presence_test.go`
   - `internal/runtime/skill_backend_test.go`
   - `internal/wire/persona_e2e_test.go`
 - **临时上下文有独立预算和来源**：每次模型调用依次追加 `<memory_context>`、`<presence>` 与人格；保存上下文快照及 source/record 引用。近期原文与线程摘要按 token 选择,线程摘要占历史预算的八分之一并限制在 1024 到 8192 token 之间（历史预算不足 8192 时取四分之一、不超过 1024），生成的摘要超过该预算即报错,最终模型输入检查容量。念头、关切和约定按各自生命周期显示。
   - `internal/runtime/memory_visibility_test.go`
-  - `internal/runtime/presence_test.go`
+  - `internal/runtime/run_context_test.go`
+  - `internal/oak/agent/memory_context_test.go`
   - `internal/history/history_test.go`
 - **画像每晚从 owner 的话里整理，每次模型调用都带上**：画像是若干行，每行至少引用一个来源，存在 `portrait_lines` 与 `portrait_line_sources`。wake 调度器每天到夜思时间（不论夜思是否开启）排一次 `portrait` 记忆任务，版本 `day:<本地日期>` 让它一天只排一次；升级到 v35 时 owner 说过话就排一次 `bootstrap`。刷新读当前行、owner 删掉的行、current fact 与 insight、近 30 天 owner 的来源（记忆视图，每条截 400 字，带所在对话的标签，同一对话同一标签），装进一次记忆调用；`day:` 刷新在上次刷新后既没有新来源也没有记录变化时不调用模型，什么都没有时写空画像。模型输出至多 20 行，每行单行、至多 200 字，只能引用给过的标签，全部至多 1024 token，否则任务失败；提交时校验租约与 epoch、每个来源未被整体排除、不含凭据，替换 shown 行，removed 行保留。每次模型调用的 `<memory_context>` 带 shown 行（`owner_portrait`），超预算时先裁 recall 再裁画像尾行。画像的来源不进快照引用：遗忘在同一事务删掉引用被排除来源的行（含 removed），删掉了 shown 行就立即排一次 `forget:<epoch>` 刷新，只经画像见过这些来源的 run 写下的回复与工具结果照常可读；读取时晚于行写入的片段排除同样隐藏该行。v37 迁移删掉此前写进快照引用的画像来源和由它们建的来源链接。owner 经 `PortraitService.Get` 看每行与依据摘录，经 `PortraitService.Remove` 把行标为 removed，之后的刷新不再写它。
   - `internal/store/memory_portrait_test.go`
   - `internal/oak/memory/portrait_test.go`
   - `internal/oak/wake/thinking_test.go`
-  - `internal/runtime/portrait_context_test.go`
+  - `internal/oak/agent/memory_context_test.go`
   - `internal/api/portrait_service_test.go`
 - **事实修订保留历史，来源排除约束所有读取**：精确证据引用、revision CAS、known_at 与 as_of 分离；更正使派生认识待复核。遗忘按独立证据判断：当前 revision 引用被排除来源（整体或片段匹配）的记录，去掉这些证据后仍有未排除的支持证据时写一个新 revision（证据、只由被排除证据提及的实体与别名、根来源重算，reason 为 `evidence excluded by owner`，入队 embed），否则整条排除并沿 derives_from 级联；被剥离的存活记录不级联，其派生认识标 needs_review 并入队 consolidate。旧 revision 仍引用被排除来源，`memoryRevisionVisibility` 让历史读取、向量与别名看不到它；整合经记忆视图读来源，无法把剥离的证据加回来。遗忘事务同时处理来源片段、向量和摘要。run 的回复与工具结果派生自模型读到的来源：本对话的历史、预算内留下的 recall 与本 run 的来源，它们写进快照引用。来源的整体排除传给由它派生的全部来源；片段排除只传给在排除之前读过它的 run 派生的来源，之后写成的派生来源与线程摘要读到的是去掉片段的正文，照常可读。旧 worker、checkpoint 与模型输入受 epoch 约束。确认前等待在排除之前读过被排除内容的在途 run 退出。
   - `internal/store/memory_contract_test.go`
@@ -134,7 +136,7 @@
   - `internal/store/memory_forget_test.go`
   - `internal/store/memory_merge_test.go`
   - `internal/runtime/memory_visibility_test.go`
-  - `internal/runtime/portrait_context_test.go`
+  - `internal/oak/agent/memory_context_test.go`
 - **记忆只读脱敏后的来源**：store 解析来源时有两个视图。记忆视图把 `internal/redact` 识别的凭据替换为 `[REDACTED:<类型>]`，抽取输入、证据校验、召回里的未整理来源、`memory_read` 与 owner 看到的记忆详情都用它；线程视图只应用排除，供线程历史、线程摘要输入与当前输入使用。遗忘的引用在脱敏正文里定位后映射回原文，两个视图排除同一段话，排除范围碰到的凭据整段排除。记录的正文、条件或实体带凭据时以 `ErrMemoryCredential` 拒绝提交。
   - `internal/redact/redact_test.go`
   - `internal/redact/exclude_test.go`
@@ -149,7 +151,7 @@
   - `internal/wire/thread_delete_e2e_test.go`
   - `internal/api/thread_run_service_test.go`
   - `internal/store/memory_state_test.go`
-  - `internal/runtime/concern_work_test.go`
+  - `internal/oak/agent/work_test.go`
   - `internal/workstation/files_test.go`
   - `internal/wire/concern_acceptance_e2e_test.go`
 - **自动抽取只读 owner 的话，insight 需要独立的 owner 证据**：只有 speaker 为 owner 的来源登记 extract 任务；工具结果、watch 条目与笔记 revision 登记为来源供证据引用，不自动抽取，v8 迁移结束此前排队的非 owner 抽取。整合新建或修订 insight 时，其父记录经 `memory_revision_sources` 解析到的根来源中必须有至少两个不同的 owner 来源，否则整批拒绝。
@@ -277,7 +279,7 @@
   - `internal/wire/thread_views_e2e_test.go`
 - **视图动作是 owner 的一条消息，只发一次**：界面经 `RunService.SendViewAction` 只发组件 id、List 里的位置与选中的选项 id，后端从存着的视图解析动作：不是 `Button` 或 `ChoicePicker` 的组件、位置不对、不在声明里的选项、单选时选了多个都以 `views.ErrInvalidAction` 拒绝，动作名、选项文字与 context 都取自视图。登记动作与写 owner 消息在同一事务里，主键是（视图, 组件 id 加位置），重复发不多写消息：消息已有 run 时返回 `domain.ErrViewActionTaken`、不多起 run，消息的 run 没能起来（消息没有 run）时在这条消息上起 run；之后按 owner 发消息的规则起 run，模型在这条消息旁看到视图 id、组件、动作名、选项与 context。`update_view` 只能改本对话的视图，整个视图重新校验，写 `view.updated` 事件，已发的动作保留；删除对话一并删除动作。
   - `internal/oak/views/actions_test.go`
-  - `internal/runtime/view_actions_test.go`
+  - `internal/oak/agent/notes_test.go`
   - `internal/store/thread_views_test.go`
   - `internal/tools/views_tool_test.go`
   - `internal/wire/thread_view_actions_e2e_test.go`
@@ -344,7 +346,7 @@
   - `internal/oak/wake/triggers_test.go`
   - `internal/store/store_skills_test.go`
   - `internal/wire/package_triggers_e2e_test.go`
-  - `internal/runtime/agent_test.go`
+  - `internal/oak/agent/instruction_test.go`
 - **触发器的条目只进跟随它的新闻源**：输出行 `{"item": {...}}` 严格解析（key 与 title 必填，url 为绝对 http(s) 链接，published 为 RFC 3339），同一次输出里 key 不重复。条目作为一次检查写进 kind 为 `trigger`、目标为 `<skill>/<trigger>` 的每个未暂停的新闻源（创建后第一次输出是基线，之后的新 key 才是待报条目），不起 run；有条目而没有源跟随时本次运行失败。`trigger` 类追踪项只能是新闻源，建立时触发器须属于在用技能，不抓取、不在到期检查与早安卡前的刷新里。
   - `internal/skills/manifest_test.go`
   - `internal/oak/wake/triggers_test.go`
@@ -385,11 +387,11 @@
   - `internal/store/store_briefing_pieces_test.go`
   - `internal/api/story_messages_test.go`
   - `internal/api/now_test.go`
-  - `internal/runtime/story_messages_test.go`
+  - `internal/oak/agent/notes_test.go`
 - **从早安卡的事件发出的消息进这件事的对话**：`RunService.SendStoryMessage`（意图 `discuss` 与 `follow`）在同一事务里找这件事最新的对话（没有就新建）、写 owner 消息「展开讲讲：<标题>」或「持续跟进：<标题>」，标题与新对话的标题取最近一份挑中它的早安卡写的标题，没进过早安卡时取事件标题；并登记消息、对话、事件、意图与发消息时的事件快照（板块、标题、摘要、最新进展与至多 10 条最新条目的来源、标题、链接和时间）；之后按 owner 发消息的规则起 run。事件不存在时返回 `domain.ErrNewsStoryNotFound`，对话里有 run 在运行或等待审批时（与 owner 发消息时排队的判断相同）返回 `core.ErrThreadBusy` 且不写消息。请求带界面给的 `client_id`，与消息一同记下；以同一 `client_id` 再问时不写消息，先于忙碌判断回答这条消息：已有 run 时返回它（`Repeat`），run 没能起来时在它上面起 run。模型在这条消息旁看到意图与快照，快照标为外部数据；跟进时要求建一个没有 outcome、以这条消息为来源的关切，复查时间设在第二天开始。事件清理后快照保留；删除对话一并删除这些登记，之后再从事件发消息会新建对话。此刻页的早安卡事件带上这件事的对话与 `following`：那个对话里有可见的 active 或 waiting 关切。
   - `internal/store/store_news_story_messages_test.go`
   - `internal/api/story_messages_test.go`
-  - `internal/runtime/story_messages_test.go`
+  - `internal/oak/agent/notes_test.go`
   - `internal/oak/domain/story_message_test.go`
   - `internal/wire/story_follow_acceptance_e2e_test.go`
 - **新闻条目整理一次，过期只留键**：后台 worker 认领首见于 14 天内、未整理的待报条目（期刊一次一期，其余一批至多 30 条），租约 5 分钟；模型在 `news.daily_tokens` 设置内给每条打 1–5 分并归入新事件或近 72 小时的事件，期刊页拆成带链接的条目（链接按期刊页解析，只接受 http/https），期刊页读不到时这一批失败。回复逐项校验：批里每条恰好打分一次，事件引用有定义，板块存在；提交在同一事务里按认领 token 校验并写分数、事件与条目，条目已被另一批重新认领时提交失败。预算用尽的批延到下一本地日且不计失败次数，调用方停止等待（Acorn 停止或早安卡的追赶超时）中断的批立即放回且不计失败次数，预算调高或取消时当天放回，其他失败第 3 次放弃；放弃之后这个源再没有条目整理成功时计入 System health。首见超过 14 天的条目只留键与状态（记忆来源除外），移出事件，没有条目的事件删除；源里仍在的条目不会作为新条目回来。`news_search` 按板块、关键词（每个词都要出现）与天数（1 到 14）检索事件。

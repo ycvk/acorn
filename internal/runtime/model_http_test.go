@@ -62,7 +62,7 @@ func TestRunDeadlineOptional(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	executor := &Executor{runRuntime: &RunnerFactory{deps: RuntimeDeps{Config: config.DefaultConfig(), MemoryStore: db}}, controller: NewRunController()}
+	executor := &Executor{runRuntime: &RunnerFactory{deps: RuntimeDeps{Config: config.DefaultConfig(), Sources: db}}, controller: NewRunController()}
 	ctx, cancel, err := executor.newManagedRunContext(context.Background(), "run_deadline")
 	if err != nil {
 		t.Fatal(err)

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -18,7 +17,7 @@ type RenderInput struct {
 	Location    *time.Location
 	Wake        string
 	Commitments []domain.Commitment
-	Occurrences []core.CommitmentOccurrence
+	Occurrences []domain.CommitmentOccurrence
 	// FollowUps and Goal are what waits in the run's conversation.
 	FollowUps []domain.FollowUp
 	Goal      *domain.Goal

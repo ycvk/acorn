@@ -16,7 +16,7 @@ import (
 //
 // Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
 // Layer 2: cron, history, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
-// Layer 3: runtime (executor, per-run assembly, middleware, projection)
+// Layer 3: runtime (executor, per-run assembly, middleware, projection), oak/agent (what the product adds to runs)
 // Layer 4: api
 // Layer 5: wire
 // Layer 6: cli
@@ -45,6 +45,7 @@ var layerRank = map[string]int{
 	"settings":    2,
 	"textedit":    2,
 	"review":      2,
+	"agent":       3,
 	"runtime":     3,
 	"api":         4,
 	"wire":        5,
@@ -158,27 +159,28 @@ func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 
 const productPrefix = "github.com/ycvk/acorn/internal/oak/"
 
+const testsOnly = "tests"
+
 // productImportExceptions are the kernel's imports of product packages that
-// the layering has yet to undo, as "importer -> imported" under internal/.
-var productImportExceptions = map[string]bool{
-	"api -> oak/domain":       true,
-	"api -> oak/knowledge":    true,
-	"api -> oak/presence":     true,
-	"api -> oak/settings":     true,
-	"api -> oak/views":        true,
-	"api -> oak/wake":         true,
-	"runtime -> oak/domain":   true,
-	"runtime -> oak/memory":   true,
-	"runtime -> oak/presence": true,
-	"store -> oak/domain":     true,
-	"store -> oak/memory":     true,
-	"store -> oak/settings":   true,
-	"tools -> oak/domain":     true,
-	"tools -> oak/knowledge":  true,
-	"tools -> oak/memory":     true,
-	"tools -> oak/settings":   true,
-	"tools -> oak/views":      true,
-	"tools -> oak/watch":      true,
+// the layering has yet to undo, as "importer -> imported" under internal/;
+// testsOnly marks imports only test files may still make.
+var productImportExceptions = map[string]string{
+	"api -> oak/domain":      "",
+	"api -> oak/knowledge":   testsOnly,
+	"api -> oak/presence":    "",
+	"api -> oak/settings":    "",
+	"api -> oak/views":       "",
+	"api -> oak/wake":        "",
+	"runtime -> oak/domain":  testsOnly,
+	"store -> oak/domain":    "",
+	"store -> oak/memory":    testsOnly,
+	"store -> oak/settings":  testsOnly,
+	"tools -> oak/domain":    "",
+	"tools -> oak/knowledge": "",
+	"tools -> oak/memory":    "",
+	"tools -> oak/settings":  testsOnly,
+	"tools -> oak/views":     "",
+	"tools -> oak/watch":     "",
 }
 
 // TestKernelDoesNotImportProduct keeps the kernel unaware of the product:
@@ -215,7 +217,8 @@ func TestKernelDoesNotImportProduct(t *testing.T) {
 			}
 			pair := importer + " -> " + strings.TrimPrefix(importPath, "github.com/ycvk/acorn/internal/")
 			found[pair] = true
-			if !productImportExceptions[pair] {
+			scope, excepted := productImportExceptions[pair]
+			if !excepted || (scope == testsOnly && !strings.HasSuffix(path, "_test.go")) {
 				t.Errorf("kernel package imports a product package: %s (%s)", pair, filepath.ToSlash(rel))
 			}
 		}

@@ -16,7 +16,7 @@ import (
 )
 
 func buildMemory(ctx context.Context, cfg *config.Config, db *store.Store, owner domain.SettingsReader, clock func() time.Time, rebuild bool) (*memory.Engine, error) {
-	model, err := runtime.NewMemoryModel(cfg)
+	model, err := memory.NewModel(cfg, runtime.NewChatModel)
 	if err != nil {
 		return nil, err
 	}

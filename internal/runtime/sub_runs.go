@@ -52,16 +52,15 @@ Rules:
 
 // subRunTool says whether a sub-run gets a tool of the run's catalog: tools
 // that look things up or work on the workstation, never ones that reach the
-// owner or change Acorn's own records. The MCP providers' tools stay out,
-// since their servers may ask the owner; the tools of skill packages' own
-// servers come with their skills.
-func subRunTool(name string) bool {
+// owner or change Acorn's own records, and those the extension names. The
+// MCP providers' tools stay out, since their servers may ask the owner; the
+// tools of skill packages' own servers come with their skills.
+func (e Extension) subRunTool(name string) bool {
 	switch name {
-	case "web_search", "web_fetch", "artifact_read", "shell", "job", "files",
-		"knowledge_search", "knowledge_read", "knowledge_list", "news_search", "feed_discover", "submit":
+	case "web_search", "web_fetch", "artifact_read", "shell", "job", "files", "submit":
 		return true
 	}
-	return false
+	return slices.Contains(e.SubRunTools, name)
 }
 
 // renderSubRunInput is what a sub-run starts from: its brief, its scratch
@@ -358,7 +357,7 @@ func (e *Executor) runSubRun(runCtx context.Context, sub core.SubRun, input stri
 	if err := e.emitRunStarted(ctx, sub.RunID, input, nil); err != nil {
 		return e.failSetupOrErr(ctx, sub.RunID, err, nil)
 	}
-	runCtx = memoryScope(runCtx, sub.RunID, launch.Autonomous)
+	runCtx = e.runRuntime.deps.Extension.scope(runCtx, sub.RunID, launch.Autonomous)
 	active, err := e.runRuntime.NewSubRun(runCtx, SubRunBuildRequest{RunID: sub.RunID, SessionID: launch.SessionID, Rules: launch.Rules})
 	if err != nil {
 		return e.failSetupOrErr(ctx, sub.RunID, err, nil)

@@ -7,31 +7,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino/adk"
-	einomodel "github.com/cloudwego/eino/components/model"
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/history"
-	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
 // ThreadHistory loads the history of a run's thread through its input;
 // after, when positive, leaves out the messages up to it.
 type ThreadHistory interface {
 	History(ctx context.Context, runID, session string, after, through int64, budget int) (history.History, error)
-}
-
-type MemoryContextService interface {
-	MeterCompaction(einomodel.AgenticModel) einomodel.AgenticModel
-	Recall(context.Context, domain.MemoryQuery) (domain.MemoryRecall, error)
-	RefreshRecall(context.Context, domain.MemoryRecall) (domain.MemoryRecall, error)
 }
 
 // runMemory belongs to one runner attempt. Its epoch is also the checkpoint
@@ -42,16 +34,16 @@ type runMemory struct {
 	history     history.History
 	images      map[int64][]*schema.UserInputImage
 	owner       ownerFiles
-	recall      domain.MemoryRecall
-	budget      int
-	service     MemoryContextService
-	store       domain.MemoryStore
-	runID       string
-	counter     TokenCounter
-	clock       func() time.Time
+	// contexts follow the input of every model call; reserved is the tokens
+	// they keep.
+	contexts []RunContext
+	reserved int
+	store    core.SourceStore
+	runID    string
+	clock    func() time.Time
 }
 
-func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequest, instruction, persona string, catalogTokens int, owner ownerFiles) (*runMemory, error) {
+func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequest, instruction string, location *time.Location, catalogTokens int, owner ownerFiles) (*runMemory, error) {
 	counter, err := NewTokenCounter()
 	if err != nil {
 		return nil, err
@@ -64,12 +56,8 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if err != nil {
 		return nil, err
 	}
-	personaTokens, err := counter.CountText(ctx, persona)
-	if err != nil {
-		return nil, err
-	}
-	available -= instructionTokens + personaTokens + catalogTokens + 512
-	sources, err := deps.MemoryStore.RunMemorySources(ctx, req.RunID)
+	available -= instructionTokens + catalogTokens + 512
+	sources, err := deps.Sources.RunMemorySources(ctx, req.RunID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,15 +82,29 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if err != nil {
 		return nil, err
 	}
+	run := ContextRun{RunID: req.RunID, SessionID: req.SessionID, Wake: req.Wake, Input: current[0].Content, Location: location}
 	for _, file := range owner.byMessage[through] {
 		if file.InlineImage() {
 			inputTokens += core.ImageInputTokens
 		}
+		run.FileNames = append(run.FileNames, file.Name)
 	}
-	memoryBudget := min(memory.ContextTokens, max(256, (available-inputTokens-512)/3))
-	historyBudget := min(available-memoryBudget, max(history.HistoryTokens, inputTokens+128))
-	if historyBudget < 256 || available <= inputTokens+512 {
-		return nil, fmt.Errorf("run input and tools exceed context budget (%d available)", available)
+	run.InputTokens = inputTokens
+	contexts := make([]RunContext, len(deps.Extension.Contexts))
+	reserved, room := 0, available
+	for i := len(contexts) - 1; i >= 0; i-- {
+		room = available - reserved
+		run.Available = room
+		opened, reserve, err := deps.Extension.Contexts[i].Open(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		contexts[i] = opened
+		reserved += reserve
+	}
+	historyBudget := min(available-reserved, max(history.HistoryTokens, inputTokens+128))
+	if historyBudget < 256 {
+		return nil, fmt.Errorf("run input and tools exceed context budget (%d available)", room)
 	}
 	var after int64
 	if req.Standalone {
@@ -116,28 +118,7 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if err != nil {
 		return nil, err
 	}
-	query := current[0].Content
-	// The names of the files the owner sent are part of what they asked about,
-	// and all there is when the message has no text.
-	for _, file := range owner.byMessage[through] {
-		query = strings.TrimSpace(query + "\n" + file.Name)
-	}
-	if req.Wake != "" {
-		query = req.Wake + "\n" + query
-	}
-	// Query input is bounded independently from complete recent history.
-	runes := []rune(query)
-	if len(runes) > 2048 {
-		query = string(runes[:2048])
-	}
-	recall, err := deps.Memory.Recall(ctx, domain.MemoryQuery{Query: query, Mode: "current", Depth: "standard", MaxTokens: memoryBudget})
-	if err != nil {
-		return nil, fmt.Errorf("automatic recall: %w", err)
-	}
-	m := &runMemory{instruction: instruction, history: thread, images: images, owner: owner, recall: recall, budget: memoryBudget, service: deps.Memory, store: deps.MemoryStore, runID: req.RunID, counter: counter, clock: deps.Clock}
-	if recall.Epoch != thread.Epoch {
-		return nil, core.ErrMemoryExcluded
-	}
+	m := &runMemory{instruction: instruction, history: thread, images: images, owner: owner, contexts: contexts, reserved: reserved, store: deps.Sources, runID: req.RunID, clock: deps.Clock}
 	m.epoch.Store(thread.Epoch)
 	if _, err := m.render(ctx); err != nil {
 		return nil, err
@@ -173,97 +154,38 @@ func (m *runMemory) messages() []*schema.AgenticMessage {
 	return messages
 }
 
-func (m *runMemory) render(ctx context.Context) (string, error) {
-	refreshed, err := m.service.RefreshRecall(ctx, m.recall)
-	if err != nil {
-		return "", err
-	}
-	m.recall = refreshed
-	lines, err := m.store.Portrait(ctx)
-	if err != nil {
-		return "", err
-	}
-	var portrait []string
-	for _, line := range lines {
-		if line.State == domain.PortraitLineShown {
-			portrait = append(portrait, line.Content)
-		}
-	}
-	// Publish current-run source IDs for synchronous keep/correct/settle calls.
-	current, err := m.store.RunMemorySources(ctx, m.runID)
-	if err != nil {
-		return "", err
-	}
-	type sourceRef struct {
-		ID      string `json:"id"`
-		Speaker string `json:"speaker"`
-		Tool    string `json:"tool,omitempty"`
-	}
-	refs := make([]sourceRef, 0, len(current))
-	for _, s := range current {
-		refs = append(refs, sourceRef{s.ID, s.Speaker, s.ToolName})
-	}
-	value := struct {
-		Portrait []string            `json:"owner_portrait,omitempty"`
-		Recall   domain.MemoryRecall `json:"recall"`
-		Current  []sourceRef         `json:"current_run_sources"`
-	}{portrait, m.recall, refs}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	for {
-		n, err := m.counter.CountText(ctx, string(data))
+// render renders the run's contexts for the next model call, saving each
+// sourced one as a snapshot with the sources and records it was built from
+// and the thread history the run read.
+func (m *runMemory) render(ctx context.Context) ([]ContextText, error) {
+	epoch := m.epoch.Load()
+	out := make([]ContextText, 0, len(m.contexts))
+	for _, source := range m.contexts {
+		text, err := source.Render(ctx, epoch)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if n <= m.budget {
-			break
+		if text.Sourced {
+			sum := sha256.Sum256([]byte(text.Text))
+			hash := hex.EncodeToString(sum[:])
+			if err := m.store.SaveContextSnapshot(ctx, hash, text.Text); err != nil {
+				return nil, err
+			}
+			sources := append(slices.Clone(m.history.SourceIDs), text.SourceIDs...)
+			if err := m.store.SaveMemorySnapshotRefs(ctx, hash, m.runID, sources, text.RecordIDs, epoch); err != nil {
+				return nil, err
+			}
 		}
-		if len(value.Recall.Hits) > 0 {
-			value.Recall.Hits = value.Recall.Hits[:len(value.Recall.Hits)-1]
-		} else if len(value.Recall.Sources) > 0 {
-			value.Recall.Sources = value.Recall.Sources[:len(value.Recall.Sources)-1]
-		} else if len(value.Portrait) > 0 {
-			value.Portrait = value.Portrait[:len(value.Portrait)-1]
-		} else {
-			return "", fmt.Errorf("memory source references exceed %d-token budget", m.budget)
-		}
-		data, err = json.Marshal(value)
-		if err != nil {
-			return "", err
-		}
+		out = append(out, text)
 	}
-	// The run's replies and tool results derive from what the model reads:
-	// history, the recall kept within budget and the run's own sources.
-	// Forgetting rewrites the portrait itself, so its sources stay out.
-	sourceIDs := append([]string{}, m.history.SourceIDs...)
-	var recordIDs []string
-	for _, hit := range value.Recall.Hits {
-		sourceIDs = append(sourceIDs, hit.Record.SourceIDs...)
-		recordIDs = append(recordIDs, hit.Record.ID)
-	}
-	for _, s := range value.Recall.Sources {
-		sourceIDs = append(sourceIDs, s.ID)
-	}
-	for _, s := range current {
-		sourceIDs = append(sourceIDs, s.ID)
-	}
-	rendered := "<memory_context>\n" + string(data) + "\n</memory_context>"
-	sum := sha256.Sum256([]byte(rendered))
-	hash := hex.EncodeToString(sum[:])
-	if err = m.store.SaveContextSnapshot(ctx, hash, rendered); err != nil {
-		return "", err
-	}
-	if err = m.store.SaveMemorySnapshotRefs(ctx, hash, m.runID, sourceIDs, recordIDs, m.epoch.Load()); err != nil {
-		return "", err
-	}
-	return rendered, nil
+	return out, nil
 }
 
 type memoryVisibilityMiddleware struct {
 	*adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]
 	memory *runMemory
+	// forgetTool is the tool whose result confirms an exclusion.
+	forgetTool string
 }
 
 // The visibility hook precedes Eino summarization. A changed exclusion epoch
@@ -304,15 +226,11 @@ func (m *memoryVisibilityMiddleware) BeforeModelRewriteState(ctx context.Context
 	}
 	// Preserve the verified outcome while removing source-bearing tool history.
 	status := "Cancellation completion is unconfirmed; report that limitation and do not claim full completion."
-	if memoryForgetConfirmed(state.Messages, epoch) {
+	if memoryForgetConfirmed(state.Messages, epoch, m.forgetTool) {
 		status = "Affected executions have stopped; acknowledge the completed memory update."
 	}
 	clone.Messages = append(clone.Messages, schema.UserAgenticMessage(fmt.Sprintf("Memory exclusion version %d is committed. %s Continue from the visible conversation without repeating excluded information.", epoch, status)))
 	return ctx, &clone, nil
-}
-
-func memoryScope(ctx context.Context, runID string, autonomous bool) context.Context {
-	return memory.WithRun(ctx, runID, autonomous)
 }
 
 func (m *memoryVisibilityMiddleware) WrapInvokableToolCall(_ context.Context, next adk.InvokableToolCallEndpoint, _ *adk.ToolContext) (adk.InvokableToolCallEndpoint, error) {
@@ -328,11 +246,16 @@ func (m *memoryVisibilityMiddleware) WrapInvokableToolCall(_ context.Context, ne
 	}, nil
 }
 
-func memoryForgetConfirmed(messages []*schema.AgenticMessage, epoch int64) bool {
+// memoryForgetConfirmed reports whether a successful result of tool in
+// messages confirms the exclusion at epoch.
+func memoryForgetConfirmed(messages []*schema.AgenticMessage, epoch int64, tool string) bool {
+	if tool == "" {
+		return false
+	}
 	for _, message := range messages {
 		for _, block := range message.ContentBlocks {
 			result := block.FunctionToolResult
-			if result == nil || result.Name != "memory_forget" {
+			if result == nil || result.Name != tool {
 				continue
 			}
 			for _, content := range result.Content {

@@ -36,7 +36,6 @@ type approvalStore interface {
 	CreatePendingAction(ctx context.Context, input core.PendingActionInput) (*core.PendingActionRecord, error)
 	AppendEvent(ctx context.Context, runID, kind string, payload any) (core.EventRecord, error)
 	LoadRun(ctx context.Context, runID string) (*core.RunRecord, error)
-	RunWoken(ctx context.Context, runID string) (bool, error)
 	SubRuns(ctx context.Context, parentRunID string) ([]core.SubRun, error)
 }
 
@@ -72,7 +71,9 @@ type approvalMiddleware struct {
 	describe ApprovalDescriber
 	store    approvalStore
 	files    scriptFiles
-	subRun   bool
+	// decides are the tools besides files whose calls the owner decides on.
+	decides map[string]OwnerDecision
+	subRun  bool
 
 	mu    sync.Mutex
 	pages map[pageKey]review.Page
@@ -94,8 +95,9 @@ type approvalRequest struct {
 
 // newApprovalMiddleware builds the gate for one run. A nil reviewer leaves
 // calls no rule settles to run unreviewed; nil files, which is no
-// workstation, leaves no script to read.
-func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, describe ApprovalDescriber, store approvalStore, files scriptFiles) (*approvalMiddleware, error) {
+// workstation, leaves no script to read. decides are the tools besides files
+// the owner decides on.
+func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, describe ApprovalDescriber, store approvalStore, files scriptFiles, decides map[string]OwnerDecision) (*approvalMiddleware, error) {
 	if store == nil || describe == nil {
 		return nil, errors.New("approval middleware requires a store and an approval describer")
 	}
@@ -117,6 +119,7 @@ func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, de
 		describe: describe,
 		store:    store,
 		files:    files,
+		decides:  decides,
 		pages:    map[pageKey]review.Page{},
 	}, nil
 }
@@ -139,20 +142,16 @@ func matchingPattern(patterns []string, name string) string {
 
 // Why a call waits for the owner, as the owner reads it on the approval.
 const (
-	requireReason      = "这个工具在你的「每次等我批准」名单里"
-	reviewReason       = "审查判断这一步需要你确认"
-	ownerDecidesReason = "新闻源进出早安卡由你决定"
-	sectionsReason     = "Acorn 自己提出的早安卡板块改动由你决定"
-	loginFileReason    = "这个文件会随工作机上的每条命令一起执行，改动由你决定"
+	requireReason   = "这个工具在你的「每次等我批准」名单里"
+	reviewReason    = "审查判断这一步需要你确认"
+	loginFileReason = "这个文件会随工作机上的每条命令一起执行，改动由你决定"
 )
 
-// ownerDecides are the tools whose calls wait for the owner unless
-// approval.allow names them: news_source changes which sources the briefing
-// takes, news_sections what its sections are and want when Acorn changes
-// them in a run it woke itself, and files what every later command runs
-// when it writes a file bash runs at login.
-func ownerDecides(name string) bool {
-	return name == "news_source" || name == "news_sections" || name == "files"
+// ownerDecides reports a tool whose calls wait for the owner unless
+// approval.allow names it: files, which changes what every later command
+// runs when it writes a file bash runs at login, and the tools of decides.
+func (m *approvalMiddleware) ownerDecides(name string) bool {
+	return name == "files" || m.decides[name] != nil
 }
 
 // writesSkill reports a tool that stores a revision of a skill: its text and
@@ -186,7 +185,7 @@ func (m *approvalMiddleware) WrapInvokableToolCall(_ context.Context, endpoint a
 		}, nil
 	case required != "":
 		return m.gated(run, tCtx, m.required(tCtx.Name, required)), nil
-	case ownerDecides(tCtx.Name) && !matchesAny(m.rules.Allow, tCtx.Name):
+	case m.ownerDecides(tCtx.Name) && !matchesAny(m.rules.Allow, tCtx.Name):
 		return m.gated(run, tCtx, m.ownerDecision(tCtx.Name)), nil
 	case matchesAny(m.rules.Allow, tCtx.Name) || m.reviewer == nil || !reviewed(tCtx.Name):
 		return run, nil
@@ -212,34 +211,24 @@ func (m *approvalMiddleware) required(toolName, rule string) func(context.Contex
 	}
 }
 
-// ownerDecision returns the check for a tool the owner decides on. A
-// news_sections call waits only when it changes the sections in a run Acorn
-// woke itself; in the owner's conversation the owner asked for it.
+// ownerDecision returns the check for a tool the owner decides on: a files
+// call waits when it changes a file bash runs at login, a call of the tools
+// of decides when its decision gives a reason.
 func (m *approvalMiddleware) ownerDecision(toolName string) func(context.Context, string) (*approvalRequest, error) {
 	return func(ctx context.Context, args string) (*approvalRequest, error) {
-		reason := ownerDecidesReason
-		switch toolName {
-		case "files":
-			if !changesLoginFile(args) {
-				return nil, nil
+		var reason string
+		if toolName == "files" {
+			if changesLoginFile(args) {
+				reason = loginFileReason
 			}
-			reason = loginFileReason
-		case "news_sections":
-			if !changesSections(args) {
-				return nil, nil
+		} else {
+			var err error
+			if reason, err = m.decides[toolName](ctx, args); err != nil {
+				return nil, err
 			}
-			runID := core.CurrentRunID(ctx)
-			if runID == "" {
-				return nil, errors.New("news_sections approval requires a run id in context")
-			}
-			woken, err := m.store.RunWoken(ctx, runID)
-			if err != nil {
-				return nil, fmt.Errorf("news_sections approval: %w", err)
-			}
-			if !woken {
-				return nil, nil
-			}
-			reason = sectionsReason
+		}
+		if reason == "" {
+			return nil, nil
 		}
 		summary, err := m.describe.DescribeApproval(ctx, toolName, args)
 		if err != nil {
@@ -255,14 +244,6 @@ func (m *approvalMiddleware) ownerDecision(toolName string) func(context.Context
 func changesLoginFile(args string) bool {
 	var call tools.FilesInput
 	return json.Unmarshal([]byte(args), &call) == nil && call.Action != "read" && review.LoginFile(call.Path)
-}
-
-// changesSections reports whether a news_sections call would change the
-// sections. The tool rejects arguments it cannot read without changing
-// anything.
-func changesSections(args string) bool {
-	var call struct{ Action string }
-	return json.Unmarshal([]byte(args), &call) == nil && call.Action != "list"
 }
 
 // gated runs check on the first execution; a non-nil request interrupts for

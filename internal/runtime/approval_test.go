@@ -30,7 +30,6 @@ type approvalTestStore struct {
 	events   []string
 	payloads []any
 	input    string
-	woken    bool
 	// subRuns are the sub-runs the run delegated.
 	subRuns []core.SubRun
 }
@@ -43,10 +42,6 @@ func (s *approvalTestStore) SubRuns(context.Context, string) ([]core.SubRun, err
 
 func (s *approvalTestStore) LoadRun(_ context.Context, runID string) (*core.RunRecord, error) {
 	return &core.RunRecord{RunID: runID, Input: s.input}, nil
-}
-
-func (s *approvalTestStore) RunWoken(context.Context, string) (bool, error) {
-	return s.woken, nil
 }
 
 func (s *approvalTestStore) CreatePendingAction(_ context.Context, input core.PendingActionInput) (*core.PendingActionRecord, error) {
@@ -108,7 +103,7 @@ func (t *echoTool) callCount() int {
 func newApprovalTestRunner(t *testing.T, model *scriptedModel, tool *echoTool, store *approvalTestStore, checkpoints adk.CheckPointStore) *adk.TypedRunner[*schema.AgenticMessage] {
 	t.Helper()
 	ctx := context.Background()
-	mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"echo_*"}}, nil, describedCalls{}, store, nil)
+	mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"echo_*"}}, nil, describedCalls{}, store, nil, nil)
 	if err != nil {
 		t.Fatalf("approval middleware: %v", err)
 	}
@@ -256,7 +251,7 @@ func TestApprovalDeclineSkipsCall(t *testing.T) {
 
 func TestApprovalRejectsMalformedPatterns(t *testing.T) {
 	for _, rules := range []core.ApprovalRules{{Require: []string{"["}}, {Block: []string{"["}}, {Allow: []string{"["}}} {
-		if _, err := newApprovalMiddleware(rules, nil, describedCalls{}, &approvalTestStore{}, nil); err == nil {
+		if _, err := newApprovalMiddleware(rules, nil, describedCalls{}, &approvalTestStore{}, nil, nil); err == nil {
 			t.Fatalf("expected malformed pattern in %+v to be rejected", rules)
 		}
 	}
@@ -273,69 +268,6 @@ func assertLastToolMessage(t *testing.T, model *scriptedModel, want string) {
 		}
 	}
 	t.Fatalf("model input has no tool message for call_1: %+v", model.lastInput())
-}
-
-// newsSourceTool stands in for news_source.
-type newsSourceTool struct{ echoTool }
-
-func (t *newsSourceTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{Name: "news_source", Desc: "changes a news source"}, nil
-}
-
-func TestNewsSourceWaitsForTheOwnerUnlessAllowed(t *testing.T) {
-	RegisterTypes()
-	for _, tc := range []struct {
-		name  string
-		rules core.ApprovalRules
-		gated bool
-	}{
-		{name: "no rule", rules: core.ApprovalRules{Require: []string{"skill_*"}}, gated: true},
-		{name: "allowed", rules: core.ApprovalRules{Allow: []string{"news_*"}}, gated: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := core.WithRunID(context.Background(), "run_news")
-			store := &approvalTestStore{}
-			tool := &newsSourceTool{}
-			mw, err := newApprovalMiddleware(tc.rules, nil, describedCalls{}, store, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			model := &scriptedModel{replies: []*schema.AgenticMessage{
-				toolCallReply("call_1", "news_source", `{"action":"promote","id":12,"reason":"一周 40 条，独家 5 条"}`),
-				assistantMessage("done", nil),
-			}}
-			agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
-				Name: "news_source_test", Description: "news source approval", Model: model,
-				ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{Tools: []einotool.BaseTool{tool}, ExecuteSequentially: true}},
-				Handlers:    []adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage]{mw}, MaxIterations: 5,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: true, CheckPointStore: &memoryCheckpointStore{data: map[string][]byte{}}})
-			interrupted, err := drainEvents(t, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("go")}, adk.WithCheckPointID("run_news")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !tc.gated {
-				if interrupted != nil || len(store.actions) != 0 || tool.callCount() != 1 {
-					t.Fatalf("interrupted %v, actions %+v, calls %d", interrupted, store.actions, tool.callCount())
-				}
-				return
-			}
-			if interrupted == nil || len(store.actions) != 1 || store.actions[0].Reason != ownerDecidesReason || tool.callCount() != 0 {
-				t.Fatalf("interrupted %v, actions %+v, calls %d", interrupted, store.actions, tool.callCount())
-			}
-			var payload struct{ Summary, Message string }
-			if err := json.Unmarshal([]byte(store.actions[0].PayloadJSON), &payload); err != nil {
-				t.Fatal(err)
-			}
-			want := `owner decides news_source {"action":"promote","id":12,"reason":"一周 40 条，独家 5 条"}`
-			if payload.Summary != want || payload.Message != want {
-				t.Fatalf("the approval the owner reads = %+v", payload)
-			}
-		})
-	}
 }
 
 // skillTool stands in for a skill tool of that name.
@@ -364,7 +296,7 @@ func TestRequiredSkillWritesWaitWithWhatTheyChange(t *testing.T) {
 		ctx := core.WithRunID(context.Background(), "run_skill")
 		store := &approvalTestStore{}
 		tool := &skillTool{name: toolName}
-		mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"skill_*"}}, nil, describe, store, nil)
+		mw, err := newApprovalMiddleware(core.ApprovalRules{Require: []string{"skill_*"}}, nil, describe, store, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -412,43 +344,50 @@ func TestRequiredSkillWritesWaitWithWhatTheyChange(t *testing.T) {
 	}
 }
 
-// newsSectionsTool stands in for news_sections.
-type newsSectionsTool struct{ echoTool }
+// decidedTool stands in for a tool the owner decides on.
+type decidedTool struct{ echoTool }
 
-func (t *newsSectionsTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{Name: "news_sections", Desc: "changes the briefing's sections"}, nil
+func (t *decidedTool) Info(context.Context) (*schema.ToolInfo, error) {
+	return &schema.ToolInfo{Name: "pick_source", Desc: "picks a source"}, nil
 }
 
-func TestNewsSectionsWaitsOnlyForChangesInRunsAcornWoke(t *testing.T) {
+// A tool the extension leaves to the owner waits with its decision's reason
+// and what it does, unless approval.allow names it or the decision gives no
+// reason; a rule requiring it still wins.
+func TestOwnerDecidedToolsWaitWithTheirReason(t *testing.T) {
 	RegisterTypes()
-	set := `{"action":"set","name":"国际与财经","preference":"1. 大国关系\n2. 小国央行少报","reason":"两次少报"}`
+	decides := map[string]OwnerDecision{"pick_source": func(_ context.Context, args string) (string, error) {
+		if strings.Contains(args, "list") {
+			return "", nil
+		}
+		return "the owner picks the sources", nil
+	}}
+	pick := `{"action":"pick","id":12}`
 	for _, tc := range []struct {
-		name  string
-		woken bool
-		args  string
-		rules core.ApprovalRules
-		gated bool
+		name   string
+		args   string
+		rules  core.ApprovalRules
+		reason string
 	}{
-		{name: "the owner's conversation", args: set, gated: false},
-		{name: "night reflection", woken: true, args: set, gated: true},
-		{name: "night reflection lists", woken: true, args: `{"action":"list"}`, gated: false},
-		{name: "night reflection allowed", woken: true, args: set, rules: core.ApprovalRules{Allow: []string{"news_sections"}}, gated: false},
-		{name: "required in the owner's conversation", args: set, rules: core.ApprovalRules{Require: []string{"news_*"}}, gated: true},
+		{name: "no rule", args: pick, rules: core.ApprovalRules{Require: []string{"skill_*"}}, reason: "the owner picks the sources"},
+		{name: "allowed", args: pick, rules: core.ApprovalRules{Allow: []string{"pick_*"}}},
+		{name: "no reason", args: `{"action":"list"}`},
+		{name: "required", args: pick, rules: core.ApprovalRules{Require: []string{"pick_*"}}, reason: requireReason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := core.WithRunID(context.Background(), "run_sections")
-			store := &approvalTestStore{woken: tc.woken}
-			tool := &newsSectionsTool{}
-			mw, err := newApprovalMiddleware(tc.rules, nil, describedCalls{}, store, nil)
+			ctx := core.WithRunID(context.Background(), "run_pick")
+			store := &approvalTestStore{}
+			tool := &decidedTool{}
+			mw, err := newApprovalMiddleware(tc.rules, nil, describedCalls{}, store, nil, decides)
 			if err != nil {
 				t.Fatal(err)
 			}
 			model := &scriptedModel{replies: []*schema.AgenticMessage{
-				toolCallReply("call_1", "news_sections", tc.args),
+				toolCallReply("call_1", "pick_source", tc.args),
 				assistantMessage("done", nil),
 			}}
 			agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
-				Name: "news_sections_test", Description: "news sections approval", Model: model,
+				Name: "pick_source_test", Description: "owner decided approval", Model: model,
 				ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{Tools: []einotool.BaseTool{tool}, ExecuteSequentially: true}},
 				Handlers:    []adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage]{mw}, MaxIterations: 5,
 			})
@@ -456,25 +395,28 @@ func TestNewsSectionsWaitsOnlyForChangesInRunsAcornWoke(t *testing.T) {
 				t.Fatal(err)
 			}
 			runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: true, CheckPointStore: &memoryCheckpointStore{data: map[string][]byte{}}})
-			interrupted, err := drainEvents(t, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("go")}, adk.WithCheckPointID("run_sections")))
+			interrupted, err := drainEvents(t, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("go")}, adk.WithCheckPointID("run_pick")))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !tc.gated {
+			if tc.reason == "" {
 				if interrupted != nil || len(store.actions) != 0 || tool.callCount() != 1 {
 					t.Fatalf("interrupted %v, actions %+v, calls %d", interrupted, store.actions, tool.callCount())
 				}
 				return
 			}
-			if interrupted == nil || len(store.actions) != 1 || tool.callCount() != 0 {
+			if interrupted == nil || len(store.actions) != 1 || store.actions[0].Reason != tc.reason || tool.callCount() != 0 {
 				t.Fatalf("interrupted %v, actions %+v, calls %d", interrupted, store.actions, tool.callCount())
 			}
-			want := sectionsReason
-			if len(tc.rules.Require) > 0 {
-				want = requireReason
+			if tc.reason == requireReason {
+				return
 			}
-			if store.actions[0].Reason != want {
-				t.Fatalf("reason = %q, want %q", store.actions[0].Reason, want)
+			var payload struct{ Summary, Message string }
+			if err := json.Unmarshal([]byte(store.actions[0].PayloadJSON), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if want := "owner decides pick_source " + tc.args; payload.Summary != want || payload.Message != want {
+				t.Fatalf("the approval the owner reads = %+v", payload)
 			}
 		})
 	}

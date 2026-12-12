@@ -9,7 +9,6 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/tools"
 )
@@ -40,16 +39,6 @@ type RuntimeStore interface {
 	core.ArtifactStore
 }
 
-// PersonaReader reads the owner's current persona.
-type PersonaReader interface {
-	Persona(ctx context.Context) (domain.PersonaRevision, error)
-}
-
-// OwnerReader reads what Acorn calls the owner.
-type OwnerReader interface {
-	OwnerName(ctx context.Context) (domain.OwnerName, error)
-}
-
 // SkillLibrary reads the skills in use, puts their files where the agent
 // runs them and has their MCP servers run there.
 type SkillLibrary interface {
@@ -68,26 +57,16 @@ type SkillServerHost interface {
 type RuntimeDeps struct {
 	Config          *config.Config
 	Store           RuntimeStore
-	Persona         PersonaReader
-	Owner           OwnerReader
 	Skills          SkillLibrary
 	SkillPackages   skills.PackageHost
 	SkillServers    SkillServerHost
 	ArtifactService core.ArtifactService
 	ToolRegistry    core.ToolRegistry
-	MemoryStore     domain.MemoryStore
-	Memory          MemoryContextService
+	Sources         core.SourceStore
 	History         ThreadHistory
-	Commitments     domain.CommitmentStore
-	FollowUps       domain.FollowUpStore
-	Goals           domain.GoalStore
 	Files           core.ThreadFiles
-	Views           ThreadViewLister
-	Stories         domain.StoryMessageLister
-	// Uploads, Work and SkillServers are nil when no workstation is
-	// configured.
+	// Uploads and SkillServers are nil when no workstation is configured.
 	Uploads     UploadHost
-	Work        WorkHost
 	Workstation tools.WorkstationToolsConfig
 	// Reviewer judges calls the approval rules leave open; nil turns review off.
 	Reviewer ActionReviewer
@@ -96,4 +75,6 @@ type RuntimeDeps struct {
 	Clock     func() time.Time
 	// Settings gives each run the owner's time zone and approval rules.
 	Settings core.RunSettingsReader
+	// Extension is what the product adds to every run.
+	Extension Extension
 }

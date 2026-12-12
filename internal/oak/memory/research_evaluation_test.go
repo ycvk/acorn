@@ -237,7 +237,7 @@ func TestMemoryLongitudinalResearch(t *testing.T) {
 		t.Fatal("ACORN_MEMORY_RESEARCH_SPLIT must name a frozen fixture split")
 	}
 	ctx := context.Background()
-	inner, err := runtime.NewMemoryModel(cfg)
+	inner, err := memory.NewModel(cfg, runtime.NewChatModel)
 	if err != nil {
 		t.Fatal(err)
 	}
