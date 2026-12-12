@@ -24,11 +24,11 @@ const skillSystemPrompt = `Skills are written procedures for recurring kinds of 
 const skillContentFormat = "Skill %s, revision %d.\n\n%s"
 
 // skillFilesFormat tells where a loaded skill's files are.
-const skillFilesFormat = "Skill %s, revision %d. Its files are in %s on your workstation: %s. Paths in the skill are relative to that directory; read them with files and run scripts with shell.\n\n%s"
+const skillFilesFormat = "Skill %s, revision %d. Its files are in %s: %s. Paths in the skill are relative to that directory; read them with files and run scripts with shell.\n\n%s"
 
 // skillToolsFormat is skillFilesFormat for a skill whose package runs an MCP
 // server.
-const skillToolsFormat = "Skill %s, revision %d. Its files are in %s on your workstation: %s. Paths in the skill are relative to that directory; read them with files and run scripts with shell. Its package's MCP server gives you the tools named %s*.\n\n%s"
+const skillToolsFormat = "Skill %s, revision %d. Its files are in %s: %s. Paths in the skill are relative to that directory; read them with files and run scripts with shell. Its package's MCP server gives you the tools named %s*.\n\n%s"
 
 // skillBackend serves the run's eligible skills to the Eino skill middleware.
 type skillBackend struct {
@@ -57,7 +57,7 @@ func (b *skillBackend) List(context.Context) ([]skill.FrontMatter, error) {
 func (b *skillBackend) Get(_ context.Context, name string) (skill.Skill, error) {
 	view, ok := b.byName[strings.TrimSpace(name)]
 	if !ok {
-		return skill.Skill{}, fmt.Errorf("skill %q is not available in this run. A run keeps the skills it started with: a skill written or imported during the run, and its files on the workstation, come with the next run; use a name from the skill tool's list", name)
+		return skill.Skill{}, fmt.Errorf("skill %q is not available in this run. A run keeps the skills it started with: a skill written or imported during the run, and its files, come with the next run; use a name from the skill tool's list", name)
 	}
 	return skill.Skill{FrontMatter: skill.FrontMatter{Name: view.Name, Description: view.Description}, Content: view.Markdown}, nil
 }

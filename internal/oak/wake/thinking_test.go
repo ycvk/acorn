@@ -142,7 +142,7 @@ func TestWanderWorksTowardAConcernsOutcome(t *testing.T) {
 	a = h.reviseConcern(t, a, "列完了 v1.4 的变更", h.now.Add(-2*time.Hour))
 	b := h.concernIn(t, "thread_b", "跟进 B 项目", h.now.Add(-time.Hour))
 	h.wanderAt(t, 0, 10)
-	want := "thread_a|idle thought 2026-10-05 10:00|[wander 2026-10-05 10:00] Advance concern " + a.ID + " rev 2 [active]: 整理 A 项目的版本变化\nOutcome: 一份 Markdown，列出 v1.4 到 v1.7 的不兼容变更和升级步骤\nLatest reason: 列完了 v1.4 的变更\nReview at: 2026-10-05 09:30\nWork directory: ~/work/" + a.ID + "/ on your workstation\n"
+	want := "thread_a|idle thought 2026-10-05 10:00|[wander 2026-10-05 10:00] Advance concern " + a.ID + " rev 2 [active]: 整理 A 项目的版本变化\nOutcome: 一份 Markdown，列出 v1.4 到 v1.7 的不兼容变更和升级步骤\nLatest reason: 列完了 v1.4 的变更\nReview at: 2026-10-05 09:30\nWork directory: /acorn/local/work/" + a.ID + "/\n"
 	if len(h.runs.starts) != 1 || !strings.HasPrefix(h.runs.starts[0], want) || !strings.Contains(h.runs.starts[0], "deliver it in this conversation, notify the owner once and set the concern to waiting; only the owner's confirmation resolves it") {
 		t.Fatalf("slot of a concern with an outcome = %q", h.runs.starts)
 	}

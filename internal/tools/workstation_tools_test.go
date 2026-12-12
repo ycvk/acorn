@@ -26,6 +26,7 @@ func workstationSpecs(t *testing.T) map[string]core.ToolSpec {
 // store; send_file runs as run_send in thread thread_send.
 func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.ToolSpec, *store.Store) {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	client, err := local.New(local.Config{Dir: t.TempDir(), Supervisor: local.NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.Too
 		t.Fatal(err)
 	}
 	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{
-		Service: client, Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
+		Service: client, Home: client.Home(), Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
 		MaxOutputBytes: 4096, MaxSendBytes: maxSend,
 	})
 	if err != nil {

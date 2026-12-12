@@ -23,9 +23,10 @@ import (
 
 // A job is a shell command the host keeps running past the call that started
 // it. Its record and its whole output, stdout and stderr interleaved, live
-// under ~/.jobs/<id>/, where the agent can also read them with its own tools.
+// under jobs/<id>/ in the host's directory, where the agent can also read
+// them with its own tools.
 const (
-	jobsDirName = ".jobs"
+	jobsDirName = "jobs"
 	// MaxJobWaitSeconds bounds how long starting a job waits for it to end.
 	MaxJobWaitSeconds = 600
 	// MaxJobSeconds is how long a job may run before it is stopped.
@@ -113,8 +114,7 @@ type JobFind struct {
 const MaxJobFindText = 1024
 
 type jobs struct {
-	dir  string
-	home string
+	dir string
 
 	mu   sync.Mutex
 	live map[string]*liveJob
@@ -128,15 +128,15 @@ type liveJob struct {
 	stopNote string
 }
 
-// newJobs opens the jobs under home. Jobs recorded as running belong to a
-// host that has since restarted and are marked lost; jobs that ended more
-// than jobRetention ago are removed.
-func newJobs(home string) (*jobs, error) {
-	dir := filepath.Join(home, jobsDirName)
+// newJobs opens the jobs under root. Jobs recorded as running belong to an
+// Acorn that has since quit and are marked lost; jobs that ended more than
+// jobRetention ago are removed.
+func newJobs(root string) (*jobs, error) {
+	dir := filepath.Join(root, jobsDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create jobs directory: %w", err)
 	}
-	j := &jobs{dir: dir, home: home, live: map[string]*liveJob{}}
+	j := &jobs{dir: dir, live: map[string]*liveJob{}}
 	all, err := j.records()
 	if err != nil {
 		return nil, err
@@ -146,7 +146,7 @@ func newJobs(home string) (*jobs, error) {
 		if job.State != JobRunning {
 			continue
 		}
-		job.State, job.EndedAt, job.Note = JobLost, &now, "the host restarted while it ran"
+		job.State, job.EndedAt, job.Note = JobLost, &now, "Acorn quit while it ran"
 		if err := j.save(job); err != nil {
 			return nil, err
 		}
@@ -154,8 +154,9 @@ func newJobs(home string) (*jobs, error) {
 	return j, j.prune(now)
 }
 
-// start launches a job and waits up to req.WaitSeconds for it to end.
-func (j *jobs) start(ctx context.Context, req JobStartRequest, dir string) (JobResult, error) {
+// start launches a job in dir with env and waits up to req.WaitSeconds for
+// it to end.
+func (j *jobs) start(ctx context.Context, req JobStartRequest, dir string, env []string) (JobResult, error) {
 	id, err := newJobID()
 	if err != nil {
 		return JobResult{}, err
@@ -170,7 +171,7 @@ func (j *jobs) start(ctx context.Context, req JobStartRequest, dir string) (JobR
 	}
 	output := &cappedFile{file: file, limit: MaxJobOutputBytes}
 	// The job outlives the request that started it.
-	cmd := shellCommand(context.WithoutCancel(ctx), j.home, req.Command, dir, nil)
+	cmd := shellCommand(context.WithoutCancel(ctx), req.Command, dir, env)
 	cmd.Stdout, cmd.Stderr = output, output
 	job := Job{ID: id, Command: req.Command, Dir: dir, State: JobRunning, StartedAt: time.Now().UTC(), OutputPath: file.Name()}
 	if err := j.save(job); err != nil {
@@ -624,7 +625,7 @@ func (h *Host) StartJob(ctx context.Context, req JobStartRequest) (JobResult, er
 	case req.MaxOutputBytes < 2 || req.MaxOutputBytes > MaxOutputBytes:
 		return JobResult{}, fmt.Errorf("max_output_bytes must be between 2 and %d", MaxOutputBytes)
 	}
-	return h.jobs.start(ctx, req, h.resolve(req.Dir))
+	return h.jobs.start(ctx, req, h.resolve(req.Dir), h.childEnv(nil))
 }
 
 // Jobs lists the newest jobs first.

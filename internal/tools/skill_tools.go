@@ -63,7 +63,7 @@ type SkillRetireInput struct {
 
 // SkillInspectInput is the input of skill_inspect.
 type SkillInspectInput struct {
-	Path string `json:"path" jsonschema_description:"A skill directory or .zip on the workstation, absolute or relative to the home directory."`
+	Path string `json:"path" jsonschema_description:"A skill directory or .zip: absolute, starting with ~ for the owner's home directory, or relative to the directory commands start in."`
 }
 
 // SkillImportInput is the input of skill_import.
@@ -86,7 +86,7 @@ type SkillWriteOutput struct {
 
 // skillTakesEffect says that a run keeps the skills, and their files on the
 // workstation, as they were when it started.
-const skillTakesEffect = "Runs that start from now on use this revision. This run keeps the skills it started with: the skill tool loads them as they were, and their files on the workstation stay as they were."
+const skillTakesEffect = "Runs that start from now on use this revision. This run keeps the skills it started with: the skill tool loads them as they were, and their files stay as they were."
 
 // SkillInspectOutput describes a package ready for skill_import.
 type SkillInspectOutput struct {
@@ -148,7 +148,7 @@ func buildSkillRetireTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 
 func buildSkillInspectTool(deps SkillToolDeps) (einotool.BaseTool, error) {
 	return LocalTool("skill_inspect",
-		"Check a skill package in the Agent Skills format, a directory or .zip with a SKILL.md, that you downloaded or wrote on the workstation. It reports the skill and the sha256 that skill_import takes. Read the package's SKILL.md and scripts before importing it.",
+		"Check a skill package in the Agent Skills format, a directory or .zip with a SKILL.md, that you downloaded or wrote. It reports the skill and the sha256 that skill_import takes. Read the package's SKILL.md and scripts before importing it.",
 		func(ctx context.Context, input SkillInspectInput) (SkillInspectOutput, error) {
 			entries, err := deps.Packages.ReadPackage(ctx, input.Path)
 			if err != nil {

@@ -25,6 +25,7 @@ var followUpNow = time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
 // calls in run run_send of thread thread_send.
 func followUpSpecs(t *testing.T) (map[string]core.ToolSpec, *store.Store) {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	client, err := local.New(local.Config{Dir: t.TempDir(), Supervisor: local.NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +40,7 @@ func followUpSpecs(t *testing.T) (map[string]core.ToolSpec, *store.Store) {
 		t.Fatal(err)
 	}
 	bridge := fixedArtifactContext{runID: "run_send", sessionID: "thread_send"}
-	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{Service: client, Files: db, Context: bridge, MaxOutputBytes: 4096, MaxSendBytes: 1 << 20})
+	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{Service: client, Home: client.Home(), Files: db, Context: bridge, MaxOutputBytes: 4096, MaxSendBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}

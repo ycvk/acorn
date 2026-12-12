@@ -37,6 +37,8 @@ const stdioProtocolVersion = "2025-11-25"
 type mcpHost struct {
 	home string
 	sup  *Supervisor
+	// env is the environment of a server with the variables given added.
+	env  func(map[string]string) []string
 	ctx  context.Context
 	stop context.CancelFunc
 
@@ -44,9 +46,9 @@ type mcpHost struct {
 	servers map[string]*mcpServer
 }
 
-func newMCPHost(home string, sup *Supervisor) *mcpHost {
+func newMCPHost(home string, sup *Supervisor, env func(map[string]string) []string) *mcpHost {
 	ctx, stop := context.WithCancel(context.Background())
-	return &mcpHost{home: home, sup: sup, ctx: ctx, stop: stop, servers: map[string]*mcpServer{}}
+	return &mcpHost{home: home, sup: sup, env: env, ctx: ctx, stop: stop, servers: map[string]*mcpServer{}}
 }
 
 // mcpServer is one package's server: the process the supervisor keeps
@@ -174,7 +176,7 @@ func (h *mcpHost) attempt(ctx context.Context, srv *mcpServer, spec skills.MCPSe
 	defer stop()
 	cmd := h.sup.Command(attemptCtx, server.Command, server.Args...)
 	cmd.Dir = dir
-	cmd.Env = childEnv(h.home, spec.Env)
+	cmd.Env = h.env(spec.Env)
 	cmd.Stderr = h.sup.Lines("mcp:" + spec.Name)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

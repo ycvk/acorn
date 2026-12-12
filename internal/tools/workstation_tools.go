@@ -32,9 +32,11 @@ type WorkstationService interface {
 }
 
 // WorkstationToolsConfig carries the host behind shell, job, files and
-// send_file and the thread files send_file stores into.
+// send_file and the thread files send_file stores into. Home is the
+// directory commands start in and relative paths resolve in.
 type WorkstationToolsConfig struct {
 	Service        WorkstationService
+	Home           string
 	Files          core.ThreadFiles
 	Context        core.ToolCallContextBridge
 	MaxOutputBytes int
@@ -46,8 +48,8 @@ type WorkstationToolsConfig struct {
 const defaultShellWaitSeconds = 120
 
 type ShellInput struct {
-	Command     string `json:"command" jsonschema:"required" jsonschema_description:"Bash command line to run. It runs in a login shell as the agent user."`
-	Dir         string `json:"dir,omitempty" jsonschema_description:"Working directory, absolute or relative to the home directory. Defaults to the home directory."`
+	Command     string `json:"command" jsonschema:"required" jsonschema_description:"Bash command line to run, as the owner's own user."`
+	Dir         string `json:"dir,omitempty" jsonschema_description:"Working directory: absolute, starting with ~ for the owner's home directory, or relative to the directory commands start in. Defaults to that directory."`
 	WaitSeconds *int   `json:"wait_seconds,omitempty" jsonschema_description:"Seconds to wait for the command to end, 0 to 600; defaults to 120. Give 0 to start long work, such as a download or a build, and come back to it."`
 }
 
@@ -94,7 +96,7 @@ type JobToolOutput struct {
 
 type FilesInput struct {
 	Action  string     `json:"action" jsonschema:"required,enum=read,enum=write,enum=edit" jsonschema_description:"read returns a text file; write creates or replaces one, creating parent directories; edit changes parts of an existing one and leaves the rest as it is."`
-	Path    string     `json:"path" jsonschema:"required" jsonschema_description:"File path, absolute or relative to the home directory."`
+	Path    string     `json:"path" jsonschema:"required" jsonschema_description:"File path: absolute, starting with ~ for the owner's home directory, or relative to the directory commands start in."`
 	Content string     `json:"content,omitempty" jsonschema_description:"Full file content for write."`
 	Edits   []TextEdit `json:"edits,omitempty" jsonschema_description:"For edit: the changes, all made against the file as it is now. Each old text must occur exactly once in the file, and edits must not overlap; either all apply or none does."`
 }
@@ -137,7 +139,7 @@ func TextEdits(edits []TextEdit) []textedit.Edit {
 }
 
 type SendFileInput struct {
-	Path string `json:"path" jsonschema:"required" jsonschema_description:"File on your workstation, absolute or relative to the home directory."`
+	Path string `json:"path" jsonschema:"required" jsonschema_description:"File to send: absolute, starting with ~ for the owner's home directory, or relative to the directory commands start in."`
 	Name string `json:"name,omitempty" jsonschema_description:"Name the owner sees, such as 红楼梦.epub. Defaults to the file's own name."`
 }
 
@@ -167,6 +169,9 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 	if cfg.MaxOutputBytes < 1 || cfg.MaxSendBytes < 1 {
 		return nil, errors.New("workstation tools need a positive MaxOutputBytes and MaxSendBytes")
 	}
+	if cfg.Home == "" {
+		return nil, errors.New("workstation tools need the directory commands start in")
+	}
 	if cfg.Files == nil || cfg.Context == nil {
 		return nil, errors.New("workstation tools need thread files and the tool call context")
 	}
@@ -190,9 +195,9 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 }
 
 func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Run a bash command on your own Linux workstation (Debian, user agent with passwordless sudo, internet access). Files under the home directory persist; system packages installed with apt are lost when the workstation is rebuilt. "+
+	description := fmt.Sprintf("Run a bash command on the owner's Mac, as the owner's own user, with the programs the owner installed, such as git and gh. Commands start in %s unless dir says otherwise; ~ is the owner's home directory. "+
 		"Every command runs as a job: shell waits up to wait_seconds for it, and a command still running then keeps running in the background, for up to %d hours, with its job_id. "+
-		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", local.MaxJobSeconds/3600)
+		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", cfg.Home, local.MaxJobSeconds/3600)
 	return LocalTool("shell", description, func(ctx context.Context, input ShellInput) (ShellOutput, error) {
 		if strings.TrimSpace(input.Command) == "" {
 			return ShellOutput{}, errors.New("shell: command is required")
@@ -232,7 +237,7 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 }
 
 func buildJobTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Check on the jobs shell started on your workstation: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when the workstation restarted.", cfg.MaxOutputBytes)
+	description := fmt.Sprintf("Check on the jobs shell started: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when Acorn quit while it ran.", cfg.MaxOutputBytes)
 	return LocalTool("job", description, func(ctx context.Context, input JobInput) (JobToolOutput, error) {
 		if input.Action != "list" && strings.TrimSpace(input.JobID) == "" {
 			return JobToolOutput{}, fmt.Errorf("job: job_id is required for %s", input.Action)
@@ -280,7 +285,7 @@ func jobView(job local.Job) JobView {
 }
 
 func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on your workstation. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.MaxOutputBytes)
+	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on the owner's Mac. Relative paths are in %s; ~ is the owner's home directory. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.Home, cfg.MaxOutputBytes)
 	return LocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
 		switch input.Action {
 		case "read":
@@ -308,7 +313,7 @@ func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 }
 
 func buildSendFileTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Send the owner a file from your workstation, such as a book or document you downloaded or a file you made. It appears under your reply in this conversation, where the owner can open it or save it to their phone; images show inline. Files are at most %d MiB. Say in your reply what you sent.", cfg.MaxSendBytes>>20)
+	description := fmt.Sprintf("Send the owner a file from the owner's Mac, such as a book or document you downloaded or a file you made. It appears under your reply in this conversation, where the owner can open or save it; images show inline. Files are at most %d MiB. Say in your reply what you sent.", cfg.MaxSendBytes>>20)
 	return LocalTool("send_file", description, func(ctx context.Context, input SendFileInput) (SendFileOutput, error) {
 		if strings.TrimSpace(input.Path) == "" {
 			return SendFileOutput{}, errors.New("send_file: path is required")

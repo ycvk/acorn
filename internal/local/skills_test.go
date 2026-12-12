@@ -11,7 +11,7 @@ import (
 )
 
 func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	ctx := t.Context()
 	files := []core.SkillFile{
 		{Path: "scripts/run.sh", Content: []byte("#!/bin/sh\necho hi\n")},
@@ -24,10 +24,10 @@ func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir != filepath.Join(home, "skills") || held["pdf"] != "hash-1" || len(held) != 1 {
+	if dir != filepath.Join(client.Dir(), "skills") || held["pdf"] != "hash-1" || len(held) != 1 {
 		t.Fatalf("dir = %s held = %v", dir, held)
 	}
-	root := filepath.Join(home, "skills", "pdf")
+	root := filepath.Join(client.Dir(), "skills", "pdf")
 	if got, err := os.ReadFile(filepath.Join(root, "SKILL.md")); err != nil || !strings.Contains(string(got), "name: pdf") {
 		t.Fatalf("SKILL.md = %q err = %v", got, err)
 	}
@@ -48,12 +48,12 @@ func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "scripts")); !os.IsNotExist(err) {
 		t.Fatalf("replaced package kept the old scripts: %v", err)
 	}
-	entries, err := os.ReadDir(filepath.Join(home, "skills"))
+	entries, err := os.ReadDir(filepath.Join(client.Dir(), "skills"))
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("skills dir entries = %v err = %v", entries, err)
 	}
 
-	if err := os.MkdirAll(filepath.Join(home, "skills", "mine"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(client.Dir(), "skills", "mine"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.DeleteSkillPackage(ctx, "mine"); err == nil {
@@ -68,7 +68,7 @@ func TestSkillPackagesAreWrittenReplacedAndDeleted(t *testing.T) {
 }
 
 func TestSkillPackagePutRejectsPathsOutsideThePackage(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	for _, p := range []string{"../escape.md", "/etc/passwd", "a/../../b", "SKILL.md", packageMarker, "a\\b"} {
 		err := client.PutSkillPackage(t.Context(), "bad", "hash", "---\nname: bad\n---\nx\n", []core.SkillFile{{Path: p, Content: []byte("x")}})
 		if err == nil || !strings.Contains(err.Error(), "invalid package file path") {
@@ -78,15 +78,15 @@ func TestSkillPackagePutRejectsPathsOutsideThePackage(t *testing.T) {
 	if err := client.PutSkillPackage(t.Context(), "Bad_Name", "hash", "x", nil); err == nil || !strings.Contains(err.Error(), "invalid skill name") {
 		t.Fatalf("bad name err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "escape.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(client.Dir(), "escape.md")); !os.IsNotExist(err) {
 		t.Fatalf("escape.md exists: %v", err)
 	}
 }
 
 func TestSkillPackageDeleteRejectsANameTooLongForASkill(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	name := strings.Repeat("a", 65)
-	dir := filepath.Join(home, skillsDir, name)
+	dir := filepath.Join(client.Dir(), skillsDir, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

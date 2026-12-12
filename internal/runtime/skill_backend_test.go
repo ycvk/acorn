@@ -38,7 +38,7 @@ func TestSkillBackendServesEligibleSkills(t *testing.T) {
 	}
 	// A skill written during the run is not in its snapshot: the run is
 	// told it comes with the next run, where an agent once kept retrying.
-	if _, err := backend.Get(ctx, "lookingin-bpp-affinity"); err == nil || !strings.Contains(err.Error(), `skill "lookingin-bpp-affinity" is not available in this run. A run keeps the skills it started with: a skill written or imported during the run, and its files on the workstation, come with the next run; use a name from the skill tool's list`) {
+	if _, err := backend.Get(ctx, "lookingin-bpp-affinity"); err == nil || !strings.Contains(err.Error(), `skill "lookingin-bpp-affinity" is not available in this run. A run keeps the skills it started with: a skill written or imported during the run, and its files, come with the next run; use a name from the skill tool's list`) {
 		t.Fatalf("a skill this run did not start with = %v", err)
 	}
 	pdf, err := backend.Get(ctx, "pdf")
@@ -46,7 +46,7 @@ func TestSkillBackendServesEligibleSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, err := backend.content(ctx, pdf, "")
-	if err != nil || !strings.Contains(content, "Skill pdf, revision 2. Its files are in /home/agent/skills/pdf on your workstation: references/forms.md, scripts/fill.py.") || !strings.HasSuffix(content, "Run scripts/fill.py.\n") {
+	if err != nil || !strings.Contains(content, "Skill pdf, revision 2. Its files are in /home/agent/skills/pdf: references/forms.md, scripts/fill.py.") || !strings.HasSuffix(content, "Run scripts/fill.py.\n") {
 		t.Fatalf("pdf content = %q, %v", content, err)
 	}
 }

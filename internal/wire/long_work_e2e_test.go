@@ -26,7 +26,7 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
-	home := localHome(t, cfg)
+	home := agentHome(t, cfg)
 	c := h.open(t, cfg)
 	defer c.Close()
 	thread, err := c.threads.CreateThread(ctx, "下书")

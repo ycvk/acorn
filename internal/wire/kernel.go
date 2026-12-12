@@ -179,6 +179,7 @@ func (kn *kernel) start(cfg *config.Config, hooks kernelHooks) error {
 		Sources:         hooks.Sources,
 		History:         threads,
 		Workstation:     buildWorkstationTools(cfg, kn.local, kn.store, kn.bridge),
+		SubRunScratch:   kn.local.SubRunScratch(),
 		Reviewer:        actionReviewer,
 		Describer:       tools.ApprovalDescriber{Skills: kn.skills},
 		Clock:           kn.clock,

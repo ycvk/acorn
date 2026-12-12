@@ -38,7 +38,7 @@ type FollowUpOutput struct {
 
 func buildFollowUpTool(cfg FollowUpToolDeps) (einotool.BaseTool, error) {
 	return tools.LocalTool("follow_up",
-		"Be woken in this conversation when something on your workstation happens: a job ends or prints a text, or a file is ready. Set it and end the run; you wake up in a new run with the task and what happened, and at its deadline in any case. Conditions are checked every half minute, once the conversation is idle.",
+		"Be woken in this conversation when something happens to your work: a job ends or prints a text, or a file is ready. Set it and end the run; you wake up in a new run with the task and what happened, and at its deadline in any case. Conditions are checked every half minute, once the conversation is idle.",
 		func(ctx context.Context, input FollowUpInput) (FollowUpOutput, error) {
 			sessionID := cfg.Context.CurrentSessionID(ctx)
 			if sessionID == "" {

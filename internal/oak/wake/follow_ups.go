@@ -10,11 +10,13 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-// Workstation is what follow-up checks read of the agent's jobs and files.
+// Workstation is what follow-up checks read of the agent's jobs and files,
+// and where the agent works on concerns.
 type Workstation interface {
 	Job(ctx context.Context, id string) (local.Job, error)
 	FindJobOutput(ctx context.Context, id, text string, offset int64) (local.JobFind, error)
 	Stat(ctx context.Context, path string) (local.StatResult, error)
+	ConcernDir(id string) string
 }
 
 // checkFollowUps wakes the agent for each waiting follow-up whose condition

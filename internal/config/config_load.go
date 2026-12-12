@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -81,23 +83,29 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// expandConfigEnv expands the environment variables the secret fields refer
+// to and records their names in SecretEnv.
 func expandConfigEnv(cfg *Config) {
-	if cfg == nil {
-		return
+	named := map[string]bool{}
+	expand := func(value string) string {
+		return os.Expand(value, func(name string) string {
+			named[name] = true
+			return os.Getenv(name)
+		})
 	}
 	for i := range cfg.Providers {
-		cfg.Providers[i].APIKey = os.ExpandEnv(cfg.Providers[i].APIKey)
+		cfg.Providers[i].APIKey = expand(cfg.Providers[i].APIKey)
 	}
 	for _, provider := range cfg.MCP.Providers {
 		for name, value := range provider.Env {
-			provider.Env[name] = os.ExpandEnv(value)
+			provider.Env[name] = expand(value)
 		}
 	}
-	cfg.Memory.Embedding.APIKey = os.ExpandEnv(cfg.Memory.Embedding.APIKey)
-	cfg.WebAccess.Search.APIKey = os.ExpandEnv(cfg.WebAccess.Search.APIKey)
-	cfg.Watch.GitHubToken = os.ExpandEnv(cfg.Watch.GitHubToken)
-
-	cfg.Review.APIKey = os.ExpandEnv(cfg.Review.APIKey)
+	cfg.Memory.Embedding.APIKey = expand(cfg.Memory.Embedding.APIKey)
+	cfg.WebAccess.Search.APIKey = expand(cfg.WebAccess.Search.APIKey)
+	cfg.Watch.GitHubToken = expand(cfg.Watch.GitHubToken)
+	cfg.Review.APIKey = expand(cfg.Review.APIKey)
+	cfg.SecretEnv = slices.Sorted(maps.Keys(named))
 }
 
 func resolveDir(configDir, value string) (string, error) {

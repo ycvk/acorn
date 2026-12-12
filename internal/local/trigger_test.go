@@ -11,7 +11,7 @@ import (
 )
 
 func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	ctx := t.Context()
 	files := []core.SkillFile{
 		{Path: skills.ManifestFileName, Content: []byte("triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.sh --above 100\n    deliver: immediate\nsecrets: [PRICE_TOKEN]\n")},
@@ -29,7 +29,7 @@ func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Stdout), &event); err != nil {
 		t.Fatalf("stdout %q: %v", result.Stdout, err)
 	}
-	dir, err := filepath.EvalSymlinks(filepath.Join(home, "skills", "price-watch"))
+	dir, err := filepath.EvalSymlinks(filepath.Join(client.Dir(), "skills", "price-watch"))
 	if err != nil {
 		t.Fatal(err)
 	}

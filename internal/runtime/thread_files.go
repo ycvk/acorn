@@ -159,7 +159,7 @@ func (o ownerFiles) filesNote(messageID int64) string {
 		lines = append(lines, line)
 	}
 	if o.dir == "" {
-		lines = append(lines, "They are not on your workstation: "+o.missing)
+		lines = append(lines, "They could not be copied for you: "+o.missing)
 	}
 	return strings.Join(lines, "\n")
 }

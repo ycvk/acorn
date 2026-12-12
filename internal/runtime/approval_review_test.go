@@ -131,6 +131,7 @@ func gateTool(t *testing.T, name string, ran *[]string, job func(string, *local.
 	}
 	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{
 		Service:        gateWorkstation{ran: ran, job: job},
+		Home:           "/acorn/local/home",
 		Files:          struct{ threadFiles }{},
 		Context:        artifactToolBridge{},
 		MaxOutputBytes: 1 << 16,

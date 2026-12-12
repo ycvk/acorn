@@ -31,7 +31,7 @@ type DelegateToolDeps struct {
 type DelegateInput struct {
 	Action       string   `json:"action" jsonschema:"required,enum=start,enum=accept,enum=redo,enum=status" jsonschema_description:"start hands a new task to a sub-agent; accept takes the result of a reported task; redo sends a reported task back with feedback for another attempt; status lists this run's tasks."`
 	Objective    string   `json:"objective,omitempty" jsonschema_description:"For start: what the sub-agent is to achieve, with every fact, link and path it needs. It sees nothing else of this conversation."`
-	Deliverables []string `json:"deliverables,omitempty" jsonschema_description:"For start: what it hands back, such as a summary of each article or the path of a file on the workstation."`
+	Deliverables []string `json:"deliverables,omitempty" jsonschema_description:"For start: what it hands back, such as a summary of each article or the path of a file it wrote."`
 	Constraints  []string `json:"constraints,omitempty" jsonschema_description:"For start: limits it keeps to, such as the sources to use or the files not to touch."`
 	Acceptance   []string `json:"acceptance,omitempty" jsonschema_description:"For start: how you will tell the result is right; the sub-agent submits evidence against each."`
 	Block        []string `json:"block,omitempty" jsonschema_description:"For start: tool name patterns the sub-agent may not call, on top of the owner's rules, such as files for a reviewer that only reads."`
@@ -62,7 +62,7 @@ func buildDelegateTool(deps DelegateToolDeps) (einotool.BaseTool, error) {
 		return nil, errors.New("delegate requires a delegator")
 	}
 	return LocalTool("delegate",
-		"Hand a self-contained piece of work to a sub-agent of your own, such as reading one of several articles, or checking a result before the owner sees it. The sub-agent sees only the brief: objective, deliverables, constraints and acceptance. It can search and fetch the web, use the workstation and read the knowledge base, but cannot talk to the owner or wait for an approval. Several tasks run in parallel. When a task reports, accept its result or send it back with redo and feedback.",
+		"Hand a self-contained piece of work to a sub-agent of your own, such as reading one of several articles, or checking a result before the owner sees it. The sub-agent sees only the brief: objective, deliverables, constraints and acceptance. It can search and fetch the web, run commands and work with files on the owner's Mac, and read the knowledge base, but cannot talk to the owner or wait for an approval. Several tasks run in parallel. When a task reports, accept its result or send it back with redo and feedback.",
 		func(ctx context.Context, input DelegateInput) (DelegateOutput, error) {
 			switch input.Action {
 			case "start":

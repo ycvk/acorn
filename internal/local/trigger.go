@@ -24,7 +24,7 @@ func (h *Host) RunTrigger(ctx context.Context, run skills.TriggerRun) (skills.Tr
 	case run.MaxOutputBytes < 2 || run.MaxOutputBytes > MaxOutputBytes:
 		return skills.TriggerResult{}, fmt.Errorf("max_output_bytes must be between 2 and %d", MaxOutputBytes)
 	}
-	dir := filepath.Join(h.home, skillsDir, run.Skill)
+	dir := filepath.Join(h.dir, skillsDir, run.Skill)
 	m, err := packageManifest(dir, run.Hash)
 	if err != nil {
 		return skills.TriggerResult{}, err

@@ -93,9 +93,8 @@ type approvalRequest struct {
 }
 
 // newApprovalMiddleware builds the gate for one run. A nil reviewer leaves
-// calls no rule settles to run unreviewed; nil files, which is no
-// workstation, leaves no script to read. decides are the tools besides files
-// the owner decides on.
+// calls no rule settles to run unreviewed. files reads the scripts commands
+// run. decides are the tools besides files the owner decides on.
 func newApprovalMiddleware(rules core.ApprovalRules, reviewer ActionReviewer, describe ApprovalDescriber, store approvalStore, files scriptFiles, decides map[string]OwnerDecision) (*approvalMiddleware, error) {
 	if store == nil || describe == nil {
 		return nil, errors.New("approval middleware requires a store and an approval describer")
@@ -143,7 +142,7 @@ func matchingPattern(patterns []string, name string) string {
 const (
 	requireReason   = "这个工具在你的「每次等我批准」名单里"
 	reviewReason    = "审查判断这一步需要你确认"
-	loginFileReason = "这个文件会随工作机上的每条命令一起执行，改动由你决定"
+	loginFileReason = "这个文件会在你的 shell 启动时执行"
 )
 
 // ownerDecides reports a tool whose calls wait for the owner unless
@@ -159,7 +158,8 @@ func writesSkill(name string) bool {
 	return name == "skill_write" || name == "skill_import" || name == "skill_retire"
 }
 
-// reviewed are the tools whose effects can leave Acorn and the workstation.
+// reviewed are the tools whose effects can reach beyond the files the agent
+// works on.
 func reviewed(name string) bool {
 	return name == "shell" || strings.HasPrefix(name, "mcp__")
 }
@@ -387,7 +387,7 @@ func (m *approvalMiddleware) reviewCalls(ctx context.Context, toolName, args str
 
 // scripts reads the files a command that starts in dir runs as programs.
 // unread names those that bring no text, each with why: the command's words
-// do not say which file it is, the workstation does not return it, a shell,
+// do not say which file it is, it cannot be read, a shell,
 // python or node is given one that is not text, or the texts together pass
 // maxScriptBytes. A program named by its path that is not text is a compiled
 // one and has none to bring.

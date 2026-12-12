@@ -174,14 +174,14 @@ func agenticText(msg *schema.AgenticMessage) string {
 // the attempt that was sent back and why.
 func TestSubRunInputCarriesTheBriefAndTheRedo(t *testing.T) {
 	brief := core.SubRunBrief{Objective: "复核汇总", Deliverables: []string{"问题清单"}, Constraints: []string{"只读"}, Acceptance: []string{"每个问题带出处"}, Block: []string{"files"}}
-	first := renderSubRunInput("run_a", brief, nil, "")
-	want := "[brief]\nObjective: 复核汇总\nDeliverables:\n- 问题清单\nConstraints:\n- 只读\nAcceptance criteria:\n- 每个问题带出处\nTools you may not call: files\nScratch directory on the workstation: ~/sub-runs/run_a/"
+	first := renderSubRunInput("/acorn/local/sub-runs/run_a", brief, nil, "")
+	want := "[brief]\nObjective: 复核汇总\nDeliverables:\n- 问题清单\nConstraints:\n- 只读\nAcceptance criteria:\n- 每个问题带出处\nTools you may not call: files\nScratch directory: /acorn/local/sub-runs/run_a/"
 	if first != want {
 		t.Fatalf("input =\n%s\nwant\n%s", first, want)
 	}
 	previous := core.SubRun{Attempt: 1, Submission: &core.SubRunSubmission{Summary: "没有问题", Limitations: []string{"没读原文"}}}
-	redo := renderSubRunInput("run_b", brief, &previous, "要对照原文")
-	for _, want := range []string{"~/sub-runs/run_b/", "[attempt 1 was sent back]", "Summary: 没有问题", "Limitations:\n- 没读原文", "Feedback: 要对照原文"} {
+	redo := renderSubRunInput("/acorn/local/sub-runs/run_b", brief, &previous, "要对照原文")
+	for _, want := range []string{"/acorn/local/sub-runs/run_b/", "[attempt 1 was sent back]", "Summary: 没有问题", "Limitations:\n- 没读原文", "Feedback: 要对照原文"} {
 		if !strings.Contains(redo, want) {
 			t.Fatalf("redo input lacks %q:\n%s", want, redo)
 		}
@@ -252,7 +252,7 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 		Config: config.DefaultConfig(), ToolRegistry: registry, Skills: library, SkillPackages: nopPackageHost{},
 		ArtifactService: unusedArtifacts{},
 		Workstation: tools.WorkstationToolsConfig{
-			Service: struct{ tools.WorkstationService }{}, Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
+			Service: struct{ tools.WorkstationService }{}, Home: "/agent", Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
 			MaxOutputBytes: 4096, MaxSendBytes: 1 << 20,
 		},
 	}

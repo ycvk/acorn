@@ -36,12 +36,12 @@ func TestOpenFileStreamsBinaryContent(t *testing.T) {
 }
 
 func TestUploadsArePutListedAndDeleted(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	const id = "file_0123456789abcdef0123456789abcdef"
 	if err := client.PutUpload(t.Context(), id, "读书笔记.txt", strings.NewReader("第一回"), int64(len("第一回"))); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(filepath.Join(home, "uploads", id, "读书笔记.txt")); err != nil || string(got) != "第一回" {
+	if got, err := os.ReadFile(filepath.Join(client.Dir(), "uploads", id, "读书笔记.txt")); err != nil || string(got) != "第一回" {
 		t.Fatalf("copy = %q, %v", got, err)
 	}
 	// A repeated put replaces the copy.
@@ -49,7 +49,7 @@ func TestUploadsArePutListedAndDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, ids, err := client.Uploads(t.Context())
-	if err != nil || dir != filepath.Join(home, "uploads") || !slices.Equal(ids, []string{id}) {
+	if err != nil || dir != filepath.Join(client.Dir(), "uploads") || !slices.Equal(ids, []string{id}) {
 		t.Fatalf("uploads = %s %v, %v", dir, ids, err)
 	}
 	for _, bad := range []struct{ id, name string }{{"../etc", "a.txt"}, {id, "../a.txt"}, {id, ".."}} {
@@ -66,17 +66,17 @@ func TestUploadsArePutListedAndDeleted(t *testing.T) {
 }
 
 func TestWorkDirsAreListedAndDeleted(t *testing.T) {
-	client, home := newTestHost(t)
+	client, _ := newTestHost(t)
 	if ids, err := client.WorkDirs(t.Context()); err != nil || len(ids) != 0 {
 		t.Fatalf("work dirs without a work directory = %v, %v", ids, err)
 	}
 	const gone, kept = "m_0123456789abcdef0123456789abcdef", "m_fedcba9876543210fedcba9876543210"
 	for _, dir := range []string{gone + "/drafts", kept, "scratch"} {
-		if err := os.MkdirAll(filepath.Join(home, "work", dir), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(client.Dir(), "work", dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(home, "work", gone, "drafts", "changes.md"), []byte("# v1.4"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(client.Dir(), "work", gone, "drafts", "changes.md"), []byte("# v1.4"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if ids, err := client.WorkDirs(t.Context()); err != nil || !slices.Equal(ids, []string{gone, kept}) {
@@ -93,7 +93,7 @@ func TestWorkDirsAreListedAndDeleted(t *testing.T) {
 	if ids, err := client.WorkDirs(t.Context()); err != nil || !slices.Equal(ids, []string{kept}) {
 		t.Fatalf("work dirs after delete = %v, %v", ids, err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "work", "scratch")); err != nil {
+	if _, err := os.Stat(filepath.Join(client.Dir(), "work", "scratch")); err != nil {
 		t.Fatalf("scratch after delete: %v", err)
 	}
 }

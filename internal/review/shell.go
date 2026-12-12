@@ -52,8 +52,8 @@ type Run struct {
 	Program bool
 }
 
-// In is the file's path for a command that starts in dir, as the workstation
-// reads both: absolute, under ~, or relative to the home directory.
+// In is the file's path for a command that starts in dir, as the host
+// reads both: absolute, under ~, or relative to dir.
 func (r Run) In(dir string) string {
 	if dir == "" || rooted(r.Path) {
 		return r.Path
@@ -109,7 +109,7 @@ type BrowserCall struct {
 	Unsure   bool
 }
 
-// readOnlyPrograms only read or work on the workstation's own files.
+// readOnlyPrograms read and compute; they change no file.
 var readOnlyPrograms = map[string]bool{
 	"basename": true, "cat": true, "cd": true, "cut": true, "date": true, "diff": true,
 	"dirname": true, "du": true, "echo": true, "egrep": true, "file": true, "grep": true,
@@ -369,12 +369,12 @@ func (s script) shown(calls []*BrowserCall, effects []pageEffect) (shows string,
 	return shows, false
 }
 
-// loginFiles are the files a login shell runs, which the workstation's
-// commands are. Whatever is written there runs, unreviewed, with the next
-// command.
+// loginFiles are the files bash and zsh run as they start. Whatever is
+// written there runs, unreviewed, in the owner's next shell.
 var loginFiles = map[string]bool{
 	".bash_aliases": true, ".bash_login": true, ".bash_logout": true,
 	".bash_profile": true, ".bashrc": true, ".profile": true,
+	".zshenv": true, ".zprofile": true, ".zshrc": true, ".zlogin": true, ".zlogout": true,
 }
 
 // riskyTarget reports whether a redirection target may be one of bash's

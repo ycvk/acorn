@@ -23,11 +23,18 @@ import (
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 
-// Host runs the agent's commands and file operations on this computer.
-// Relative paths resolve against home.
+// Host runs the agent's commands and file operations on this computer, as
+// the user Acorn runs as. It keeps its own files in dir. Relative paths
+// resolve against home, the agent's own directory in dir, and ~ is the
+// user's home directory.
 type Host struct {
-	home     string
-	chromium string
+	dir       string
+	home      string
+	ownerHome string
+	// hiddenEnv names the variables of the process's environment that
+	// commands do not inherit.
+	hiddenEnv []string
+	chromium  string
 	// renderResolver and renderDial are how the render proxy resolves and
 	// connects; nil renderResolver is the system's.
 	renderResolver webaccess.Resolver
@@ -37,33 +44,46 @@ type Host struct {
 }
 
 // Config sets up a Host. Dir is the directory the host keeps its own files
-// in; it is created when missing. Chromium is the browser that renders pages;
-// rendering is off when it is unset. Supervisor keeps the skill packages' MCP
-// servers running.
+// in; it is created when missing. HiddenEnv names the variables commands do
+// not inherit, such as those holding the model's keys. Chromium is the
+// browser that renders pages; rendering is off when it is unset. Supervisor
+// keeps the skill packages' MCP servers running.
 type Config struct {
 	Dir        string
+	HiddenEnv  []string
 	Chromium   string
 	Supervisor *Supervisor
 }
 
+// homeDir is the agent's own directory in the host's directory, where
+// commands of a thread without a working directory run.
+const homeDir = "home"
+
 func New(cfg Config) (*Host, error) {
-	home := cfg.Dir
-	if !filepath.IsAbs(home) {
-		return nil, fmt.Errorf("local directory must be absolute: %q", home)
+	dir := cfg.Dir
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("local directory must be absolute: %q", dir)
 	}
 	if cfg.Supervisor == nil {
 		return nil, errors.New("local supervisor is required")
 	}
+	ownerHome, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("the user's home directory: %w", err)
+	}
+	dir = filepath.Clean(dir)
+	home := filepath.Join(dir, homeDir)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, fmt.Errorf("local directory: %w", err)
 	}
-	home = filepath.Clean(home)
-	jobs, err := newJobs(home)
-	if err != nil {
+	h := &Host{dir: dir, home: home, ownerHome: ownerHome, hiddenEnv: slices.Clone(cfg.HiddenEnv), chromium: cfg.Chromium}
+	if h.jobs, err = newJobs(dir); err != nil {
 		return nil, err
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	return &Host{home: home, chromium: cfg.Chromium, renderDial: dialer.DialContext, mcp: newMCPHost(home, cfg.Supervisor), jobs: jobs}, nil
+	h.renderDial = dialer.DialContext
+	h.mcp = newMCPHost(dir, cfg.Supervisor, h.childEnv)
+	return h, nil
 }
 
 // Close stops the running jobs and the skill packages' MCP servers and waits
@@ -75,8 +95,27 @@ func (h *Host) Close() {
 
 // Dir is the directory the host keeps its own files in.
 func (h *Host) Dir() string {
+	return h.dir
+}
+
+// Home is the agent's own directory, where relative paths resolve.
+func (h *Host) Home() string {
 	return h.home
 }
+
+// ConcernDir is the directory the agent works on a concern in.
+func (h *Host) ConcernDir(id string) string {
+	return filepath.Join(h.dir, workDir, id)
+}
+
+// SubRunScratch is where sub-runs get their scratch directories, one per
+// run.
+func (h *Host) SubRunScratch() string {
+	return filepath.Join(h.dir, subRunsDir)
+}
+
+// subRunsDir holds the sub-runs' scratch directories.
+const subRunsDir = "sub-runs"
 
 // Exec runs a command to its end or its timeout.
 func (h *Host) Exec(ctx context.Context, req ExecRequest) (ExecResult, error) {
@@ -91,30 +130,29 @@ func (h *Host) Exec(ctx context.Context, req ExecRequest) (ExecResult, error) {
 	return h.run(ctx, req, nil)
 }
 
-// childEnv is the environment of a command the host starts: its own, with
-// HOME set to home and extra added in name order.
-func childEnv(home string, extra map[string]string) []string {
-	env := append(os.Environ(), "HOME="+home)
+// childEnv is the environment of a process the host starts: the process's
+// own without the hidden variables, with extra added in name order.
+func (h *Host) childEnv(extra map[string]string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(h.hiddenEnv, name) {
+			env = append(env, kv)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(extra)) {
 		env = append(env, name+"="+extra[name])
 	}
 	return env
 }
 
-// systemFirst puts the system's own directories, which the agent user cannot
-// write, ahead of whatever the login files made of PATH. Review lets a
-// program run on its bare name, and ~/.profile puts ~/bin and ~/.local/bin
-// first, where a file of the same name would run in its place.
-const systemFirst = "export PATH=/usr/local/bin:/usr/bin:/bin${PATH:+:$PATH}; "
-
-// shellCommand is command as the host starts it: a login bash in dir with
-// childEnv, in its own process group, that looks a program up in the
-// system's directories first. Children the command leaves running keep its
-// output open; the wait ends with the command itself.
-func shellCommand(ctx context.Context, home, command, dir string, env map[string]string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "bash", "-lc", systemFirst+command)
+// shellCommand is command as the host starts it: bash in dir with env, in
+// its own process group. Children the command leaves running keep its output
+// open; the wait ends with the command itself.
+func shellCommand(ctx context.Context, command, dir string, env []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "bash", "-c", command)
 	cmd.Dir = dir
-	cmd.Env = childEnv(home, env)
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
@@ -126,7 +164,7 @@ func shellCommand(ctx context.Context, home, command, dir string, env map[string
 func (h *Host) run(ctx context.Context, req ExecRequest, env map[string]string) (ExecResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutSeconds)*time.Second)
 	defer cancel()
-	cmd := shellCommand(ctx, h.home, req.Command, h.resolve(req.Dir), env)
+	cmd := shellCommand(ctx, req.Command, h.resolve(req.Dir), h.childEnv(env))
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	stdout := newCappedBuffer(req.MaxOutputBytes / 2)
 	stderr := newCappedBuffer(req.MaxOutputBytes / 2)
@@ -347,19 +385,22 @@ func (h *Host) requirePath(path string) (string, error) {
 	return h.resolve(path), nil
 }
 
-// resolve reads path as a shell would for the agent: absolute, or under the
-// home directory when it is relative or starts with ~.
+// resolve reads path as a shell in the agent's directory would: absolute,
+// under the user's home directory when it starts with ~, and under the
+// agent's directory when it is relative or empty.
 func (h *Host) resolve(path string) string {
-	if path == "" || path == "~" {
+	switch {
+	case path == "":
 		return h.home
-	}
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(h.home, rest)
-	}
-	if filepath.IsAbs(path) {
+	case path == "~":
+		return h.ownerHome
+	case strings.HasPrefix(path, "~/"):
+		return filepath.Join(h.ownerHome, path[2:])
+	case filepath.IsAbs(path):
 		return filepath.Clean(path)
+	default:
+		return filepath.Join(h.home, path)
 	}
-	return filepath.Join(h.home, path)
 }
 
 // cappedBuffer keeps the first and last limit bytes of a stream.

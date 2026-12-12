@@ -128,7 +128,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
-	home := localHome(t, cfg)
+	home := localDir(t, cfg)
 	c := h.open(t, cfg)
 	defer c.Close()
 
@@ -158,7 +158,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatalf("concern = %+v, want outcome %q", item, outcome)
 	}
 	dir := filepath.Join(home, "work", item.ID)
-	doc := "work/" + item.ID + "/changes.md"
+	doc := filepath.Join(dir, "changes.md")
 
 	// The first slot writes the first part in the concern's work directory.
 	before := provider.requestCount()
@@ -172,7 +172,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest = waitNewRun(t, c, thread.ID, latest).RunID
-	if text := requestText(provider.request(before)); !strings.Contains(text, "Advance concern "+item.ID+" rev 1 [active]: 整理 X 近几个版本的变化\nOutcome: "+outcome+"\nLatest reason: owner 交代整理成文档\nReview at: not set\nWork directory: ~/work/"+item.ID+"/ on your workstation") {
+	if text := requestText(provider.request(before)); !strings.Contains(text, "Advance concern "+item.ID+" rev 1 [active]: 整理 X 近几个版本的变化\nOutcome: "+outcome+"\nLatest reason: owner 交代整理成文档\nReview at: not set\nWork directory: "+dir+"/") {
 		t.Fatalf("first advance input:\n%s", text)
 	}
 	if written, err := os.ReadFile(filepath.Join(dir, "changes.md")); err != nil || !strings.Contains(string(written), "## v1.4") {
@@ -185,7 +185,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 
 	// The second slot's command waits for approval, then the advance delivers.
 	provider.add(
-		toolCallChunk("append", "shell", map[string]string{"command": "printf '\\n## v1.5\\n- 配置改为 YAML，升级时先运行 x migrate\\n' >> ~/" + doc}),
+		toolCallChunk("append", "shell", map[string]string{"command": "printf '\\n## v1.5\\n- 配置改为 YAML，升级时先运行 x migrate\\n' >> " + doc}),
 		toolCallChunk("deliver", "send_file", map[string]string{"path": doc, "name": "X 版本变化.md"}),
 		toolCallChunk("push", "notify_owner", map[string]string{"title": "X 的版本变化整理好了", "body": "文档已发在对话里"}),
 		toolCallChunk("self_resolve", "concern", map[string]any{"action": "resolved", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "文档已交付", "source_id": "__notify_source__"}),
@@ -289,7 +289,7 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	home := localHome(t, cfg)
+	home := localDir(t, cfg)
 	c, err := NewContainer(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

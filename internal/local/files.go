@@ -50,7 +50,7 @@ func (h *Host) OpenFile(_ context.Context, path string) (io.ReadCloser, int64, e
 
 // Uploads reports the upload directory and the ids of the files in it.
 func (h *Host) Uploads(context.Context) (string, []string, error) {
-	dir := filepath.Join(h.home, uploadsDir)
+	dir := filepath.Join(h.dir, uploadsDir)
 	ids := []string{}
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -77,7 +77,7 @@ func (h *Host) PutUpload(_ context.Context, id, name string, content io.Reader, 
 	if size > maxFileBytes {
 		return fmt.Errorf("upload %s is larger than %d bytes", id, maxFileBytes)
 	}
-	dir := filepath.Join(h.home, uploadsDir)
+	dir := filepath.Join(h.dir, uploadsDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -112,5 +112,5 @@ func (h *Host) DeleteUpload(_ context.Context, id string) error {
 	if !uploadID.MatchString(id) {
 		return fmt.Errorf("invalid upload id %q", id)
 	}
-	return os.RemoveAll(filepath.Join(h.home, uploadsDir, id))
+	return os.RemoveAll(filepath.Join(h.dir, uploadsDir, id))
 }

@@ -22,7 +22,8 @@ import (
 const localDirName = "local"
 
 // openLocal opens the host that runs the agent's commands and files on this
-// computer. The MCP servers of skill packages log to servers.log in its
+// computer, without the variables the config's secrets name in their
+// environment. The MCP servers of skill packages log to servers.log in its
 // directory; the caller closes the host, then the log.
 func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 	dir := filepath.Join(cfg.Runtime.StorageDir, localDirName)
@@ -33,7 +34,7 @@ func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("open the package servers' log: %w", err)
 	}
-	host, err := local.New(local.Config{Dir: dir, Chromium: cfg.Runtime.Chromium, Supervisor: local.NewSupervisor(log)})
+	host, err := local.New(local.Config{Dir: dir, HiddenEnv: cfg.SecretEnv, Chromium: cfg.Runtime.Chromium, Supervisor: local.NewSupervisor(log)})
 	if err != nil {
 		return nil, nil, errors.Join(err, log.Close())
 	}
@@ -45,6 +46,7 @@ func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.WorkstationToolsConfig {
 	return tools.WorkstationToolsConfig{
 		Service:        host,
+		Home:           host.Home(),
 		Files:          files,
 		Context:        bridge,
 		MaxOutputBytes: local.CommandOutputBytes,

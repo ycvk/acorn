@@ -16,6 +16,9 @@ type Config struct {
 
 	ConfigPath string `yaml:"-"`
 	ConfigDir  string `yaml:"-"`
+	// SecretEnv names the environment variables the secret fields refer
+	// to with ${NAME}; commands the agent runs do not inherit them.
+	SecretEnv []string `yaml:"-"`
 }
 
 // BackupConfig is where acorn backup writes snapshots and how many it keeps.

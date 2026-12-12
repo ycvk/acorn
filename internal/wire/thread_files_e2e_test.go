@@ -18,11 +18,22 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-// localHome is the directory the container's host runs commands in, made
+// localDir is the directory the container's host keeps its files in, made
 // so a test can put files there before the container opens.
-func localHome(t *testing.T, cfg *config.Config) string {
+func localDir(t *testing.T, cfg *config.Config) string {
 	t.Helper()
 	dir := filepath.Join(cfg.Runtime.StorageDir, localDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// agentHome is the agent's own directory, where its relative paths resolve,
+// made so a test can put files there before the container opens.
+func agentHome(t *testing.T, cfg *config.Config) string {
+	t.Helper()
+	dir := filepath.Join(localDir(t, cfg), "home")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +68,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "files:\n  max_upload_mib: 1\n")
-	home := localHome(t, cfg)
+	home := agentHome(t, cfg)
 	if err := os.MkdirAll(filepath.Join(home, "books"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +107,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatalf("request images = %d, want the photo", len(got))
 	}
 	input := lastOwnerInput(provider.request(0))
-	notesPath := filepath.Join(home, "uploads", text.ID, "读书笔记.txt")
+	notesPath := filepath.Join(localDir(t, cfg), "uploads", text.ID, "读书笔记.txt")
 	if !strings.Contains(input, "找一本红楼梦给我") || !strings.Contains(input, fmt.Sprintf("- 读书笔记.txt (text/plain, %d B): %s", len(notes), notesPath)) || !strings.Contains(input, fmt.Sprintf("- photo.png (image/png, %d B), shown with this message: ", len(png))) {
 		t.Fatalf("model input = %q", input)
 	}
@@ -149,7 +160,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, other.ID, "")
-	if entries, err := os.ReadDir(filepath.Join(home, "uploads")); err != nil || len(entries) != 0 {
+	if entries, err := os.ReadDir(filepath.Join(localDir(t, cfg), "uploads")); err != nil || len(entries) != 0 {
 		t.Fatalf("workstation uploads after delete = %v, %v", entries, err)
 	}
 	if ids, err := c.store.OwnerThreadFileIDs(ctx); err != nil || len(ids) != 0 {
@@ -168,7 +179,7 @@ func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
-	if err := os.WriteFile(filepath.Join(localHome(t, cfg), "report.txt"), []byte("周报"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agentHome(t, cfg), "report.txt"), []byte("周报"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c, err := NewContainer(context.Background(), cfg)

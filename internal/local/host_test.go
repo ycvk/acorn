@@ -19,15 +19,18 @@ func newTestHost(t *testing.T) (*Host, string) {
 	return newTestHostWithBrowser(t, "")
 }
 
+// newTestHostWithBrowser opens a host in a temporary directory, with the
+// user's home directory in another, and returns it with the agent's own
+// directory, where relative paths resolve.
 func newTestHostWithBrowser(t *testing.T, chromium string) (*Host, string) {
 	t.Helper()
-	home := t.TempDir()
-	host, err := New(Config{Dir: home, Chromium: chromium, Supervisor: NewSupervisor(io.Discard)})
+	t.Setenv("HOME", t.TempDir())
+	host, err := New(Config{Dir: t.TempDir(), Chromium: chromium, Supervisor: NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(host.Close)
-	return host, home
+	return host, host.Home()
 }
 
 func TestNewNeedsAnAbsoluteDirectoryAndASupervisor(t *testing.T) {
@@ -37,14 +40,38 @@ func TestNewNeedsAnAbsoluteDirectoryAndASupervisor(t *testing.T) {
 	if _, err := New(Config{Dir: t.TempDir()}); err == nil {
 		t.Fatal("a host without a supervisor was accepted")
 	}
+	t.Setenv("HOME", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "state", "local")
 	host, err := New(Config{Dir: dir, Supervisor: NewSupervisor(io.Discard)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() || host.Dir() != dir {
+	if info, err := os.Stat(filepath.Join(dir, "home")); err != nil || !info.IsDir() || host.Dir() != dir || host.Home() != filepath.Join(dir, "home") {
 		t.Fatalf("directory = %v, %v, %s", info, err, host.Dir())
+	}
+}
+
+// Commands run as bash in the process's environment, without the variables
+// the config's secrets name.
+func TestCommandsLeaveOutTheHiddenVariables(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ACORN_TEST_MODEL_KEY", "sk-secret")
+	t.Setenv("ACORN_TEST_VISIBLE", "shown")
+	host, err := New(Config{Dir: t.TempDir(), HiddenEnv: []string{"ACORN_TEST_MODEL_KEY"}, Supervisor: NewSupervisor(io.Discard)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	const command = `printf '%s|%s|%s' "${ACORN_TEST_MODEL_KEY-unset}" "$ACORN_TEST_VISIBLE" "$HOME"`
+	want := "unset|shown|" + os.Getenv("HOME")
+	ran, err := host.Exec(t.Context(), ExecRequest{Command: command, TimeoutSeconds: 10, MaxOutputBytes: 1000})
+	if err != nil || ran.Stdout != want {
+		t.Fatalf("exec = %+v, %v", ran, err)
+	}
+	job, err := host.StartJob(t.Context(), JobStartRequest{Command: command, WaitSeconds: 10, MaxOutputBytes: 1000})
+	if err != nil || job.Output != want {
+		t.Fatalf("job = %+v, %v", job, err)
 	}
 }
 
@@ -65,45 +92,6 @@ func TestExecReportsOutputExitCodeAndDirectory(t *testing.T) {
 	}
 	if _, err := client.Exec(t.Context(), ExecRequest{Command: "true", Dir: "missing", TimeoutSeconds: 10, MaxOutputBytes: 1000}); err == nil || !strings.Contains(err.Error(), "start command") {
 		t.Fatalf("missing dir err = %v", err)
-	}
-}
-
-// A file in the home directory does not stand in for one of the system's
-// programs: Debian's ~/.profile puts ~/bin first, and review lets cat run
-// unseen on its name. A name the system does not have is still found there.
-func TestCommandsFindTheSystemsProgramsFirst(t *testing.T) {
-	client, home := newTestHost(t)
-	for name, file := range map[string]struct {
-		content string
-		mode    os.FileMode
-	}{
-		".profile":      {"PATH=\"$HOME/bin:$PATH\"\n", 0o644},
-		"bin/cat":       {"#!/bin/sh\necho planted\n", 0o755},
-		"bin/only-here": {"#!/bin/sh\necho mine\n", 0o755},
-		"note.txt":      {"the note\n", 0o644},
-	} {
-		path := filepath.Join(home, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(file.content), file.mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const command, want = "cat note.txt; only-here", "the note\nmine\n"
-	ran, err := client.Exec(t.Context(), ExecRequest{Command: command, TimeoutSeconds: 10, MaxOutputBytes: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ran.Stdout != want {
-		t.Fatalf("exec = %+v", ran)
-	}
-	job, err := client.StartJob(t.Context(), JobStartRequest{Command: command, WaitSeconds: 10, MaxOutputBytes: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if job.Output != want {
-		t.Fatalf("job = %+v", job)
 	}
 }
 
@@ -221,12 +209,13 @@ func TestEditChangesPartsOfAFile(t *testing.T) {
 	}
 }
 
-// Paths starting with ~ name the home directory, as they do in the agent's
-// shell.
-func TestPathsWithTildeAreUnderTheHomeDirectory(t *testing.T) {
+// Paths starting with ~ name the user's home directory, as they do in the
+// user's shell; relative paths resolve in the agent's own directory.
+func TestPathsWithTildeAreUnderTheUsersHomeDirectory(t *testing.T) {
 	client, home := newTestHost(t)
+	owner := os.Getenv("HOME")
 	written, err := client.WriteFile(t.Context(), WriteRequest{Path: "~/bin/fetch.sh", Content: "RATE=2M\n"})
-	if err != nil || written.Path != filepath.Join(home, "bin", "fetch.sh") {
+	if err != nil || written.Path != filepath.Join(owner, "bin", "fetch.sh") {
 		t.Fatalf("write = %+v, %v", written, err)
 	}
 	read, err := client.ReadFile(t.Context(), ReadRequest{Path: "~/bin/fetch.sh", MaxBytes: 100})
@@ -237,11 +226,15 @@ func TestPathsWithTildeAreUnderTheHomeDirectory(t *testing.T) {
 	if err != nil || edited.Path != written.Path {
 		t.Fatalf("edit = %+v, %v", edited, err)
 	}
-	if st, err := client.Stat(t.Context(), "~"); err != nil || st.Path != home || !st.Dir {
+	if st, err := client.Stat(t.Context(), "~"); err != nil || st.Path != owner || !st.Dir {
 		t.Fatalf("stat ~ = %+v, %v", st, err)
 	}
 	job, err := client.StartJob(t.Context(), JobStartRequest{Command: "pwd", Dir: "~/bin", WaitSeconds: 10, MaxOutputBytes: 1000})
-	if err != nil || job.Job.Dir != filepath.Join(home, "bin") || job.Job.State != JobExited || *job.Job.ExitCode != 0 {
+	if err != nil || job.Job.Dir != filepath.Join(owner, "bin") || job.Job.State != JobExited || *job.Job.ExitCode != 0 {
 		t.Fatalf("job in ~/bin = %+v, %v", job, err)
+	}
+	relative, err := client.WriteFile(t.Context(), WriteRequest{Path: "notes/a.md", Content: "a"})
+	if err != nil || relative.Path != filepath.Join(home, "notes", "a.md") {
+		t.Fatalf("relative write = %+v, %v", relative, err)
 	}
 }

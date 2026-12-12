@@ -28,7 +28,7 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
-	home := localHome(t, cfg)
+	home := os.Getenv("HOME")
 	clock := &testClock{now: time.Date(2026, 10, 17, 9, 7, 0, 0, time.UTC)}
 	ctx := context.Background()
 	c, err := buildContainer(ctx, cfg, buildOptions{clock: clock.Now})

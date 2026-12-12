@@ -269,7 +269,7 @@ func (s *Scheduler) wanderInput(ctx context.Context, slot string, now time.Time,
 		}
 		switch {
 		case c.Outcome != "":
-			fmt.Fprintf(&b, "Work directory: ~/work/%s/ on your workstation\nThis is the conversation the concern was raised in; continue from the progress made here before. Do the next concrete step toward the outcome, then record with concern what this advance did, what is left and when to review. Once the outcome is reached, deliver it in this conversation, notify the owner once and set the concern to waiting; only the owner's confirmation resolves it.", c.ID)
+			fmt.Fprintf(&b, "Work directory: %s/\nThis is the conversation the concern was raised in; continue from the progress made here before. Do the next concrete step toward the outcome, then record with concern what this advance did, what is left and when to review. Once the outcome is reached, deliver it in this conversation, notify the owner once and set the concern to waiting; only the owner's confirmation resolves it.", s.cfg.Workstation.ConcernDir(c.ID))
 		case following:
 			fmt.Fprintf(&b, "The owner asked you to keep following this story from the briefing card:\n%s\nThis is the conversation the concern was raised in; continue from the progress made here before. Look for developments since the latest reason with news_search and web_search; a story quiet for three days comes back as a new story, so search beyond this one. If there are developments, reply with them and their links and call notify_owner once, titled with the story, with one line of the development; if not, reply in one line and push nothing. Record what you found with concern and set review_at to the start of the next day.", followed.Text())
 		default:

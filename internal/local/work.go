@@ -18,7 +18,7 @@ var concernID = regexp.MustCompile(`^m_[0-9a-f]{32}$`)
 
 // WorkDirs reports the ids of the concerns that have a work directory.
 func (h *Host) WorkDirs(context.Context) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(h.home, workDir))
+	entries, err := os.ReadDir(filepath.Join(h.dir, workDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -36,5 +36,5 @@ func (h *Host) DeleteWorkDir(_ context.Context, id string) error {
 	if !concernID.MatchString(id) {
 		return fmt.Errorf("invalid concern id %q", id)
 	}
-	return os.RemoveAll(filepath.Join(h.home, workDir, id))
+	return os.RemoveAll(filepath.Join(h.dir, workDir, id))
 }

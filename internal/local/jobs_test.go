@@ -18,21 +18,21 @@ func TestJobsShowTheBeginningAndEndOfLongOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer j.close()
-	got, err := j.start(context.Background(), JobStartRequest{Command: "printf 'hello'; exit 3", WaitSeconds: 10, MaxOutputBytes: 64}, home)
+	got, err := j.start(context.Background(), JobStartRequest{Command: "printf 'hello'; exit 3", WaitSeconds: 10, MaxOutputBytes: 64}, home, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Job.State != JobExited || *got.Job.ExitCode != 3 || got.Output != "hello" || got.OutputTruncated {
 		t.Fatalf("short job = %+v", got)
 	}
-	got, err = j.start(context.Background(), JobStartRequest{Command: "printf '开头'; head -c 1000 /dev/zero | tr '\\0' x; printf '结尾'", WaitSeconds: 10, MaxOutputBytes: 40}, home)
+	got, err = j.start(context.Background(), JobStartRequest{Command: "printf '开头'; head -c 1000 /dev/zero | tr '\\0' x; printf '结尾'", WaitSeconds: 10, MaxOutputBytes: 40}, home, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.OutputTruncated || !strings.HasPrefix(got.Output, "开头") || !strings.HasSuffix(got.Output, "结尾") || !strings.Contains(got.Output, "bytes omitted; read them with job output from offset") {
 		t.Fatalf("long job output = %q", got.Output)
 	}
-	if got.Job.OutputBytes != int64(len("开头结尾"))+1000 || !strings.HasPrefix(got.Job.OutputPath, filepath.Join(home, ".jobs", got.Job.ID)) {
+	if got.Job.OutputBytes != int64(len("开头结尾"))+1000 || !strings.HasPrefix(got.Job.OutputPath, filepath.Join(home, "jobs", got.Job.ID)) {
 		t.Fatalf("long job = %+v", got.Job)
 	}
 	// A read never ends inside a character.
@@ -52,7 +52,7 @@ func TestJobsSayWhenTheirOutputFileIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer j.close()
-	got, err := j.start(context.Background(), JobStartRequest{Command: "printf 'hello'", WaitSeconds: 10, MaxOutputBytes: 64}, home)
+	got, err := j.start(context.Background(), JobStartRequest{Command: "printf 'hello'", WaitSeconds: 10, MaxOutputBytes: 64}, home, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +83,11 @@ func TestJobsAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running, err := j.start(context.Background(), JobStartRequest{Command: "sleep 30", WaitSeconds: 0, MaxOutputBytes: 64}, home)
+	running, err := j.start(context.Background(), JobStartRequest{Command: "sleep 30", WaitSeconds: 0, MaxOutputBytes: 64}, home, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
-	ended, err := j.start(context.Background(), JobStartRequest{Command: "true", WaitSeconds: 10, MaxOutputBytes: 64}, home)
+	ended, err := j.start(context.Background(), JobStartRequest{Command: "true", WaitSeconds: 10, MaxOutputBytes: 64}, home, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestJobsAfterARestart(t *testing.T) {
 	if err != nil || lost.State != JobLost || lost.EndedAt == nil {
 		t.Fatalf("job after restart = %+v, %v", lost, err)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".jobs", ended.Job.ID)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, "jobs", ended.Job.ID)); !os.IsNotExist(err) {
 		t.Fatalf("old job still on disk: %v", err)
 	}
 	if _, err := again.job("../escape"); err == nil {
@@ -139,7 +139,7 @@ func TestJobsAfterARestart(t *testing.T) {
 func TestJobsRefuseARecordNamingAnotherJob(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 	kept := filepath.Join(home, "kept")
-	record := filepath.Join(home, ".jobs", "job-0000beef")
+	record := filepath.Join(home, "jobs", "job-0000beef")
 	for _, dir := range []string{kept, record} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)

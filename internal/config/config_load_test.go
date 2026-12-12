@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,6 +108,48 @@ mcp:
 	}
 	if got := cfg.Providers[0].APIKey; got != "sk-from-env" {
 		t.Fatalf("provider api_key = %q, want env-expanded value", got)
+	}
+}
+
+// The variables the secret fields name are recorded, so commands the agent
+// runs can leave them out of their environment.
+func TestLoadRecordsTheVariablesSecretsReferTo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acorn.yaml")
+	body := `providers:
+  - name: default
+    model: test
+    base_url: https://example.invalid/v1
+    api_key: ${MODEL_KEY}
+    enabled: true
+memory:
+  embedding:
+    api_key: $EMBED_KEY
+watch:
+  github_token: ${GITHUB_TOKEN}
+review:
+  api_key: ""
+web_access:
+  search:
+    api_key: ""
+mcp:
+  providers:
+    - name: files
+      enabled: true
+      transport: stdio
+      command: files-mcp
+      startup_timeout_seconds: 10
+      env:
+        FILES_TOKEN: ${FILES_TOKEN}
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"EMBED_KEY", "FILES_TOKEN", "GITHUB_TOKEN", "MODEL_KEY"}; !slices.Equal(cfg.SecretEnv, want) {
+		t.Fatalf("secret env = %v, want %v", cfg.SecretEnv, want)
 	}
 }
 

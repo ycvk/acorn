@@ -73,6 +73,10 @@ func (w *fakeWorkstation) Stat(_ context.Context, path string) (local.StatResult
 	return local.StatResult{Path: "/home/agent/" + path}, nil
 }
 
+func (w *fakeWorkstation) ConcernDir(id string) string {
+	return "/acorn/local/work/" + id
+}
+
 func (h *harness) conversation(t *testing.T, id string) {
 	t.Helper()
 	if _, err := h.data.CreateSession(context.Background(), id, id); err != nil {

@@ -69,6 +69,9 @@ type RuntimeDeps struct {
 	Files           core.ThreadFiles
 	Uploads         UploadHost
 	Workstation     tools.WorkstationToolsConfig
+	// SubRunScratch is where sub-runs get their scratch directories, one
+	// per run.
+	SubRunScratch string
 	// Reviewer judges calls the approval rules leave open; nil turns review off.
 	Reviewer ActionReviewer
 	// Describer writes the owner-facing summary of calls the owner decides on.

@@ -45,7 +45,7 @@ func (f *RunnerFactory) New(ctx context.Context, req RunnerBuildRequest) (*Activ
 		return nil, err
 	}
 	delegate, err := tools.BuildDelegateToolSpec(tools.DelegateToolDeps{Delegator: &delegation{
-		store: f.deps.Store, launcher: req.SubRuns, parent: req.RunID, sessionID: req.SessionID,
+		store: f.deps.Store, scratch: f.deps.SubRunScratch, launcher: req.SubRuns, parent: req.RunID, sessionID: req.SessionID,
 		autonomous: req.Autonomous, rules: settings.Approval, clock: f.deps.Clock,
 	}})
 	if err != nil {

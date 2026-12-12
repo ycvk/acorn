@@ -37,7 +37,7 @@ func (h *Host) ReadPackage(_ context.Context, path string) ([]core.SkillFile, er
 // SkillPackages reports the skill directory and the package each skill there
 // holds.
 func (h *Host) SkillPackages(context.Context) (string, map[string]string, error) {
-	dir := filepath.Join(h.home, skillsDir)
+	dir := filepath.Join(h.dir, skillsDir)
 	packages := map[string]string{}
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -72,7 +72,7 @@ func (h *Host) PutSkillPackage(_ context.Context, name, hash, markdown string, f
 	if err := checkPackageFiles(files); err != nil {
 		return err
 	}
-	dir := filepath.Join(h.home, skillsDir)
+	dir := filepath.Join(h.dir, skillsDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (h *Host) DeleteSkillPackage(_ context.Context, name string) error {
 	if !skills.ValidName(name) {
 		return fmt.Errorf("invalid skill name %q", name)
 	}
-	target := filepath.Join(h.home, skillsDir, name)
+	target := filepath.Join(h.dir, skillsDir, name)
 	if _, err := os.Stat(filepath.Join(target, packageMarker)); err != nil {
 		return fmt.Errorf("no skill package %s", name)
 	}

@@ -42,6 +42,7 @@ type mcpHarness struct {
 
 func newMCPHarness(t *testing.T) *mcpHarness {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
 	out := &syncBuffer{}
 	sup := &Supervisor{MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, StableAfter: time.Minute, StopGrace: time.Second, Output: out}
