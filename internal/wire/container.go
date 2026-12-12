@@ -11,8 +11,6 @@ import (
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	mcpprovider "github.com/ycvk/acorn/internal/mcp"
-	"github.com/ycvk/acorn/internal/oak/agent"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
@@ -191,7 +189,7 @@ func (c *Container) Close() error {
 func buildContainer(ctx context.Context, cfg *config.Config, options buildOptions) (*Container, error) {
 	runtime.RegisterTypes()
 
-	store, err := oakstore.Open(cfg.Runtime.StorageDir)
+	db, err := oakstore.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +197,11 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 	committed := false
 	defer func() {
 		if !committed {
-			_ = store.Close()
+			_ = db.Close()
 		}
 	}()
 
-	abandoned, err := store.FailAbandonedRuns(ctx, core.AbandonedRunError)
+	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
 	if err != nil {
 		return nil, err
 	}
@@ -211,79 +209,65 @@ func buildContainer(ctx context.Context, cfg *config.Config, options buildOption
 		slog.Warn("failed runs whose Acorn process stopped before they ended", "runs", abandoned)
 	}
 
-	deps, err := buildContainerRuntimeDeps(ctx, cfg, store, options)
+	kn, err := openKernel(ctx, cfg, db.Store, options.clock)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := buildContainerAppServices(cfg, store, deps, options.clock)
+	parts, hooks, err := openAgent(ctx, cfg, kn, db, options)
 	if err != nil {
 		return nil, err
 	}
-	container.store = store
+	if err := kn.start(cfg, hooks); err != nil {
+		return nil, err
+	}
+	container, err := assembleContainer(cfg, kn, parts, options.clock)
+	if err != nil {
+		return nil, err
+	}
 
 	committed = true
 	return container, nil
 }
 
-func buildContainerAppServices(cfg *config.Config, db *oakstore.Store, deps *containerRuntimeDeps, clock func() time.Time) (*Container, error) {
+// assembleContainer builds the agent's services and scheduler on the
+// kernel's services.
+func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock func() time.Time) (*Container, error) {
+	db := parts.store
 	container := &Container{
 		cfg:           cfg,
-		settings:      deps.settings,
-		memory:        deps.memory,
-		news:          deps.news,
 		clock:         clock,
-		runnerFactory: deps.runnerFactory,
-		runController: deps.runController,
-		workstation:   deps.workstation,
+		store:         db,
+		settings:      parts.settings,
+		memory:        parts.memory,
+		news:          parts.news,
+		vault:         parts.vault,
+		runnerFactory: kn.runnerFactory,
+		runController: kn.runController,
+		runResume:     kn.runResume,
+		skills:        kn.skillService,
+		skillLibrary:  kn.skills,
+		packageStatus: kn.packageStatus,
+		threads:       kn.threads,
+		runs:          kn.runs,
+		events:        kn.events,
+		pendingAction: kn.pendingAction,
+		capabilities:  kn.capabilities,
+		inbox:         kn.inbox,
+		workstation:   kn.workstation,
 	}
-
-	container.runResume = api.NewRunResumeService(db).WithResume(deps.resumeRun)
-	skillService, err := api.NewSkillService(cfg, deps.skills, deps.packageStatus, agent.ToolNames(deps.workstation != nil))
-	if err != nil {
+	var err error
+	if container.views, err = oakapi.NewViewService(kn.threads, kn.runs, db); err != nil {
 		return nil, err
 	}
-	container.skills, container.skillLibrary, container.packageStatus = skillService, deps.skills, deps.packageStatus
-	forgetBarrier := memoryForgetBarrier(deps.runController, db)
-	threads, err := api.NewThreadService(db, db, db, deps.memory, forgetBarrier, cfg.Files.MaxUploadBytes())
-	if err != nil {
+	if container.stories, err = oakapi.NewStoryService(kn.runs, db); err != nil {
 		return nil, err
 	}
-	container.threads = threads
-	container.runs = api.NewRunService(db, container.threads, deps.executeRun, deps.runController).WithResumer(container.runResume)
-	container.runResume.WithContinue(container.runs.ContinueRun)
-	if container.views, err = oakapi.NewViewService(container.threads, container.runs, db); err != nil {
+	if container.knowledge, err = oakapi.NewKnowledgeService(parts.vault, parts.memory, kn.forgetBarrier); err != nil {
 		return nil, err
 	}
-	if container.stories, err = oakapi.NewStoryService(container.runs, db); err != nil {
+	if container.memories, err = oakapi.NewMemoryService(db, parts.memory); err != nil {
 		return nil, err
 	}
-	container.events = api.NewEventService(db, db, oakapi.Events{})
-	newsDetails := map[string]api.ToolDetail{
-		"news_source": func(ctx context.Context, args string) (string, error) {
-			return agent.NewsSourceApproval(ctx, db, args)
-		},
-		"news_sections": func(ctx context.Context, args string) (string, error) {
-			return agent.NewsSectionsApproval(ctx, db, args)
-		},
-	}
-	container.pendingAction = api.NewPendingActionService(db).WithSkillPackages(db).WithSkillChanges(deps.skills).WithToolDetails(newsDetails).WithResumer(container.runResume)
-
-	if container.capabilities, err = api.NewCapabilitiesService(cfg, container.skills.Snapshot, func(ctx context.Context, cfgs []core.ProviderConfig) []core.ProviderInfo {
-		return mcpprovider.Doctor(ctx, cfgs, db)
-	}, deps.runnerFactory.BuildCapabilitySpecs); err != nil {
-		return nil, err
-	}
-	container.inbox = api.NewInboxService(db, container.capabilities)
-	container.vault = deps.vault
-	if container.knowledge, err = oakapi.NewKnowledgeService(deps.vault, deps.memory, forgetBarrier); err != nil {
-		return nil, err
-	}
-	memories, err := oakapi.NewMemoryService(db, deps.memory)
-	if err != nil {
-		return nil, err
-	}
-	container.memories = memories
 	if container.portrait, err = oakapi.NewPortraitService(db, clock); err != nil {
 		return nil, err
 	}
@@ -293,13 +277,12 @@ func buildContainerAppServices(cfg *config.Config, db *oakstore.Store, deps *con
 	if container.owner, err = oakapi.NewOwnerService(db, clock); err != nil {
 		return nil, err
 	}
-
 	if container.now, err = oakapi.NewNowService(db, clock); err != nil {
 		return nil, err
 	}
 	var followUpChecks wake.Workstation
-	if deps.workstation != nil {
-		followUpChecks = deps.workstation
+	if kn.workstation != nil {
+		followUpChecks = kn.workstation
 	}
 	container.wake, err = wake.NewScheduler(wake.Config{
 		Routines:    db,
@@ -307,34 +290,33 @@ func buildContainerAppServices(cfg *config.Config, db *oakstore.Store, deps *con
 		Commitments: db,
 		Memory:      db,
 		Skills:      db,
-		Knowledge:   &knowledge.MemoryView{Vault: deps.vault, Store: db},
+		Knowledge:   &knowledge.MemoryView{Vault: parts.vault, Store: db},
 		RunRecords:  db,
 		Events:      db,
-		Runs:        &wakeRunStarter{runs: container.runs, stories: container.stories, store: db},
+		Runs:        &wakeRunStarter{runs: kn.runs, stories: container.stories, store: db},
 		Watches:     db,
-		Checker:     deps.watchChecker,
+		Checker:     parts.watchChecker,
 		News:        db,
-		Sorter:      deps.news,
+		Sorter:      parts.news,
 		Stories:     db,
 		Triggers:    db,
 		FollowUps:   db,
 		Goals:       db,
 		Workstation: followUpChecks,
 		Clock:       clock,
-		Settings:    deps.settings,
+		Settings:    parts.settings,
 		Backups:     backupStatus(cfg),
 		Interval:    wakeInterval,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if deps.notifier != nil {
-		container.wake = container.wake.WithNotifications(deps.notifier)
+	if parts.notifier != nil {
+		container.wake = container.wake.WithNotifications(parts.notifier)
 	}
-	if deps.triggers != nil {
-		container.wake = container.wake.WithTriggers(deps.triggers, deps.panels)
+	if kn.triggers != nil {
+		container.wake = container.wake.WithTriggers(kn.triggers, parts.panels)
 	}
-
 	return container, nil
 }
 

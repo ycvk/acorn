@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -165,20 +164,12 @@ func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 
 const productPrefix = "github.com/ycvk/acorn/internal/oak/"
 
-const testsOnly = "tests"
-
-// productImportExceptions are the kernel's imports of product packages that
-// the layering has yet to undo, as "importer -> imported" under internal/;
-// testsOnly marks imports only test files may still make.
-var productImportExceptions = map[string]string{}
-
 // TestKernelDoesNotImportProduct keeps the kernel unaware of the product:
 // only the product's own packages under internal/oak and the composition
 // packages wire and cli import internal/oak. Test files count, since the
 // kernel leaves this repository with its tests.
 func TestKernelDoesNotImportProduct(t *testing.T) {
 	root := filepath.Join("..", "..", "internal")
-	found := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -200,30 +191,13 @@ func TestKernelDoesNotImportProduct(t *testing.T) {
 			return err
 		}
 		for _, imp := range file.Imports {
-			importPath := strings.Trim(imp.Path.Value, `"`)
-			if !strings.HasPrefix(importPath, productPrefix) {
-				continue
-			}
-			pair := importer + " -> " + strings.TrimPrefix(importPath, "github.com/ycvk/acorn/internal/")
-			found[pair] = true
-			scope, excepted := productImportExceptions[pair]
-			if !excepted || (scope == testsOnly && !strings.HasSuffix(path, "_test.go")) {
-				t.Errorf("kernel package imports a product package: %s (%s)", pair, filepath.ToSlash(rel))
+			if importPath := strings.Trim(imp.Path.Value, `"`); strings.HasPrefix(importPath, productPrefix) {
+				t.Errorf("kernel package %s imports %s (%s)", importer, importPath, filepath.ToSlash(rel))
 			}
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("walk internal: %v", err)
-	}
-	var stale []string
-	for pair := range productImportExceptions {
-		if !found[pair] {
-			stale = append(stale, pair)
-		}
-	}
-	sort.Strings(stale)
-	if len(stale) > 0 {
-		t.Errorf("exceptions for imports that no longer exist; remove them:\n%s", strings.Join(stale, "\n"))
 	}
 }
