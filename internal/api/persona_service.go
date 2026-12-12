@@ -63,11 +63,11 @@ func (s *PersonaService) Current(ctx context.Context) (PersonaDTO, error) {
 
 // Save writes content as the owner's revision on top of base. deviceID is
 // empty when the owner saves from the server.
-func (s *PersonaService) Save(ctx context.Context, deviceID, content string, base int64) (PersonaDTO, error) {
+func (s *PersonaService) Save(ctx context.Context, content string, base int64) (PersonaDTO, error) {
 	if base < 1 {
 		return PersonaDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrPersonaInvalid)
 	}
-	saved, err := presence.SavePersona(ctx, s.store, core.PersonaWrite{Content: content, Author: core.PersonaAuthorOwner, DeviceID: deviceID, At: s.clock(), BaseRevision: base})
+	saved, err := presence.SavePersona(ctx, s.store, core.PersonaWrite{Content: content, Author: core.PersonaAuthorOwner, At: s.clock(), BaseRevision: base})
 	if err != nil {
 		return PersonaDTO{}, err
 	}

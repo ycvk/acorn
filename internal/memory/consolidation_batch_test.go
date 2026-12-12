@@ -122,7 +122,7 @@ func TestConsolidationBatchDefersTogetherOnBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, budget := range []string{"1", "0"} {
-		if _, err := owner.Save(ctx, settings.Change{Set: map[string]json.RawMessage{settings.KeyMemoryDailyTokens: json.RawMessage(budget)}}, ""); err != nil {
+		if _, err := owner.Save(ctx, settings.Change{Set: map[string]json.RawMessage{settings.KeyMemoryDailyTokens: json.RawMessage(budget)}}); err != nil {
 			t.Fatal(err)
 		}
 	}

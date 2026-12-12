@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/settings"
@@ -142,15 +141,7 @@ var briefingOff = ownerSettings{settings.KeyBriefingAt: `""`, settings.KeyNightA
 func registerPushInstallation(t *testing.T, c *Container, fid string) {
 	t.Helper()
 	ctx := context.Background()
-	code, err := c.DeviceAuth().CreatePairingCode(ctx, time.Minute)
-	if err != nil {
-		t.Fatalf("pairing code: %v", err)
-	}
-	paired, err := c.DeviceAuth().PairDevice(ctx, api.PairDeviceInput{PairingCode: code.Code, DeviceName: "phone", Platform: "android"})
-	if err != nil {
-		t.Fatalf("pair device: %v", err)
-	}
-	if err := c.DeviceAuth().SetPushInstallation(ctx, paired.Device.DeviceID, fid); err != nil {
+	if err := c.store.SetPushInstallation(ctx, "device_phone", fid); err != nil {
 		t.Fatalf("set push installation: %v", err)
 	}
 }

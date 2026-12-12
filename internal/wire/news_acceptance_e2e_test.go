@@ -313,7 +313,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if ids := listed(); !slices.Contains(ids, storyThread) {
 		t.Fatalf("threads listed after the owner wrote in the story's = %v", ids)
 	}
-	if err := c.Services().Now.ReactToStory(ctx, picked.StoryID, core.NewsReactionLess, ""); err != nil {
+	if err := c.Services().Now.ReactToStory(ctx, picked.StoryID, core.NewsReactionLess); err != nil {
 		t.Fatalf("react to story: %v", err)
 	}
 	if now := loadNow(t, c); now.Briefing.Stories[0].Reaction != "less" {

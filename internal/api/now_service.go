@@ -310,11 +310,11 @@ func (s *NowService) changeWatch(ctx context.Context, id int64, change func(core
 }
 
 // ReactToStory records the owner's reaction to a story a briefing picked.
-func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction core.NewsReaction, deviceID string) error {
+func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction core.NewsReaction) error {
 	if !reaction.Valid() {
 		return fmt.Errorf("%w: reaction must be more or less", ErrInvalidRequest)
 	}
-	return s.store.ReactToNewsStory(ctx, storyID, reaction, deviceID, s.clock())
+	return s.store.ReactToNewsStory(ctx, storyID, reaction, "", s.clock())
 }
 
 // ClearStoryReaction drops the owner's reaction to a story.

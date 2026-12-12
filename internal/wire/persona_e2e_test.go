@@ -23,7 +23,7 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 	if err != nil || seeded.Revision != 1 || seeded.Author != "release" {
 		t.Fatalf("seeded persona = %+v, %v", seeded, err)
 	}
-	if _, err := c.Persona().Save(ctx, "", "你是小橡，说话像老朋友。", seeded.Revision); err != nil {
+	if _, err := c.Persona().Save(ctx, "你是小橡，说话像老朋友。", seeded.Revision); err != nil {
 		t.Fatal(err)
 	}
 	provider.replies = []string{textReply("嗨。")}

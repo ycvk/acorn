@@ -339,14 +339,14 @@ func TestReactToBriefingStory(t *testing.T) {
 	now := newNowTestService(t, store)
 	ctx := t.Context()
 
-	if err := now.ReactToStory(ctx, 41, core.NewsReactionLess, "device_test"); err != nil {
+	if err := now.ReactToStory(ctx, 41, core.NewsReactionLess); err != nil {
 		t.Fatalf("react: %v", err)
 	}
-	want := core.StoryReaction{StoryID: 41, Reaction: core.NewsReactionLess, DeviceID: "device_test", At: nowTestTime}
+	want := core.StoryReaction{StoryID: 41, Reaction: core.NewsReactionLess, At: nowTestTime}
 	if got := store.reactions[41]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("reaction = %+v", got)
 	}
-	if err := now.ReactToStory(ctx, 41, core.NewsReactionMore, "device_test"); err != nil || store.reactions[41].Reaction != core.NewsReactionMore {
+	if err := now.ReactToStory(ctx, 41, core.NewsReactionMore); err != nil || store.reactions[41].Reaction != core.NewsReactionMore {
 		t.Fatalf("changed reaction = %+v, %v", store.reactions[41], err)
 	}
 	if err := now.ClearStoryReaction(ctx, 41); err != nil || len(store.reactions) != 0 {
@@ -361,7 +361,7 @@ func TestReactToBriefingStory(t *testing.T) {
 		{41, "", ErrInvalidRequest},
 		{7, core.NewsReactionMore, core.ErrNewsStoryNotFound},
 	} {
-		if err := now.ReactToStory(ctx, tc.story, tc.reaction, "device_test"); !errors.Is(err, tc.want) {
+		if err := now.ReactToStory(ctx, tc.story, tc.reaction); !errors.Is(err, tc.want) {
 			t.Errorf("react %q to %d: err = %v, want %v", tc.reaction, tc.story, err, tc.want)
 		}
 	}

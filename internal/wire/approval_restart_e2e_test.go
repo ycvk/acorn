@@ -211,7 +211,7 @@ func saveOwnerSettings(t *testing.T, cfg *config.Config, owner ...ownerSettings)
 			change.Set[key] = json.RawMessage(value)
 		}
 	}
-	if _, err := service.Save(context.Background(), change, ""); err != nil {
+	if _, err := service.Save(context.Background(), change); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 }
@@ -550,7 +550,7 @@ func TestApprovalRulesSavedWhileServingGateTheNextRun(t *testing.T) {
 	waitRunStatus(t, c, first.ID, "completed")
 	if _, err := c.Settings().Save(ctx, settings.Change{Set: map[string]json.RawMessage{
 		settings.KeyApprovalRequire: json.RawMessage(`["recall"]`),
-	}}, "device_test"); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := startOwnerRun(ctx, c, thread.ID, "find probe again")

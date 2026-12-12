@@ -88,7 +88,7 @@ type Change struct {
 // Save checks every setting in change and saves them together, or none when
 // one breaks its rule. Raising the memory or news budget, or lifting its cap,
 // puts back in line today's work it deferred to tomorrow.
-func (s *Service) Save(ctx context.Context, change Change, deviceID string) (Current, error) {
+func (s *Service) Save(ctx context.Context, change Change) (Current, error) {
 	if len(change.Set) == 0 && len(change.Reset) == 0 {
 		return Current{}, fmt.Errorf("%w: nothing to save", core.ErrSettingInvalid)
 	}
@@ -119,7 +119,7 @@ func (s *Service) Save(ctx context.Context, change Change, deviceID string) (Cur
 		if err != nil {
 			return Current{}, fmt.Errorf("encode %s: %w", key, err)
 		}
-		stored.Save = append(stored.Save, core.StoredSetting{Key: key, Value: string(value), DeviceID: deviceID, UpdatedAt: now})
+		stored.Save = append(stored.Save, core.StoredSetting{Key: key, Value: string(value), UpdatedAt: now})
 	}
 	base := defaults()
 	for _, key := range change.Reset {

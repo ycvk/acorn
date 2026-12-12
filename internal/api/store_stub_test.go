@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"time"
 
 	"github.com/ycvk/acorn/internal/core"
 )
@@ -144,27 +143,6 @@ func (unimplementedStore) SaveCheckpoint(context.Context, string, []byte) error 
 	return errUnexpectedClientStoreCall
 }
 func (unimplementedStore) DeleteCheckpoint(context.Context, string) error {
-	return errUnexpectedClientStoreCall
-}
-func (unimplementedStore) SavePairingCode(context.Context, *core.PairingCode) error {
-	return errUnexpectedClientStoreCall
-}
-func (unimplementedStore) ConsumePairingCode(context.Context, string, time.Time) (*core.PairingCode, error) {
-	return nil, errUnexpectedClientStoreCall
-}
-func (unimplementedStore) SaveDevice(context.Context, *core.Device) error {
-	return errUnexpectedClientStoreCall
-}
-func (unimplementedStore) LoadDeviceByTokenHash(context.Context, string) (*core.Device, error) {
-	return nil, errUnexpectedClientStoreCall
-}
-func (unimplementedStore) ListDevices(context.Context) ([]core.Device, error) {
-	return nil, errUnexpectedClientStoreCall
-}
-func (unimplementedStore) TouchDevice(context.Context, string, time.Time) error {
-	return errUnexpectedClientStoreCall
-}
-func (unimplementedStore) RevokeDevice(context.Context, string, time.Time) error {
 	return errUnexpectedClientStoreCall
 }
 func (unimplementedStore) WriteArtifact(context.Context, core.ArtifactWriteRequest) (core.ArtifactRecord, error) {

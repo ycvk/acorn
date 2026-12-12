@@ -13,37 +13,11 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-func TestPushInstallationsFollowDeviceRevocation(t *testing.T) {
-	s := openTestStore(t)
-	ctx := context.Background()
-	for _, id := range []string{"dev_a", "dev_b"} {
-		if err := s.SaveDevice(ctx, &core.Device{DeviceID: id, Name: id, Platform: "android", TokenHash: "hash_" + id, CreatedAt: time.Now()}); err != nil {
-			t.Fatalf("save device: %v", err)
-		}
-		if err := s.SetPushInstallation(ctx, id, "fid_"+id); err != nil {
-			t.Fatalf("set installation: %v", err)
-		}
-	}
-	if err := s.SetPushInstallation(ctx, "dev_a", "fid_a2"); err != nil {
-		t.Fatalf("replace installation: %v", err)
-	}
-	if err := s.RevokeDevice(ctx, "dev_b", time.Now()); err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-	installations, err := s.ListPushInstallations(ctx)
-	if err != nil || len(installations) != 1 || installations[0].FID != "fid_a2" {
-		t.Fatalf("installations = %+v err=%v", installations, err)
-	}
-}
-
 func TestPushInstallationBelongsToLatestDevice(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	// The same phone paired twice: the app keeps one installation across pairings.
 	for _, id := range []string{"dev_old", "dev_new"} {
-		if err := s.SaveDevice(ctx, &core.Device{DeviceID: id, Name: id, Platform: "android", TokenHash: "hash_" + id, CreatedAt: time.Now()}); err != nil {
-			t.Fatalf("save device: %v", err)
-		}
 		if err := s.SetPushInstallation(ctx, id, "fid_phone"); err != nil {
 			t.Fatalf("set installation: %v", err)
 		}

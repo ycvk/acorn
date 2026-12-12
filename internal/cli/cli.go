@@ -41,12 +41,6 @@ func Run(ctx context.Context, args []string) error {
 		return runOwner(ctx, args[1:])
 	case "settings":
 		return runSettings(ctx, args[1:])
-	case "pair":
-		return runPair(ctx, args[1:])
-	case "token":
-		return runToken(ctx, args[1:])
-	case "devices":
-		return runDevices(ctx, args[1:])
 	case "run":
 		return runRun(ctx, args[1:])
 	case "smoke":
@@ -85,10 +79,6 @@ Usage:
   acorn settings show [-c path] [--json]
   acorn settings set [-c path] KEY [VALUE...]
   acorn settings reset [-c path] KEY...
-  acorn pair [-c path] [--json] [--qr] [--ttl duration] [--server-url url]
-  acorn token issue [-c path] [--json] [--name name] [--ttl duration]
-  acorn devices list [-c path] [--json]
-  acorn devices revoke [-c path] DEVICE_ID
   acorn smoke [-c path] [--json] "task input"
   acorn run [-c path] [--json] "task input"
   acorn backup [-c path] [--json]

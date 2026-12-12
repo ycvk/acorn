@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -15,12 +14,12 @@ func TestRunWithoutArgsReturnsUsage(t *testing.T) {
 	if err == nil {
 		t.Fatal("Run() without args should return usage error")
 	}
-	for _, want := range []string{"Usage:", "acorn doctor", "acorn pair", "acorn run"} {
+	for _, want := range []string{"Usage:", "acorn doctor", "acorn run"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("Run() usage error should contain %q, got %q", want, err.Error())
 		}
 	}
-	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve ["} {
+	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve [", "acorn pair", "acorn token", "acorn devices"} {
 		if strings.Contains(err.Error(), removed) {
 			t.Fatalf("Run() usage error should not contain removed command %q, got %q", removed, err.Error())
 		}
@@ -41,7 +40,6 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 	body := usageText()
 	for _, want := range []string{
 		`acorn doctor [-c path] [--json]`,
-		`acorn pair [-c path] [--json] [--qr] [--ttl duration] [--server-url url]`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("usageText should contain %q, got:\n%s", want, body)
@@ -50,7 +48,7 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 	if !strings.Contains(body, `acorn run [-c path] [--json] "task input"`) {
 		t.Fatalf("usageText should contain acorn run, got:\n%s", body)
 	}
-	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve ["} {
+	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve [", "acorn pair", "acorn token", "acorn devices"} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("usageText should not contain removed command %q, got:\n%s", removed, body)
 		}
@@ -60,76 +58,6 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 func TestDefaultConfigPathUsesHomeAcorn(t *testing.T) {
 	if defaultConfigPath != "~/.acorn/acorn.yaml" {
 		t.Fatalf("defaultConfigPath = %q, want ~/.acorn/acorn.yaml", defaultConfigPath)
-	}
-}
-
-func TestRunPairRejectsNonPositiveTTL(t *testing.T) {
-	err := runPair(context.Background(), []string{"--ttl", "0s"})
-	if err == nil || err.Error() != "pair ttl must be positive" {
-		t.Fatalf("runPair ttl error = %v, want pair ttl must be positive", err)
-	}
-}
-
-func TestRunPairRejectsQRWithoutServerURL(t *testing.T) {
-	err := runPair(context.Background(), []string{"--qr"})
-	if err == nil || err.Error() != "pair --qr requires --server-url" {
-		t.Fatalf("runPair --qr error = %v, want pair --qr requires --server-url", err)
-	}
-}
-
-func TestRunPairRejectsJSONAndQRTogether(t *testing.T) {
-	err := runPair(context.Background(), []string{"--json", "--qr", "--server-url", "https://acorn.example.com"})
-	if err == nil || err.Error() != "pair --json and --qr cannot be used together" {
-		t.Fatalf("runPair --json --qr error = %v, want conflict", err)
-	}
-}
-
-func TestPairPayloadJSONRequiresServerURL(t *testing.T) {
-	if _, err := pairPayloadJSON(pairCommandOutput{PairingCode: "ABCD", ExpiresAt: "2026-05-15T00:00:00Z"}); err == nil {
-		t.Fatal("pairPayloadJSON should require server_url")
-	}
-}
-
-func TestPrintPairOutputJSON(t *testing.T) {
-	var buf bytes.Buffer
-	err := printPairOutput(&buf, pairCommandOutput{
-		PairingCode: "ABCD-EFGH",
-		ExpiresAt:   "2026-05-15T00:00:00Z",
-		ServerURL:   "https://acorn.example.com",
-	}, true, false)
-	if err != nil {
-		t.Fatalf("printPairOutput json error = %v", err)
-	}
-	for _, want := range []string{
-		`"pairing_code": "ABCD-EFGH"`,
-		`"expires_at": "2026-05-15T00:00:00Z"`,
-		`"server_url": "https://acorn.example.com"`,
-	} {
-		if !strings.Contains(buf.String(), want) {
-			t.Fatalf("printPairOutput json should contain %q, got:\n%s", want, buf.String())
-		}
-	}
-}
-
-func TestPrintPairOutputQRIncludesPlainFields(t *testing.T) {
-	var buf bytes.Buffer
-	err := printPairOutput(&buf, pairCommandOutput{
-		PairingCode: "ABCD-EFGH",
-		ExpiresAt:   "2026-05-15T00:00:00Z",
-		ServerURL:   "https://acorn.example.com",
-	}, false, true)
-	if err != nil {
-		t.Fatalf("printPairOutput qr error = %v", err)
-	}
-	for _, want := range []string{
-		"Pairing QR payload:",
-		"Server URL: https://acorn.example.com",
-		"Pairing code: ABCD-EFGH",
-		"Expires at: 2026-05-15T00:00:00Z",
-	} {
-		if !strings.Contains(buf.String(), want) {
-			t.Fatalf("printPairOutput qr should contain %q, got:\n%s", want, buf.String())
-		}
 	}
 }
 

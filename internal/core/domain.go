@@ -29,10 +29,6 @@ var (
 	ErrPendingActionDecided     = errors.New("pending action already decided")
 	ErrUnsupportedStorageSchema = errors.New("unsupported storage schema")
 	ErrOAuthTokenNotFound       = errors.New("oauth token not found")
-	ErrDeviceNotFound           = errors.New("device not found")
-	ErrPairingCodeNotFound      = errors.New("pairing code not found")
-	ErrPairingCodeUsed          = errors.New("pairing code already used")
-	ErrPairingCodeExpired       = errors.New("pairing code expired")
 	ErrArtifactNotFound         = errors.New("artifact not found")
 )
 

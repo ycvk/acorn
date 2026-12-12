@@ -108,7 +108,7 @@ func TestSaveChecksEverySettingAndSavesNoneOnAFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service, store := newService(t)
-			_, err := service.Save(context.Background(), set(KeyNewsDailyTokens, `50000`, tc.key, tc.value), "device_a")
+			_, err := service.Save(context.Background(), set(KeyNewsDailyTokens, `50000`, tc.key, tc.value))
 			if !errors.Is(err, core.ErrSettingInvalid) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Save = %v, want %q", err, tc.want)
 			}
@@ -118,13 +118,13 @@ func TestSaveChecksEverySettingAndSavesNoneOnAFailure(t *testing.T) {
 		})
 	}
 	service, _ := newService(t)
-	if _, err := service.Save(context.Background(), set(KeyApprovalAllow, `["*"]`), ""); err != nil {
+	if _, err := service.Save(context.Background(), set(KeyApprovalAllow, `["*"]`)); err != nil {
 		t.Fatalf("allow may match ask_operator: %v", err)
 	}
-	if _, err := service.Save(context.Background(), Change{}, ""); !errors.Is(err, core.ErrSettingInvalid) {
+	if _, err := service.Save(context.Background(), Change{}); !errors.Is(err, core.ErrSettingInvalid) {
 		t.Fatalf("an empty change = %v", err)
 	}
-	if _, err := service.Save(context.Background(), Change{Set: set(KeyBriefingAt, `"07:00"`).Set, Reset: []string{KeyBriefingAt}}, ""); err == nil || !strings.Contains(err.Error(), "both set and reset") {
+	if _, err := service.Save(context.Background(), Change{Set: set(KeyBriefingAt, `"07:00"`).Set, Reset: []string{KeyBriefingAt}}); err == nil || !strings.Contains(err.Error(), "both set and reset") {
 		t.Fatalf("set and reset together = %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestSavedValuesAreTidiedAndReadBack(t *testing.T) {
 		KeyWanderAt, `["15:00","9:30"]`,
 		KeyQuietHours, `{"start":"","end":""}`,
 		KeyApprovalBlock, `[" mcp__bank__* "]`,
-	), "device_a")
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestSavedValuesAreTidiedAndReadBack(t *testing.T) {
 	if v.Timezone != "Asia/Singapore" || v.BriefingAt != "09:00" || v.NightAt != "" || !slices.Equal(v.WanderAt, []string{"09:30", "15:00"}) || v.QuietHours != (Window{}) || !slices.Equal(v.ApprovalBlock, []string{"mcp__bank__*"}) {
 		t.Fatalf("values = %+v", v)
 	}
-	if store.saved[KeyBriefingAt].Value != `"09:00"` || store.saved[KeyBriefingAt].DeviceID != "device_a" {
+	if store.saved[KeyBriefingAt].Value != `"09:00"` {
 		t.Fatalf("stored = %+v", store.saved[KeyBriefingAt])
 	}
 	if want := []string{KeyTimezone, KeyBriefingAt, KeyNightAt, KeyWanderAt, KeyQuietHours, KeyApprovalBlock}; !slices.Equal(current.Customized, want) {
@@ -164,7 +164,7 @@ func TestSavedValuesAreTidiedAndReadBack(t *testing.T) {
 		!slices.Equal(resolved.Wander, []time.Duration{9*time.Hour + 30*time.Minute, 15 * time.Hour}) || resolved.QuietHours != (core.QuietHours{}) {
 		t.Fatalf("settings = %+v", resolved)
 	}
-	current, err = service.Save(ctx, Change{Reset: []string{KeyBriefingAt, KeyWanderAt}}, "")
+	current, err = service.Save(ctx, Change{Reset: []string{KeyBriefingAt, KeyWanderAt}})
 	if err != nil || current.Values.BriefingAt != "08:00" || len(current.Values.WanderAt) != 0 || slices.Contains(current.Customized, KeyBriefingAt) {
 		t.Fatalf("reset = %+v, %v", current, err)
 	}
@@ -184,10 +184,10 @@ func TestRaisingABudgetReleasesWhatItDeferred(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			service, store := newService(t)
 			ctx := context.Background()
-			if _, err := service.Save(ctx, set(KeyMemoryDailyTokens, tc.before), ""); err != nil {
+			if _, err := service.Save(ctx, set(KeyMemoryDailyTokens, tc.before)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := service.Save(ctx, set(KeyMemoryDailyTokens, tc.after), ""); err != nil {
+			if _, err := service.Save(ctx, set(KeyMemoryDailyTokens, tc.after)); err != nil {
 				t.Fatal(err)
 			}
 			last := store.changes[len(store.changes)-1]
@@ -197,7 +197,7 @@ func TestRaisingABudgetReleasesWhatItDeferred(t *testing.T) {
 		})
 	}
 	service, store := newService(t)
-	if _, err := service.Save(context.Background(), set(KeyNewsDailyTokens, `200000`), ""); err != nil {
+	if _, err := service.Save(context.Background(), set(KeyNewsDailyTokens, `200000`)); err != nil {
 		t.Fatal(err)
 	}
 	if last := store.changes[0]; !last.ReleaseNews || last.ReleaseMemory {

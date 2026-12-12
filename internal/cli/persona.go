@@ -60,7 +60,7 @@ func runPersonaSet(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		saved, err := container.Persona().Save(ctx, "", string(content), current.Revision)
+		saved, err := container.Persona().Save(ctx, string(content), current.Revision)
 		if err != nil {
 			return err
 		}

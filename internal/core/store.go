@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"time"
 )
 
 // SessionStore combines session, message, run, event, and pending-action
@@ -90,17 +89,6 @@ type SessionStore interface {
 	LoadCheckpoint(ctx context.Context, checkpointID string) ([]byte, bool, error)
 	SaveCheckpoint(ctx context.Context, checkpointID string, data []byte) error
 	DeleteCheckpoint(ctx context.Context, checkpointID string) error
-}
-
-// IdentityStore handles device authentication and pairing codes.
-type IdentityStore interface {
-	SavePairingCode(ctx context.Context, code *PairingCode) error
-	ConsumePairingCode(ctx context.Context, codeHash string, now time.Time) (*PairingCode, error)
-	SaveDevice(ctx context.Context, device *Device) error
-	LoadDeviceByTokenHash(ctx context.Context, tokenHash string) (*Device, error)
-	ListDevices(ctx context.Context) ([]Device, error)
-	TouchDevice(ctx context.Context, deviceID string, seenAt time.Time) error
-	RevokeDevice(ctx context.Context, deviceID string, revokedAt time.Time) error
 }
 
 // ArtifactService is the artifact read/write contract. It is embedded by

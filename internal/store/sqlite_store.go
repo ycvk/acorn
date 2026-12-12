@@ -19,7 +19,6 @@ import (
 // Compile-time assertions that *Store implements the core capability interfaces.
 var (
 	_ core.SessionStore    = (*Store)(nil)
-	_ core.IdentityStore   = (*Store)(nil)
 	_ core.ArtifactStore   = (*Store)(nil)
 	_ core.MemoryStore     = (*Store)(nil)
 	_ core.CommitmentStore = (*Store)(nil)
@@ -165,4 +164,15 @@ func parseTimestamp(value, field string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("parse %s timestamp %q: %w", field, value, err)
 	}
 	return t, nil
+}
+
+func parseOptionalTimestamp(value, field string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := parseTimestamp(value, field)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
 }

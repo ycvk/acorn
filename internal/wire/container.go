@@ -40,7 +40,6 @@ type Container struct {
 	events        *api.EventService
 	pendingAction *api.PendingActionService
 	capabilities  *api.CapabilitiesService
-	deviceAuth    *api.DeviceAuthService
 	inbox         *api.InboxService
 	vault         *knowledge.Vault
 	knowledge     *api.KnowledgeService
@@ -108,10 +107,6 @@ func (c *Container) Settings() *settings.Service {
 
 func (c *Container) Capabilities() *api.CapabilitiesService {
 	return c.capabilities
-}
-
-func (c *Container) DeviceAuth() *api.DeviceAuthService {
-	return c.deviceAuth
 }
 
 // Services is the set of services this container assembled.
@@ -254,7 +249,6 @@ func buildContainerAppServices(cfg *config.Config, db *store.Store, deps *contai
 	}, deps.runnerFactory.BuildCapabilitySpecs); err != nil {
 		return nil, err
 	}
-	container.deviceAuth = api.NewDeviceAuthService(db).WithPushInstallations(db)
 	container.inbox = api.NewInboxService(db, container.capabilities)
 	container.vault = deps.vault
 	if container.knowledge, err = api.NewKnowledgeService(deps.vault, deps.memory, forgetBarrier); err != nil {

@@ -36,18 +36,18 @@ func TestPersonaEditsAreRevisionsFromTheOwner(t *testing.T) {
 		t.Fatalf("current = %+v, %v", current, err)
 	}
 
-	saved, err := personas.Save(ctx, "device_test", "  你是 Acorn，说话随意点。\n", 1)
-	if err != nil || saved.Revision != 2 || saved.Content != "你是 Acorn，说话随意点。" || saved.Author != "owner" || saved.DeviceID != "device_test" || !saved.SavedAt.Equal(now) {
+	saved, err := personas.Save(ctx, "  你是 Acorn，说话随意点。\n", 1)
+	if err != nil || saved.Revision != 2 || saved.Content != "你是 Acorn，说话随意点。" || saved.Author != "owner" || saved.DeviceID != "" || !saved.SavedAt.Equal(now) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
-	if _, err := personas.Save(ctx, "", "stale", 1); !errors.Is(err, core.ErrPersonaConflict) {
+	if _, err := personas.Save(ctx, "stale", 1); !errors.Is(err, core.ErrPersonaConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
 	for _, invalid := range []struct {
 		content string
 		base    int64
 	}{{"  ", 2}, {strings.Repeat("x", presence.MaxPersonaBytes+1), 2}, {"x", 0}} {
-		if _, err := personas.Save(ctx, "", invalid.content, invalid.base); !errors.Is(err, core.ErrPersonaInvalid) {
+		if _, err := personas.Save(ctx, invalid.content, invalid.base); !errors.Is(err, core.ErrPersonaInvalid) {
 			t.Fatalf("invalid save of %d bytes on %d err = %v", len(invalid.content), invalid.base, err)
 		}
 	}

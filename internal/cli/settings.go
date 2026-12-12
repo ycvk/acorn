@@ -67,7 +67,7 @@ func runSettingsSet(ctx context.Context, args []string) error {
 		return err
 	}
 	return withContainer(ctx, *configPath, func(container *wire.Container) error {
-		current, err := container.Settings().Save(ctx, settings.Change{Set: map[string]json.RawMessage{key: value}}, "")
+		current, err := container.Settings().Save(ctx, settings.Change{Set: map[string]json.RawMessage{key: value}})
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func runSettingsReset(ctx context.Context, args []string) error {
 		return fmt.Errorf("settings reset requires the keys to return to their defaults")
 	}
 	return withContainer(ctx, *configPath, func(container *wire.Container) error {
-		current, err := container.Settings().Save(ctx, settings.Change{Reset: fs.Args()}, "")
+		current, err := container.Settings().Save(ctx, settings.Change{Reset: fs.Args()})
 		if err != nil {
 			return err
 		}

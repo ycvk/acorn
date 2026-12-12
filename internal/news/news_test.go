@@ -272,7 +272,7 @@ func TestRaisingTheNewsBudgetSortsDeferredItemsTheSameDay(t *testing.T) {
 	f.proc.cfg.Settings = owner
 	save := func(key, value string) {
 		t.Helper()
-		if _, err := owner.Save(ctx, settings.Change{Set: map[string]json.RawMessage{key: json.RawMessage(value)}}, ""); err != nil {
+		if _, err := owner.Save(ctx, settings.Change{Set: map[string]json.RawMessage{key: json.RawMessage(value)}}); err != nil {
 			t.Fatal(err)
 		}
 	}

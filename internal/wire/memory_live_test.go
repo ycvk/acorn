@@ -55,7 +55,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 		settings.KeyWakeDailyTokens:   json.RawMessage(`0`),
 		settings.KeyBriefingAt:        json.RawMessage(`""`),
 		settings.KeyNightAt:           json.RawMessage(`"00:00"`),
-	}}, ""); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	run := func(input string) *RunOnceResult {

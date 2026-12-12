@@ -114,24 +114,7 @@ func MessageSourceID(messageID int64) string {
 	return "message:" + strconv.FormatInt(messageID, 10)
 }
 
-// --- Pairing / devices / OAuth ---
-
-type PairingCode struct {
-	CodeHash  string
-	ExpiresAt time.Time
-	UsedAt    *time.Time
-	CreatedAt time.Time
-}
-
-type Device struct {
-	DeviceID   string
-	Name       string
-	Platform   string
-	TokenHash  string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	RevokedAt  *time.Time
-}
+// --- OAuth ---
 
 type OAuthToken struct {
 	ProviderName string

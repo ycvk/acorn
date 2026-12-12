@@ -53,9 +53,7 @@ func (s *Store) SetPushInstallation(ctx context.Context, deviceID, fid string) (
 
 func (s *Store) ListPushInstallations(ctx context.Context) ([]core.PushInstallation, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT p.device_id, p.fid, p.updated_at FROM push_installations p
-		 JOIN devices d ON d.device_id = p.device_id
-		 WHERE d.revoked_at = '' ORDER BY p.device_id ASC`)
+		`SELECT device_id, fid, updated_at FROM push_installations ORDER BY device_id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list push installations: %w", err)
 	}
