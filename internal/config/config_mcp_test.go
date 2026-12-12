@@ -21,8 +21,6 @@ func TestLoadMCPProviderWithoutTransportRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: my_server
@@ -60,8 +58,6 @@ func TestLoadMCPProviderSSEWithURL(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: remote_sse
@@ -100,8 +96,6 @@ func TestLoadMCPProviderSSEPathPrefixRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: prefixed_sse
@@ -140,8 +134,6 @@ func TestLoadMCPProviderStreamableHTTPWithURL(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: remote_http
@@ -180,8 +172,6 @@ func TestLoadMCPProviderInvalidTransportRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: bad_transport
@@ -220,8 +210,6 @@ func TestLoadMCPProviderStdioWithoutCommandRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: no_command
@@ -260,8 +248,6 @@ func TestLoadMCPProviderSSEWithoutURLRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: no_url

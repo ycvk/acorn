@@ -38,8 +38,6 @@ func TestLoadExpandsWebSearchKey(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
-web:
-  listen_addr: 127.0.0.1:8080
 web_access:
   search:
     api_key: ${ACORN_TEST_EXA_KEY}

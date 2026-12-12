@@ -28,7 +28,6 @@ func defaultConfig() *Config {
 		Workstation: WorkstationConfig{Token: "${ACORN_WORKSTATION_TOKEN}"},
 		Files:       FilesConfig{MaxUploadMiB: 50, MaxSendMiB: 100},
 		Runtime:     RuntimeConfig{StorageDir: "~/.acorn"},
-		Web:         WebConfig{ListenAddr: "127.0.0.1:8080"},
 		WebAccess: WebAccessConfig{
 			AllowPrivateNetworks: false,
 			Search:               WebSearchConfig{Provider: "exa", APIKey: "${EXA_API_KEY}"},

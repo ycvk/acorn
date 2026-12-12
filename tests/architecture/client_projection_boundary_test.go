@@ -8,21 +8,18 @@ import (
 	"testing"
 )
 
-// clientProjectionBoundaryFiles are the /v1 client-facing projection and DTO
+// clientProjectionBoundaryFiles are the client-facing projection and DTO
 // files in internal/api. They must not import internal/runtime —
-// runtime-owned types must not leak into the client wire contract.
+// runtime-owned types must not leak into what interfaces are given.
 var clientProjectionBoundaryFiles = []string{
 	"internal/api/projection.go",
 	"internal/api/run_events.go",
 	"internal/api/projection_helpers.go",
 	"internal/api/event_service.go",
 	"internal/api/thread_service.go",
-	"internal/api/dto_run.go",
-	"internal/api/dto_pending.go",
-	"internal/api/dto_system.go",
 	"internal/api/dto_skills.go",
-	"internal/api/converter.go",
-	"internal/api/server.go",
+	"internal/api/dto_settings.go",
+	"internal/api/services.go",
 }
 
 func TestClientProjectionBoundaryDoesNotImportRuntimeTypes(t *testing.T) {

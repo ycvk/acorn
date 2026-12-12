@@ -51,8 +51,6 @@ func Run(ctx context.Context, args []string) error {
 		return runRun(ctx, args[1:])
 	case "smoke":
 		return runSmoke(ctx, args[1:])
-	case "serve":
-		return runServe(ctx, args[1:])
 	case "backup":
 		return runBackup(ctx, args[1:])
 	case "restore":
@@ -93,7 +91,6 @@ Usage:
   acorn devices revoke [-c path] DEVICE_ID
   acorn smoke [-c path] [--json] "task input"
   acorn run [-c path] [--json] "task input"
-  acorn serve [-c path] [--listen addr]
   acorn backup [-c path] [--json]
   acorn restore [-c path] [--json] --from snapshot
   acorn workstation serve [--listen addr] [--home dir] [--chromium path] [--devtools url] [--keep name=command]`)

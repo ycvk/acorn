@@ -13,9 +13,6 @@ func (c *Config) ValidateBase() error {
 	if c.Backup.Dir != "" && c.Backup.Keep < 1 {
 		return errors.New("backup.keep must be >= 1")
 	}
-	if strings.TrimSpace(c.Web.ListenAddr) == "" {
-		return errors.New("web.listen_addr is required")
-	}
 	if err := c.validateWebAccessBase(); err != nil {
 		return err
 	}

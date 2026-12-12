@@ -15,12 +15,12 @@ func TestRunWithoutArgsReturnsUsage(t *testing.T) {
 	if err == nil {
 		t.Fatal("Run() without args should return usage error")
 	}
-	for _, want := range []string{"Usage:", "acorn doctor", "acorn pair", "acorn run", "acorn serve"} {
+	for _, want := range []string{"Usage:", "acorn doctor", "acorn pair", "acorn run"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("Run() usage error should contain %q, got %q", want, err.Error())
 		}
 	}
-	for _, removed := range []string{"acorn chat", "acorn continue"} {
+	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve ["} {
 		if strings.Contains(err.Error(), removed) {
 			t.Fatalf("Run() usage error should not contain removed command %q, got %q", removed, err.Error())
 		}
@@ -42,7 +42,6 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 	for _, want := range []string{
 		`acorn doctor [-c path] [--json]`,
 		`acorn pair [-c path] [--json] [--qr] [--ttl duration] [--server-url url]`,
-		`acorn serve [-c path] [--listen addr]`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("usageText should contain %q, got:\n%s", want, body)
@@ -51,7 +50,7 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 	if !strings.Contains(body, `acorn run [-c path] [--json] "task input"`) {
 		t.Fatalf("usageText should contain acorn run, got:\n%s", body)
 	}
-	for _, removed := range []string{"acorn chat", "acorn continue"} {
+	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve ["} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("usageText should not contain removed command %q, got:\n%s", removed, body)
 		}

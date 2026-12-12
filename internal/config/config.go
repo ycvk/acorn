@@ -6,7 +6,6 @@ package config
 type Config struct {
 	Providers   []ProviderConfig  `yaml:"providers"`
 	Runtime     RuntimeConfig     `yaml:"runtime"`
-	Web         WebConfig         `yaml:"web"`
 	WebAccess   WebAccessConfig   `yaml:"web_access"`
 	MCP         MCPConfig         `yaml:"mcp"`
 	Memory      MemoryConfig      `yaml:"memory"`
@@ -48,11 +47,6 @@ type ProviderConfig struct {
 
 type RuntimeConfig struct {
 	StorageDir string `yaml:"storage_dir"`
-}
-
-type WebConfig struct {
-	ListenAddr     string   `yaml:"listen_addr"`
-	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
 type WebAccessConfig struct {

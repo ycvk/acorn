@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -133,15 +132,6 @@ func (c *Container) Services() api.Services {
 		Settings:      c.settings,
 		Now:           c.now,
 	}
-}
-
-// Handler is the /v1 client API over this container's services.
-func (c *Container) Handler(logger *slog.Logger) (http.Handler, error) {
-	var browser api.BrowserView
-	if c.workstation != nil {
-		browser = c.workstation
-	}
-	return api.NewHandler(c.Services(), c.deviceAuth, browser, logger, c.cfg)
 }
 
 // KnowledgeStatus reports the knowledge base for acorn doctor.

@@ -1,9 +1,6 @@
 package api
 
 import (
-	"log/slog"
-
-	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/settings"
 )
 
@@ -24,25 +21,4 @@ type Services struct {
 	Owner         *OwnerService
 	Settings      *settings.Service
 	Now           *NowService
-}
-
-type Server struct {
-	threads       *ThreadService
-	runs          *RunService
-	events        *EventService
-	pendingAction *PendingActionService
-	skills        *SkillService
-	capabilities  *CapabilitiesService
-	deviceAuth    *DeviceAuthService
-	inbox         *InboxService
-	knowledge     *KnowledgeService
-	memories      *MemoryService
-	portrait      *PortraitService
-	persona       *PersonaService
-	owner         *OwnerService
-	settings      *settings.Service
-	now           *NowService
-	browser       BrowserView
-	logger        *slog.Logger
-	cfg           *config.Config
 }

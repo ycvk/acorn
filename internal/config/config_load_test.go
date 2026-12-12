@@ -65,8 +65,6 @@ func TestLoadExpandsHomeConfigPath(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers: []
 `
@@ -96,8 +94,6 @@ func TestLoadExpandsProviderAPIKeyEnvironment(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers: []
 `
@@ -172,8 +168,6 @@ func TestLoadDefaultsToHomeAcorn(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers: []
 `
@@ -209,8 +203,6 @@ func TestLoadFailsWhenStorageDirCannotResolve(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: %s
-web:
-  listen_addr: 127.0.0.1:8080
 `
 	for _, tc := range []struct {
 		name, storageDir, home, wantErr string
@@ -250,8 +242,6 @@ func TestLoadExpandsMCPProviderEnvironment(t *testing.T) {
     max_output_tokens: 100
     timeout_seconds: 30
     enabled: true
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: files

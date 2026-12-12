@@ -89,20 +89,6 @@ func TestOperatorQuestionSummaryCarriesOptionsAndFreeform(t *testing.T) {
 	if len(freeform.Options) != 0 || !freeform.AllowFreeform {
 		t.Fatalf("freeform summary = %+v", freeform)
 	}
-
-	summaryJSON, err := json.Marshal(DefaultConverter.pendingActionSummaryDTOsFromDomain([]PendingActionSummary{freeform}))
-	if err != nil {
-		t.Fatalf("marshal summary dto: %v", err)
-	}
-	detailJSON, err := json.Marshal(pendingActionDetailDTOFromDomain(PendingActionDetail{PendingActionSummary: freeform}))
-	if err != nil {
-		t.Fatalf("marshal detail dto: %v", err)
-	}
-	for name, body := range map[string][]byte{"summary": summaryJSON, "detail": detailJSON} {
-		if !strings.Contains(string(body), `"options":[]`) || !strings.Contains(string(body), `"allow_freeform":true`) {
-			t.Fatalf("%s dto = %s, want an empty options array and allow_freeform", name, body)
-		}
-	}
 }
 
 func TestDecideOperatorQuestionResumesWithTheAnswer(t *testing.T) {

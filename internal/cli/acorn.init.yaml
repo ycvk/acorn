@@ -67,14 +67,10 @@ workstation:
   token: ${ACORN_WORKSTATION_TOKEN}
 
 files:
-  # Size caps, in MiB, for a file you send the agent from the app and for one
-  # it sends you from its workstation. A reverse proxy in front of Acorn needs
-  # a request body limit above max_upload_mib.
+  # Size caps, in MiB, for a file you send the agent and for one it sends you
+  # from its workstation.
   max_upload_mib: 50
   max_send_mib: 100
-
-web:
-  listen_addr: 127.0.0.1:8080
 
 mcp:
   providers: []

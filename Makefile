@@ -9,7 +9,7 @@ GO_PACKAGES := $(shell go list ./...)
 GOLANGCI_LINT := $(shell which golangci-lint 2>/dev/null)
 GOIMPORTS := $(shell which goimports 2>/dev/null)
 
-.PHONY: help build release release-linux-amd64 release-linux-arm64 doctor serve generate generate-web test test-architecture vet lint format format-check
+.PHONY: help build release release-linux-amd64 release-linux-arm64 doctor test test-architecture vet lint format format-check
 
 help:
 	@echo "make build         # build ./bin/acorn"
@@ -17,8 +17,6 @@ help:
 	@echo "make release-linux-amd64 # build linux/amd64 release tarball"
 	@echo "make release-linux-arm64 # build linux/arm64 release tarball"
 	@echo "make doctor        # run doctor with $(CONFIG)"
-	@echo "make serve         # run remote API with $(CONFIG)"
-	@echo "make generate      # regenerate checked-in generated code"
 	@echo "make test          # go test ./..."
 	@echo "make vet           # go vet ./..."
 	@echo "make lint          # run golangci-lint"
@@ -39,14 +37,6 @@ release-linux-arm64:
 
 doctor: build
 	$(BINARY) doctor -c $(CONFIG)
-
-serve: build
-	$(BINARY) serve -c $(CONFIG)
-
-generate: generate-web
-
-generate-web:
-	go generate ./internal/api
 
 test:
 	go test $(GO_PACKAGES)

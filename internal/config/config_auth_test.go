@@ -21,8 +21,6 @@ func TestLoadMCPAuthOauthWithStdioRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: oauth_stdio
@@ -64,8 +62,6 @@ func TestLoadMCPAuthOauthWithEmptyTransportRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: oauth_notransport
@@ -103,8 +99,6 @@ func TestLoadMCPAuthOauthWithSSERejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: oauth_sse
@@ -144,8 +138,6 @@ func TestLoadMCPAuthInvalidTypeRejected(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: bad_auth
@@ -187,8 +179,6 @@ func TestLoadMCPAuthNoneDefaultOnEmpty(t *testing.T) {
     enabled: true
 runtime:
   storage_dir: .acorn
-web:
-  listen_addr: 127.0.0.1:8080
 mcp:
   providers:
     - name: no_auth
