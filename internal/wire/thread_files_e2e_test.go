@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )
 

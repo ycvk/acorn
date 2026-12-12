@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/history"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/history"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/runtime"
 )
 
 func buildMemory(ctx context.Context, cfg *oakconfig.Config, db *oakstore.Store, owner domain.SettingsReader, clock func() time.Time, rebuild bool) (*memory.Engine, error) {

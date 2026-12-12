@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // RSSHubURL is the address of an rsshub:/route target on the RSSHub at

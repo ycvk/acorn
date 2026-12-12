@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // WritePersona stores a new persona revision on top of the current one.

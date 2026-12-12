@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/local"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
+	"github.com/ycvk/acorn/local"
 )
 
 // The keys reach Acorn through the config, the kernel's sections and the

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 const notificationColumns = `id, title, body, thread_id, run_id, action_id, browser_url, status, send_after, error_text, created_at, sent_at`

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // fakeFetcher serves fixed bodies by URL and records request headers.

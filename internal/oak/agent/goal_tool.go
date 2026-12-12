@@ -9,9 +9,9 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/tools"
 )
 
 // A goal takes defaultGoalRuns runs of the agent's own unless it says, and

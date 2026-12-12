@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/runtime"
 )
 
 func memoryForgetBarrier(controller *runtime.RunController, store core.SessionStore) func(context.Context, core.MemoryExclusion, string) error {

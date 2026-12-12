@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 )
 
 var (

@@ -11,7 +11,7 @@ import (
 
 	"github.com/cloudwego/eino/components/embedding"
 	einotool "github.com/cloudwego/eino/components/tool"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"

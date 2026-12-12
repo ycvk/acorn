@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/local"
+	"github.com/ycvk/acorn/tools"
 )
 
 // localDirName is the directory under storage_dir where the host keeps its

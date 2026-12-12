@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/history"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/history"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // RecoverCommitmentClaims releases claims whose run never reached the binding

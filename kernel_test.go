@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/store"
 )
 
 // testSettings are the run settings of a kernel under test: UTC and the

@@ -4,11 +4,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/ycvk/acorn/internal/local"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/local"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 const defaultGitHubAPI = "https://api.github.com"

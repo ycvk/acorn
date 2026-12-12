@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	kernel "github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	kernel "github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 

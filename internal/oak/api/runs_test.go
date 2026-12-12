@@ -5,10 +5,10 @@ import (
 	"sync"
 	"testing"
 
-	kernel "github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	kernel "github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/runtime"
 )
 
 // startedRuns records the runs the kernel's run service starts and leaves

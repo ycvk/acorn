@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 func openTestStore(t *testing.T) *Store {

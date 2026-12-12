@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/cron"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/watch"
 )

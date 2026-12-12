@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 )

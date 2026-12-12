@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/acorntest"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/runtime"
 )
 
 // TestRunCatalogContainsEveryBuiltinTool guards against registry factories

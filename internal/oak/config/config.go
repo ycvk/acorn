@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	kernel "github.com/ycvk/acorn/internal/config"
+	kernel "github.com/ycvk/acorn/config"
 )
 
 // Config is the kernel's config with the personal agent's sections: the

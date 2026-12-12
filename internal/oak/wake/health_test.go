@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 func TestBriefingHealthIsSilentWhenAllIsWell(t *testing.T) {

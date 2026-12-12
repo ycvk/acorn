@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
+	"github.com/ycvk/acorn/skills"
 )
 
 func runSkills(ctx context.Context, args []string) error {

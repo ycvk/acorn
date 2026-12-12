@@ -9,11 +9,11 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
-	"github.com/ycvk/acorn/internal/textedit"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/textedit"
+	"github.com/ycvk/acorn/tools"
 )
 
 // KnowledgeVault is the knowledge base as the knowledge tools use it.

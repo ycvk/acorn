@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 

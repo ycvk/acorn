@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	kernel "github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/core"
+	kernel "github.com/ycvk/acorn/store"
 	"gopkg.in/yaml.v3"
 )
 

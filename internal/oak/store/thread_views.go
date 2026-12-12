@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 const threadViewColumns = `view_id, session_id, run_id, title, catalog, components_json, data_json, source, created_at, updated_at, pinned_at`

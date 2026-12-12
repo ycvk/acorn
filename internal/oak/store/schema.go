@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // Schema is the oak module: the personal agent's tables beside the kernel's,

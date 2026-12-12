@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 

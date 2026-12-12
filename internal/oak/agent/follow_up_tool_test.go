@@ -11,12 +11,12 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/local"
+	"github.com/ycvk/acorn/tools"
 )
 
 var followUpNow = time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)

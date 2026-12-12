@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"

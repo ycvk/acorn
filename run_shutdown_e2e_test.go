@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/acorntest"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 // TestResumeRefusedWhileStoppingStaysInterrupted covers a decided run whose

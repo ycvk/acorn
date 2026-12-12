@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/skills"
 )
 
 func TestRenderSkillsCheckUsesHealthReport(t *testing.T) {

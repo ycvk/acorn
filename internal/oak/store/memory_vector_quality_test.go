@@ -13,7 +13,7 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 func TestMemoryCandidateIndexPreservesExactTopFive(t *testing.T) {

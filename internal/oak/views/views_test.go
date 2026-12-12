@@ -211,7 +211,7 @@ func TestCheckLimitsHowMuchNestedListsDraw(t *testing.T) {
 // TestTheViewsSkillExamplesPass keeps the examples the agent copies from in
 // step with the checks.
 func TestTheViewsSkillExamplesPass(t *testing.T) {
-	skill, err := os.ReadFile(filepath.Join("..", "..", "skills", "seed", "views", "SKILL.md"))
+	skill, err := os.ReadFile(filepath.Join("..", "..", "..", "skills", "seed", "views", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,17 +15,17 @@ import (
 	"os"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/history"
-	"github.com/ycvk/acorn/internal/local"
-	mcpprovider "github.com/ycvk/acorn/internal/mcp"
-	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/store"
-	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/history"
+	"github.com/ycvk/acorn/local"
+	mcpprovider "github.com/ycvk/acorn/mcp"
+	"github.com/ycvk/acorn/runtime"
+	"github.com/ycvk/acorn/skills"
+	"github.com/ycvk/acorn/store"
+	"github.com/ycvk/acorn/tools"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // Options are what the product gives the kernel when it opens it.

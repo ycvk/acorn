@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/review"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/review"
 )
 
 // buildReviewer returns nil when review is off.

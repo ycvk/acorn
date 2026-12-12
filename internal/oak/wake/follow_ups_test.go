@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/local"
 )
 
 // fakeWorkstation serves the jobs and paths a test sets; a search finds the

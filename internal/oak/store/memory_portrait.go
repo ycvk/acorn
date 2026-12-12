@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/redact"
-	kernel "github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/redact"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // A fragment excluded after a line was written hides it; a line written later

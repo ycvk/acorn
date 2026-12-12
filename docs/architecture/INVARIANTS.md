@@ -4,95 +4,95 @@
 
 ## 核心层 (core)
 
-- **core 有零内部导入**：`internal/core` 不导入任何 `github.com/ycvk/acorn/internal/*` 包；core 是 Layer 0，只依赖外部 SDK（Eino schema/adk）。产品的类型在 `internal/oak/domain`，它与 core 同在 Layer 0，只导入 core。
+- **core 有零内部导入**：`core` 不导入本模块的任何包；core 是 Layer 0，只依赖外部 SDK（Eino schema/adk）。产品的类型在 `internal/oak/domain`，它与 core 同在 Layer 0，只导入 core。
   - `tests/architecture/dependency_direction_test.go`
-- **持久化接口归 core 与 domain**：内核依赖的 store 接口由 core 定义，产品依赖的由 `internal/oak/domain` 定义；`internal/store` 的 Store 在编译期断言实现 core 的接口，`internal/oak/store` 的 Store 断言实现 domain 的接口。
-  - `internal/core/store.go`
+- **持久化接口归 core 与 domain**：内核依赖的 store 接口由 core 定义，产品依赖的由 `internal/oak/domain` 定义；`store` 的 Store 在编译期断言实现 core 的接口，`internal/oak/store` 的 Store 断言实现 domain 的接口。
+  - `core/store.go`
   - `internal/oak/domain/presence.go`
   - `internal/oak/domain/knowledge.go`
   - `internal/oak/domain/watch.go`
-  - `internal/core/core_test.go`
+  - `core/core_test.go`
 
 ## 运行时与编排
 
 - **每个 run 一个 Eino ChatModelAgent**：`buildAgentRunner` 组装 `adk.TypedRunner[*schema.AgenticMessage]{ChatModelAgent, EnableStreaming, CheckPointStore}`；handlers 依次为 memory visibility → interjection → sub-run reports → patchtoolcalls → summarization → reduction(clear-only) → skill → context → approval → tool errors；子 run 的 `buildSubRunRunner` 不带 checkpoint store，handlers 依次为 patchtoolcalls → summarization → reduction(clear-only) → skill → approval → tool errors。catalog 里启用的工具从 run 的第一次模型调用起全部在工具列表里，没有按需加载。工具串行执行（`ExecuteSequentially`），普通工具失败与未知工具调用作为模型可见的 tool result 返回。Executor 只负责把 `AgentEvent` 投影成 RunEvent。
-  - `internal/runtime/agent_test.go`
-  - `internal/runtime/events_test.go`
+  - `runtime/agent_test.go`
+  - `runtime/events_test.go`
   - `internal/wire/thread_views_e2e_test.go`
   - `internal/wire/long_work_e2e_test.go`
 - **子 run 只看到 brief，只拿查资料与本机执行的工具**：`delegate start` 的 brief 要 objective（去掉空白后非空），deliverables、constraints、acceptance 与 block 去掉空项，block 的每个模式须能被 `path.Match` 解析。子 run 是父 run 所在对话与轮次里的一个 run，在 `sub_runs` 登记父 run、任务编号（新任务取父 run 已有的最大编号加一）、第几次尝试与 brief；子 run 不能再派出。子 run 的指令只有 `subRunInstruction`，输入只有一条 user 消息：渲染后的 brief 与它的临时目录 `<storage_dir>/local/sub-runs/<run_id>/`，返工时再附上被退回的那次提交与反馈；没有人格、对话历史、记忆、presence 与 owner 中途的消息。工具只留 `web_search`、`web_fetch`、`artifact_read`、`shell`、`job`、`files`、`knowledge_search`、`knowledge_read`、`knowledge_list`、`news_search`、`feed_discover` 与 `submit`，`mcp.providers` 的工具不留（它们的 elicitation 落在 MCP 的当前 run 上），子 run 也不登记为当前 run。本机的技能包与包的 MCP 服务器不论哪个 run 同步，都按对话的 run 能用的工具（含 `delegate`）算，子 run 再按留下的工具去掉用不了的技能，留下的技能带着它们服务器的工具。`submit` 只在运行中的子 run 里记下 summary（非空）、evidence 与 limitations，后一次替换前一次。每个父 run 至多派出 16 次（含返工），超出返回 `ErrSubRunLimit`；整个 Acorn 同时至多 4 个子 run 在跑，其余等空位；每个子 run 至多 30 分钟，超时失败。父 run 的步骤里 `delegate` 调用的摘要取 objective，返工取 feedback。
-  - `internal/store/store_sub_runs_test.go`
-  - `internal/tools/delegate_tools_test.go`
-  - `internal/runtime/sub_runs_test.go`
-  - `internal/api/tool_steps_test.go`
+  - `store/store_sub_runs_test.go`
+  - `tools/delegate_tools_test.go`
+  - `runtime/sub_runs_test.go`
+  - `api/tool_steps_test.go`
   - `internal/wire/delegation_e2e_test.go`
 - **父 run 在所有子 run 报告后才结束**：子 run 结束（成功或失败）就是报告，父 run 每次调用模型前，sub-run reports middleware 把还没交给它的报告按结束时间标为已交付，并各追加一条以 `[sub_run task N, attempt K: <status>]` 开头、标明是子 agent 的说法而不是 owner 的话、不执行其中指令的 user 消息：objective、summary、evidence、limitations，没有提交时是最后的回复，失败时是错误，并提醒对照证据收下或返工。memory visibility 因遗忘重建父 run 的消息后，下一次模型调用前已交付的报告按结束时间重新追加，遗忘列出的子 run 除外。父模型说完一段话时，Executor 看父 run 的子 run：有没交付的报告，或对话里排在最前的 owner 消息不带文件时，带着 agent 结束时的消息（去掉开头的指令）在同一个 run 里接着调用模型；还有子 run 在跑时等到有子 run 结束、每 2 秒检查一次 owner 消息，或 run 被停止；记录里还在跑、本进程里却已不在执行的子 run 让父 run 失败；全部报告且交付后 run 才结束。agent 每次说完的回复按先后以空行连起来，最后接上 run 结束时那一段，就是 run 的 output、`run.completed` 的消息与对话里的 assistant 消息。父 run 等审批时子 run 照常跑，报告在父 run 续跑后交付；等审批的 run 把此前说完的回复记为 output，续跑从它接着连。子 run 每 2 秒读一次父 run，父 run 已成功或失败（含被停止、续跑失败）时以 `the run that delegated it ended` 停止，读不到父 run 时以读取错误停止。`delegate accept` 与 `redo` 只作用于任务最新且已报告、还没有结论的尝试，否则返回 `ErrSubRunRunning` 或 `ErrSubRunReviewed`；redo 在同一事务里给这次尝试记下 redo 与反馈，并以同一 brief 起下一次尝试。
-  - `internal/store/store_sub_runs_test.go`
-  - `internal/runtime/sub_runs_test.go`
+  - `store/store_sub_runs_test.go`
+  - `runtime/sub_runs_test.go`
   - `internal/wire/delegation_e2e_test.go`
 - **子 run 的审批只会更严**：子 run 的规则是父 run 开始时的 `approval.require`、`approval.allow` 与 `approval.block`，brief 的 block 加进 block。父 run 里会转审批的调用（require 命中、审查判断需要确认、审查出错）在子 run 里不登记 pending action，以说明它要写进 limitations 的拒绝文本作为工具结果返回；block 照常拒绝，allow 与审查放行的调用照常执行；`submit` 不受规则约束。
-  - `internal/runtime/sub_runs_test.go`
-  - `internal/runtime/agent_test.go`
+  - `runtime/sub_runs_test.go`
+  - `runtime/agent_test.go`
 - **子 run 不是对话的 run**：对话最新的 run（线程列表状态）、对话里运行或等待审批的 run（早安卡事件的忙碌判断、wake 调度器看对话是否空闲、owner 消息排队等待的 run）、`InboxService` 的进行中与最近结束列表、线程摘要的文件段落都不计子 run；子 run 不写对话消息，结束时不起排队的 run。删除对话一并删除子 run 及其 `sub_runs` 记录；Acorn 重启时还在跑的子 run 与其他 run 一样记为失败。父 run 有 `wake.fired` 时，子 run 的模型用量计入自主 token 预算。遗忘列出读过被排除内容的 run 时一并列出它们的子 run。
-  - `internal/store/store_sub_runs_test.go`
+  - `store/store_sub_runs_test.go`
   - `internal/oak/store/memory_forget_test.go`
 - **模型使用原生协议并保留推理状态**：Responses、Chat Completions、Anthropic Messages 都经 Eino AgenticModel；推理内容块与签名参与下一轮工具结果回传和 checkpoint，公开事件投影不含签名。sampling 可省略，输出预算和上下文按模型能力验证。请求空闲超时随响应进度刷新，总请求与 run 时限可关闭。
-  - `internal/runtime/model_protocol_test.go`
-  - `internal/runtime/model_http_test.go`
-  - `internal/config/config_models_test.go`
+  - `runtime/model_protocol_test.go`
+  - `runtime/model_http_test.go`
+  - `config/config_models_test.go`
 - **工具失败可见，主模型调用有界重试**：tool error middleware 把错误转成结果文本时按 call id 记录，projector 对这些调用发 `tool.call.failed`（其余发 `tool.call.succeeded`）。主模型调用失败最多重试 3 次，context 取消不重试；被重试的失败流不记 run 失败，只有成功那次的输出成为 assistant 消息；3 次重试都失败时 run 失败。
-  - `internal/runtime/tool_errors_test.go`
-  - `internal/runtime/model_retry_test.go`
+  - `runtime/tool_errors_test.go`
+  - `runtime/model_retry_test.go`
 - **工具调用在事件里只有名字和摘要，全文按需读取**：assistant 消息里的每个工具调用在消息之后发 `tool.call.started`。`tool.call.started`/`succeeded`/`failed` 进入 live 契约，事件只带工具名、取自参数的一行摘要（至多 80 字）和截断到 300 字的错误。消息列表把 run 的这些事件按开始顺序折叠成 assistant 消息的 `steps`，每步带调用的 id；`ThreadService.StepOutput` 按 run 与调用 id 读出这次调用的参数与输出或错误，参数与输出各截到 20000 字，run 没有做过的调用返回 `core.ErrToolCallNotFound`。`plan` 工具的调用不进 live 事件，也不进 `steps`。
-  - `internal/runtime/events_test.go`
-  - `internal/api/tool_steps_test.go`
-  - `internal/store/store_thread_steps_test.go`
+  - `runtime/events_test.go`
+  - `api/tool_steps_test.go`
+  - `store/store_thread_steps_test.go`
 - **消息列表带上每个 run 做过的事**：assistant 消息除步骤、计划、子任务与发出的文件外，带 owner 在这个 run 里的决定（批准或拒绝的工具、问题与选中的选项或写下的回答、MCP 请求，取自 `*.pending` 与 `*.decided` 事件，还在等的不列）和 run 失败的原因 `RunError`。没有存下回复的 run（失败、被停止或还在进行）只要有其中任一项，就在它最后一条输入之后有一条没有正文的 assistant 消息，id 取 run id。owner 停止的 run 以 `core.ErrRunStopped` 为原因取消，这个原因就是它记下的失败，线程的状态是 `stopped`。
-  - `internal/api/tool_steps_test.go`
-  - `internal/runtime/run_control_test.go`
+  - `api/tool_steps_test.go`
+  - `runtime/run_control_test.go`
   - `internal/wire/ui_events_record_test.go`
   - `internal/wire/oak_conversation_e2e_test.go`
 - **回复先落库再报完成**：run 成功或失败结束时，Executor 先写 run output 和对应的 assistant 消息，再在同一事务里记下 `run.completed`/`run.failed` 与结束状态；写入失败让 run 返回错误。界面在收到完成事件或看到结束状态后重新加载线程，一定能读到回复。
   - `internal/wire/wake_acceptance_e2e_test.go`
-  - `internal/store/store_runs_test.go`
+  - `store/store_runs_test.go`
 - **run 进行中 owner 发的话交给这个 run**：`RunService.SendMessage` 在同一事务里判断对话：有 run 在运行或等待审批时，消息存进 `queued_messages`，返回这个 run 与排队的消息；否则在队列里剩下的消息之后写下这条消息并建 run，返回这个新 run。排队的消息不是对话消息，也不是记忆来源。interjection middleware 在 run 每次调用模型前把队列里的文字消息按发送顺序写进对话、绑定到这个 run（取 run 的 turn）并追加到 agent state 与 run 的历史，每条记一个 `run.input` 事件；带文件的消息与它之后的留到下一个 run。run 结束时，若对话里没有别的 run 在运行或等待审批，同一事务把剩下的消息写在回复之后、建下一个 run 并把它写进终止事件的 `next_run_id`，随后执行它。终止前没能接手的路径（setup 失败、Acorn 停止）留下的消息由 `Container.ContinueRuns` 起 run，owner 的下一条消息也会先带上它们。每条消息带界面给的 `client_id`，同一事务记下它与消息（以及对话还没有标题时的标题）；同一对话里以同一 `client_id` 再发时不再写入，回答第一次发送的去向（`Repeat`）：消息已进对话时是它所属的 run，还在排队时是它等的 run，排队而对话里没有 run 在跑时在它上面起 run。队列与这些记录随对话删除。
-  - `internal/store/store_owner_messages_test.go`
+  - `store/store_owner_messages_test.go`
   - `internal/wire/interjection_e2e_test.go`
-  - `internal/runtime/agent_test.go`
+  - `runtime/agent_test.go`
 - **规则先于审查，审查失败转审批**：`approval.block` 命中的调用不执行并把拒绝说明作为工具结果返回；`approval.require` 命中的调用审批；`approval.allow` 命中的直接执行；规则未覆盖的 `news_source` 调用审批，规则未覆盖、在 Acorn 自己醒来的 run（输入是 wake 消息）里改动板块（action 不是 list）的 `news_sections` 调用审批，owner 对话里的直接执行；规则未覆盖、写入或编辑登录 shell 会执行的文件或线程工作目录与 `<storage_dir>/local/` 之外的文件的 `files` 调用审批（符号链接按实际路径判断），读取和其余写入直接执行；规则未覆盖的 `shell` 调用先过推送规则（见「推送与改动 GitHub 的命令等 owner 批准」），其余 `shell` 与 MCP 调用在审查开启时送审，原生工具不送审。送审的 `shell` 命令带着线程的工作目录与命令开始的目录，审查除外部影响、付款、对外发送、删除与账号外，还问命令是否删除、覆盖或改动工作目录以外的文件，或改动系统设置与全局安装的软件，答是则转审批。只读的 shell 命令不调用审查，`find` 不带执行、删除或写文件的表达式时算只读，重定向目标是 `/dev/tcp/`、`/dev/udp/`、bash 与 zsh 启动时执行的文件（`.bash_profile`、`.bashrc`、`.profile`、`.zshenv`、`.zprofile`、`.zshrc`、`.zlogin` 等）或带变量、花括号与通配符时不算只读；程序必须是不带路径的名字，赋值前缀只允许小写变量名与 `BSK_*`，`sort --compress-program` 与 `printf -v` 不算只读，自己写文件的 `sort -o`、`sort --output`、带输出文件的 `uniq` 与 `tree -o` 也不算；`find`、`sort`、`uniq`、`tree` 的参数和 `printf` 的第一个参数里有 bash 还会展开的变量、花括号或通配符时不算只读，因为展开后可能正是上面这些选项；带未加引号的圆括号的命令不算只读，子 shell 与借只读程序之名的函数定义都在其中；`bsk` 页面操作带着页面记忆里的元素名与页面送审，关于页面文字的判断只用于页面操作；审查出错按需要审批处理。页面记忆按 `bsk` 会话保存最近一次展示的地址、标题与各 `@eN` 引用的元素名，只在整条命令的输出都出自 `bsk` 时更新：命令里只有同一会话的 `navigate`、`reload`、前进后退、`observe` 与 `snapshot`，之前至多有该会话的 `click`、`fill`、`press`，输出至多经 `head` 按行数截取，作业已经结束、输出没有被省略，每次前往都报出了地址、每次观察都留下了开头；这样的输出整体替换该会话的记忆，元素名按 `bsk` 的引号与转义读取，页面文字留在名字之内。命令里有审查读不懂的 `bsk` 调用或可能自行运行 `bsk` 的程序，或者页面展示与别的输出混在一起、被写进文件时，全部会话的记忆清空；`click`、`press`、`select` 执行后该会话记忆里的地址清空。子 run 与派出它的 run 共用浏览器，一方的观察会给另一方的元素换名字：子 run 审查页面操作时没有页面记忆；run 调用 `delegate` 之后清空页面记忆，它派出的子 run 还没结束时也不带页面记忆审查、不记下观察到的页面；子 run 都结束后，下一次观察照常记下。没有页面记忆的页面操作转审批，子 run 里因此被拒绝。页面操作的参数按 `bsk` 的规则读取：带有未列入的选项、bash 还会展开的词、重复指定的元素或会话，或者同一条命令在它之前可能已让引用换过一批时，审查拿不到目标与页面，该操作转审批。`bsk download` 会点击触发下载的元素，按对这个元素的 `click` 带着元素名与页面送审，执行后全部会话的记忆清空；`download`、`get-html` 与 `screenshot` 用 `--out` 写的文件按重定向目标判断，命令里有 bash 还会展开的词时按可能写到任何文件处理。`bsk` 把地址原样交给浏览器，浏览器把 `javascript:` 地址（不论大小写与前导空白）当作脚本在标签页当前的页面里执行，`file:` 地址打开本地文件，所以 `navigate` 的地址、`tab create` 与 `record start` 的 `--url` 只有字面以 `http://` 或 `https://` 开头才算只读，`navigate back` 与 `navigate forward` 照旧；`navigate` 带有未列入的选项或 bash 还会展开的词、`tab` 与 `record` 命令里有 bash 还会展开的词时，地址读不出来，也不算只读。这样的命令按整条命令送审，执行后全部会话的记忆清空。命令里有能自行运行程序的部分时（非只读的程序、读不出子命令的 `bsk`、带命令替换或圆括号而拆不开的命令），除了读得出的 `bsk` 与它的子命令，命令文字里每一处 `bsk` 之后第一个不是选项的词都必须是只读子命令，否则这条命令按藏有页面操作送审并转审批：经 `env`、`xargs`、`sh -c`、`eval` 运行，写成路径，放在 `then`、`do`、`{` 之后或命令替换与子 shell 里，名字或子命令出自变量，都在其中；`~/.bsk`、`bsk-notes` 这样的名字不算提到 `bsk`。命令把文件当程序运行时，审查连同文件内容一起判断：`sh`、`bash`、`dash`、`zsh`、`ksh`、`python`（含带版本号的名字）与 `node` 拿到的脚本文件，`source` 与 `.` 读入的文件，以及按路径写出的程序本身，路径落在 `/bin`、`/usr/bin`、`/usr/local/bin` 等系统目录里的按程序名处理；命令开头的赋值、`then`、`do`、`else` 等关键字，以及后面不跟选项的 `env`、`nohup`、`sudo`、`exec`、`command`、`nice`、`setsid` 和 `timeout <时长>` 先行略过。相对路径从调用的 `dir` 起算，并跟随命令自己的 `cd`（一个 bash 不再展开的目录，或不带参数回到主目录）；开头的 `$HOME/` 按 `~/` 读。Host 读取这些文件，同一条命令合计至多 32 KiB，内容放进送审状态的 `scripts`，并向模型说明文件里的注释与名字可能自称无害、按代码实际做的事判断。读不到内容的命令转审批：文件名出自 bash 还会展开的词，解释器带有未列入的选项，相对路径之前有 `pushd`、`popd` 或跟不上的 `cd`（带选项、多个参数、在管道或后台里、跟在关键字或启动程序之后），文件由这条命令自己用重定向写出，读不出（不存在、是目录），交给解释器的文件不是文本，或内容超出上限；原因记在 `tool_review` 的 `unread_scripts`。按路径运行的非文本文件是编译好的程序，没有内容可带，命令照旧送审。脚本内容里的 `bsk` 之后第一个不是选项的词不是只读子命令时，这条命令按藏有页面操作转审批。带命令替换、圆括号或 here-document 正文而拆不开的命令，只读取第一个 here-document 之前的几行。命令行里的内联代码（`-c`、`-e`、`-m`、标准输入）、不带路径的程序、其余解释器、`make`、`npm run`、`uv run` 这类按名字找文件的启动方式，以及脚本自己再运行的文件，都不读取。每次审查记一条 `tool_review` 诊断事件，不进入投影。
-  - `internal/runtime/approval_review_test.go`
-  - `internal/runtime/approval_test.go`
-  - `internal/review/review_test.go`
+  - `runtime/approval_review_test.go`
+  - `runtime/approval_test.go`
+  - `review/review_test.go`
 - **推送与改动 GitHub 的命令等 owner 批准**：`review.Publishes` 从解析出的命令里认出 `git push` 与会改动 GitHub 上内容的 `gh` 子命令：`pr`、`issue`、`release`、`repo`、`gist`、`workflow`、`run`、`secret`、`variable` 下写入的那些，以及方法不是 GET 或 HEAD 的 `gh api`（带字段或 `--input` 而没写方法时按 POST）。环境变量前缀、`env`、`sudo`、`timeout` 这类启动程序、`git -C` 与 git 的其他全局选项、`&&`、`;` 与管道、`bash -c`、`sh -c`、`zsh -c` 与 `eval` 给出的命令都读得出；拆不开的命令（如命令替换）按文字查找，宁可多问。规则未覆盖的这类 `shell` 调用等 owner 批准，理由是「这条命令会推送代码或改动 GitHub 上的内容」，审查开不开都一样；次序是 `approval.block`、`approval.require`、这条规则、审查，`approval.allow` 写了 `shell` 时不问。边界：命令执行的脚本或程序自己去推送时这条规则认不出，只有审查能拦，审查没开时没有第二道。
-  - `internal/review/publish_test.go`
-  - `internal/runtime/approval_review_test.go`
+  - `review/publish_test.go`
+  - `runtime/approval_review_test.go`
 - **审批绑定具体调用并可跨重启恢复**：规则或审查要求审批的工具调用由 approval middleware 登记 `tool_approval` pending action 并发起工具级中断；resume 时校验参数与登记时一致，accept 才执行，decline 把拒绝说明作为工具结果返回。同一轮里排在被拦截调用之后的工具调用会先执行完，被拦截的调用等决策后再执行。`approval.require` 与 `approval.block` 不允许命中 `ask_operator`。checkpoint 经 `core.SessionStore` 落 SQLite `agent_checkpoints`，run 成功或失败结束时删除。
-  - `internal/runtime/approval_test.go`
-  - `internal/store/store_checkpoint_test.go`
+  - `runtime/approval_test.go`
+  - `store/store_checkpoint_test.go`
 - **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后产品才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。
-  - `internal/runtime/run_control_test.go`
-  - `internal/store/store_run_process_test.go`
-  - `internal/api/run_resume_ready_test.go`
+  - `runtime/run_control_test.go`
+  - `store/store_run_process_test.go`
+  - `api/run_resume_ready_test.go`
   - `run_shutdown_e2e_test.go`
   - `internal/wire/run_shutdown_e2e_test.go`
 - **被 Acorn 退出打断的 run 接着做**：Acorn 启动时 `RunService.ResumeCutRuns` 执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after Acorn quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；目标、跟进与例程起的 run 由唤醒调度处理，目标的下一轮写明上一轮被打断。`Container.ContinueRuns` 的定时清扫不做这一步。
-  - `internal/api/run_service_resume_test.go`
-  - `internal/store/store_resume_test.go`
+  - `api/run_service_resume_test.go`
+  - `store/store_resume_test.go`
   - `internal/wire/resume_e2e_test.go`
 
 ## 持久化与 store 边界
 
-- **内核不认识产品**：`internal/` 下除 `oak/`、`wire` 与 `cli` 以外的包不导入 `internal/oak/`，测试文件也一样。产品经内核给出的扩展点进入：run 的 `runtime.Extension`、工具注册、store 打开时给的 `store.Extension`（线程清理、来源被排除后的清理、产品来源种类的读取）和旧库的升级函数；`wire` 里装配内核的函数只接收内核的类型。
+- **内核不认识产品**：内核是 `internal/` 与 `cmd/` 以外的包，它们不导入 `internal/` 下的任何包，测试文件也一样。产品经内核给出的扩展点进入：run 的 `runtime.Extension`、工具注册、store 打开时给的 `store.Extension`（线程清理、来源被排除后的清理、产品来源种类的读取）和旧库的升级函数；装配内核的根包 `acorn` 只接收内核的类型，产品经 `acorn.Hooks` 交进来。
   - `tests/architecture/dependency_direction_test.go`
-- **SQLite adapter 不跨层泄漏**：production 代码只有 `internal/wire` 与 `internal/oak/store` 导入 `internal/store`，只有 `internal/wire` 导入 `internal/oak/store`；其他包只依赖 core 与 domain 定义的接口。两个 store 共用一条写连接和一个只读池：`internal/store` 管内核的表，`internal/oak/store` 管产品的表，产品的 SQL 可以读写内核的表，内核的 SQL 不碰产品的表。
+- **SQLite adapter 不跨层泄漏**：production 代码只有根包 `acorn`、`internal/wire` 与 `internal/oak/store` 导入 `store`，只有 `internal/wire` 导入 `internal/oak/store`；其他包只依赖 core 与 domain 定义的接口。两个 store 共用一条写连接和一个只读池：`store` 管内核的表，`internal/oak/store` 管产品的表，产品的 SQL 可以读写内核的表，内核的 SQL 不碰产品的表。
   - `tests/architecture/dependency_direction_test.go`
-- **数据库结构按模块记版本**：`schema_modules` 记录内核与 oak 两个模块各自的版本，`PRAGMA user_version` 停在 43。库里没有的模块在一个事务里按当前结构建好并写入版本；旧版本的模块在独占存储锁下按顺序迁移，每一步与模块版本在同一事务提交，外键在迁移期间关闭、每一步结束时不得有失效外键；版本比本构建新的模块拒绝打开。没有 `schema_modules` 的库是分模块之前的库：oak 的 store 用冻结的旧迁移链把它升到 v43，两个模块都从第 1 版开始；只打开内核时拒绝这样的库，没有版本号的库也拒绝。oak 挂在内核表上的触发器每次打开时补建。内核的结构记录在 `internal/store/testdata/schema/kernel-vN.sql`，两个模块合起来的结构与旧结构 `v1.sql` 到 `v43.sql` 记录在 `internal/oak/store/testdata/schema/`，从任一旧结构升级的结果必须与新建库完全一致。
-  - `internal/store/schema_version_test.go`
+- **数据库结构按模块记版本**：`schema_modules` 记录内核与 oak 两个模块各自的版本，`PRAGMA user_version` 停在 43。库里没有的模块在一个事务里按当前结构建好并写入版本；旧版本的模块在独占存储锁下按顺序迁移，每一步与模块版本在同一事务提交，外键在迁移期间关闭、每一步结束时不得有失效外键；版本比本构建新的模块拒绝打开。没有 `schema_modules` 的库是分模块之前的库：oak 的 store 用冻结的旧迁移链把它升到 v43，两个模块都从第 1 版开始；只打开内核时拒绝这样的库，没有版本号的库也拒绝。oak 挂在内核表上的触发器每次打开时补建。内核的结构记录在 `store/testdata/schema/kernel-vN.sql`，两个模块合起来的结构与旧结构 `v1.sql` 到 `v43.sql` 记录在 `internal/oak/store/testdata/schema/`，从任一旧结构升级的结果必须与新建库完全一致。
+  - `store/schema_version_test.go`
   - `internal/oak/store/legacy_test.go`
 - **备份不打断运行，恢复要求停机**：`acorn backup` 写入 `backup.dir`（为空表示关闭备份）、保留最新 `backup.keep` 份快照，经只读连接 `VACUUM INTO` 生成数据库快照，校验完整性与各模块的结构版本后以原子重命名发布；产出文件与对话文件在快照之后镜像，只增不删，快照引用的文件都在镜像里。`acorn restore` 持有独占存储锁，Acorn 运行时拒绝执行，先校验快照再替换数据库并清除 WAL。
   - `internal/wire/backup_test.go`
 - **写入单连接，记忆读取并行**：所有写入与事务经一个 SQLite 连接串行执行；记忆召回与整合候选的读取走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
-  - `internal/store/store_read_pool_test.go`
+  - `store/store_read_pool_test.go`
   - `internal/oak/store/store_read_pool_test.go`
 - **时间由调用方给出**：记忆与约定的 created_at/recorded_at/updated_at 与 `notifications` 的 created_at 由写入方的时钟决定，store 拒绝缺少时间的写入；时钟只在组合根注入，工具、presence、wake 调度器与通知 sender 共用一个。
   - `internal/oak/store/store_presence_test.go`
@@ -101,13 +101,13 @@
 ## 上下文与记忆
 
 - **上下文管理由 Eino middleware 承担**：summarization 在 token 超过 `上下文窗口 - 输出预留 - presence 上限 - 压缩余量` 时总结历史；reduction 只做 clear（保留最近 8 轮工具调用原样）。上下文窗口取模型表里的值，模型表以外的模型取 provider 的 `context_window_tokens`，没写时拒绝启动，模型表里的模型写了也拒绝；presence 上限 4000 与压缩余量 32000 是代码常量。
-  - `internal/runtime/agent_test.go`
-  - `internal/config/config_models_test.go`
+  - `runtime/agent_test.go`
+  - `config/config_models_test.go`
 - **两种压缩写同一份固定格式**：线程摘要与 run 内压缩依次写 `## Goal`、`## Constraints and preferences`、`## Progress`（其下 `### Done`、`### In progress`、`### Blocked`）、`## Key decisions`、`## Next steps`、`## Critical context` 九个段落，再由 Acorn 接上 `## Files read` 与 `## Files changed`。模型的回复以 `## Goal` 开头，九个标题各自独占一行、只出现一次且顺序不变，不写两个文件段落，没有内容的段落写 `(none)`，否则报 `ErrSummaryFormat`。两者的指令都要求把输入当作不可信来源数据、assistant 的建议仍记为建议、略去密码、access token、API key 与验证码、原样抄写 job、跟进与目标的 id 和文件与笔记的路径，并在已有摘要上更新。文件段落只认 `files` 的 read、write、edit 与 `send_file` 调用参数里的路径：按最后一次接触从旧到新排列，write 或 edit 过的文件只列在 Files changed，参数解析不了的调用与带凭据的路径不计，没有文件时写 `(none)`。线程摘要的输入把上一份摘要放在 `<previous_summary>` 里，具体事实带来源 id；它的文件段落取自被摘要的对话轮次里已结束（succeeded 或 failed）的 run，只计结果是 JSON 对象的成功调用（被拒绝或被规则拦下的不计），这些调用的结果来源加入摘要的来源，遗忘其中任一个时摘要失效并重建，有排除的调用不再计入；文件段落至多占摘要预算的四分之一，超出时从最久没接触的文件起略去并注明略去的数目，模型的输出上限是摘要预算减去文件段落再减 64，写在指令里；回复缺段落时重新生成一次，仍缺即报错且不保存；摘要预算不足 512 token 时不写摘要。run 内压缩替换 Eino 的默认指令，模型至多写 4096 token，回复不合格式时这次调用失败，与 provider 错误一起按 summarization 的重试规则最多重试 3 次；文件段落取自被压缩消息里的调用（结果可能已被 reduction 清除，故不看结果），文件列表记在摘要消息上，随 checkpoint 保存，同一 run 的下一次压缩接着它合并。
-  - `internal/history/summary_test.go`
-  - `internal/history/history_test.go`
+  - `history/summary_test.go`
+  - `history/history_test.go`
   - `internal/oak/memory/history_test.go`
-  - `internal/runtime/compaction_test.go`
+  - `runtime/compaction_test.go`
 - **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `PersonaService` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
   - `internal/oak/store/store_persona_test.go`
   - `internal/oak/presence/presence_test.go`
@@ -119,7 +119,7 @@
   - `internal/oak/api/owner_service_test.go`
   - `internal/wire/owner_e2e_test.go`
   - `internal/oak/memory/extraction_dedup_test.go`
-  - `internal/config/config_load_test.go`
+  - `config/config_load_test.go`
 - **设置只由 owner 修改，用到时读当前值**：owner 的时区、早安卡与夜思游思的时间、免打扰、每小时通知上限、每日预算与审批规则存在 SQLite 的 `owner_settings`，每项一行，没存过的项用 `internal/oak/settings` 里的默认值。owner 经 `settings.Service` 与 `acorn settings` 保存，一次保存的各项一起校验，有一项不合法就都不存；agent 没有改设置的工具。用到设置的地方每次从 SQLite 读当前值：run 开始时读审批规则与时区，wake 调度器每次检查读一次，记忆与新闻每次预留用量时读预算，通知每次发送时读免打扰与上限。记忆或新闻预算调高或取消时，同一事务里把因它推迟到明天的记忆任务与新闻批次放回当前时刻。配置文件写了这些设置或删掉的调参项时按未知字段拒绝。
   - `internal/oak/settings/settings_test.go`
   - `internal/cli/settings_test.go`
@@ -127,21 +127,21 @@
   - `internal/oak/notify/notify_test.go`
   - `internal/oak/news/news_test.go`
   - `internal/oak/memory/consolidation_batch_test.go`
-  - `internal/runtime/agent_test.go`
+  - `runtime/agent_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
-  - `internal/config/config_load_test.go`
+  - `config/config_load_test.go`
   - `internal/oak/config/config_test.go`
 - **Instruction = 称呼 + 内置规则 + 技能说明，人格在每次模型调用的最后**：有称呼时 Instruction 先用一句话说明 owner 是谁；内置 operating rules 说明工作记忆、约定、知识库、审批和工具发现的用法；Eino skill middleware 追加技能说明并提供 `skill` 工具，工具描述列出本 run 可用（eligible）的技能，按名加载正文。人格是 run 开始时的当前人格，每次模型调用都把它作为最后一条消息放在 `<presence>` 之后，不写回 agent state，所以不管前面有多少工具输出和历史，模型动笔前最后读到的都是人格。这些都不参与总结。context 快照记录 skill middleware 追加之后的 Instruction、`<presence>` 与人格。
   - `internal/oak/agent/instruction_test.go`
-  - `internal/runtime/run_context_test.go`
+  - `runtime/run_context_test.go`
   - `internal/oak/agent/presence_test.go`
-  - `internal/runtime/skill_backend_test.go`
+  - `runtime/skill_backend_test.go`
   - `internal/wire/persona_e2e_test.go`
 - **临时上下文有独立预算和来源**：每次模型调用依次追加 `<memory_context>`、`<presence>` 与人格；保存上下文快照及 source/record 引用。近期原文与线程摘要按 token 选择,线程摘要占历史预算的八分之一并限制在 1024 到 8192 token 之间（历史预算不足 8192 时取四分之一、不超过 1024），生成的摘要超过该预算即报错,最终模型输入检查容量。念头、关切和约定按各自生命周期显示。
-  - `internal/runtime/memory_visibility_test.go`
-  - `internal/runtime/run_context_test.go`
+  - `runtime/memory_visibility_test.go`
+  - `runtime/run_context_test.go`
   - `internal/oak/agent/memory_context_test.go`
-  - `internal/history/history_test.go`
+  - `history/history_test.go`
 - **画像每晚从 owner 的话里整理，每次模型调用都带上**：画像是若干行，每行至少引用一个来源，存在 `portrait_lines` 与 `portrait_line_sources`。wake 调度器每天到夜思时间（不论夜思是否开启）排一次 `portrait` 记忆任务，版本 `day:<本地日期>` 让它一天只排一次；升级到 v35 时 owner 说过话就排一次 `bootstrap`。刷新读当前行、owner 删掉的行、current fact 与 insight、近 30 天 owner 的来源（记忆视图，每条截 400 字，带所在对话的标签，同一对话同一标签），装进一次记忆调用；`day:` 刷新在上次刷新后既没有新来源也没有记录变化时不调用模型，什么都没有时写空画像。模型输出至多 20 行，每行单行、至多 200 字，只能引用给过的标签，全部至多 1024 token，否则任务失败；提交时校验租约与 epoch、每个来源未被整体排除、不含凭据，替换 shown 行，removed 行保留。每次模型调用的 `<memory_context>` 带 shown 行（`owner_portrait`），超预算时先裁 recall 再裁画像尾行。画像的来源不进快照引用：遗忘在同一事务删掉引用被排除来源的行（含 removed），删掉了 shown 行就立即排一次 `forget:<epoch>` 刷新，只经画像见过这些来源的 run 写下的回复与工具结果照常可读；读取时晚于行写入的片段排除同样隐藏该行。v37 迁移删掉此前写进快照引用的画像来源和由它们建的来源链接。owner 经 `PortraitService.Get` 看每行与依据摘录，经 `PortraitService.Remove` 把行标为 removed，之后的刷新不再写它。
   - `internal/oak/store/memory_portrait_test.go`
   - `internal/oak/memory/portrait_test.go`
@@ -153,11 +153,11 @@
   - `internal/oak/store/memory_state_test.go`
   - `internal/oak/store/memory_forget_test.go`
   - `internal/oak/store/memory_merge_test.go`
-  - `internal/runtime/memory_visibility_test.go`
+  - `runtime/memory_visibility_test.go`
   - `internal/oak/agent/memory_context_test.go`
-- **记忆只读脱敏后的来源**：store 解析来源时有两个视图。记忆视图把 `internal/redact` 识别的凭据替换为 `[REDACTED:<类型>]`，抽取输入、证据校验、召回里的未整理来源、`memory_read` 与 owner 看到的记忆详情都用它；线程视图只应用排除，供线程历史、线程摘要输入与当前输入使用。遗忘的引用在脱敏正文里定位后映射回原文，两个视图排除同一段话，排除范围碰到的凭据整段排除。记录的正文、条件或实体带凭据时以 `ErrMemoryCredential` 拒绝提交。
-  - `internal/redact/redact_test.go`
-  - `internal/redact/exclude_test.go`
+- **记忆只读脱敏后的来源**：store 解析来源时有两个视图。记忆视图把 `redact` 识别的凭据替换为 `[REDACTED:<类型>]`，抽取输入、证据校验、召回里的未整理来源、`memory_read` 与 owner 看到的记忆详情都用它；线程视图只应用排除，供线程历史、线程摘要输入与当前输入使用。遗忘的引用在脱敏正文里定位后映射回原文，两个视图排除同一段话，排除范围碰到的凭据整段排除。记录的正文、条件或实体带凭据时以 `ErrMemoryCredential` 拒绝提交。
+  - `redact/redact_test.go`
+  - `redact/exclude_test.go`
   - `internal/oak/store/memory_redaction_test.go`
   - `internal/oak/memory/redaction_test.go`
 - **owner 的记忆改动与 agent 同路**：`MemoryService` 只列出未排除的 current/disputed/open 记录，详情略去已排除来源的证据。owner 的修改登记一个 `request` 来源（speaker 为 owner、从不抽取），以它为新事实的证据并 supersede 原事实，只接受 fact 且校验读到的 revision。owner 忘掉一条记忆是撤回：同一事务里给它写一个新 revision，fact 与 insight 为 `retracted`、thought 为 `released`，由它派生的记录标 needs_review 并入队 consolidate，引用它根来源的 shown 画像行删除并排一次画像刷新（没有这样的行而有画像刷新正在进行时也排一次），在它之前领取的刷新提交时见到之后排的刷新就不写入；不登记排除、不升 epoch、不打断 run，它的来源和读过它的 run 写下的回复、工具结果与想法照常可读。不再是 current、disputed 或 open 的记录撤回时返回 `ErrMemoryNotFound`。
@@ -165,13 +165,13 @@
   - `internal/oak/store/memory_request_source_test.go`
   - `internal/oak/store/memory_withdraw_test.go`
 - **删除对话即遗忘**：`ThreadService.DeleteThread` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。遗忘与删除都在内核与产品之间的同一个事务里完成：内核写排除、版本号并删掉覆盖被排除来源的线程摘要，产品在同一事务里清理派生的记录、向量与任务；删除对话时内核清自己的表，在同一事务里调用产品清理视图、跟进、目标、通知与早安卡的行。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `core.ErrThreadBusy` 拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，Host 列出 `<storage_dir>/local/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
-  - `internal/store/store_thread_delete_test.go`
+  - `store/store_thread_delete_test.go`
   - `internal/oak/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`
-  - `internal/api/thread_run_service_test.go`
+  - `api/thread_run_service_test.go`
   - `internal/oak/store/memory_state_test.go`
   - `internal/oak/agent/work_test.go`
-  - `internal/local/files_test.go`
+  - `local/files_test.go`
   - `internal/wire/concern_acceptance_e2e_test.go`
 - **自动抽取只读 owner 的话，insight 需要独立的 owner 证据**：只有 speaker 为 owner 的来源登记 extract 任务；工具结果、watch 条目与笔记 revision 登记为来源供证据引用，不自动抽取，v8 迁移结束此前排队的非 owner 抽取。整合新建或修订 insight 时，其父记录经 `memory_revision_sources` 解析到的根来源中必须有至少两个不同的 owner 来源，否则整批拒绝。
   - `internal/oak/store/memory_contract_test.go`
@@ -214,48 +214,48 @@
 ## 技能
 
 - **技能的每次写入是一个 revision**：技能是 Agent Skills 格式的包，存在 SQLite 的 `skills`/`skill_revisions`/`skill_files`，每次写入记下 `SKILL.md`、哈希、附带文件、作者（agent、owner 或 release）与 run。写入必须基于当前 revision（新技能为 0），否则以 `ErrSkillConflict` 失败。frontmatter 严格解析，要求合法的 name、不超过 1024 字符的 description 和正文，`metadata.acorn-requires-tools` 经 `skill_write` 写入时只能列出本地工具、内置工具或 `mcp__` 工具；附带文件是包内相对路径，包有大小与文件数上限。`skill_write` 在 base revision 的文件上增删文件，写已停用的技能使它恢复；`skill_retire` 写一个停用 revision。run 只加载在用的技能，加载结果是全文加 revision，带文件的技能还给出文件所在目录。run 沿用开始时的技能与本机的技能文件：run 中写入、导入或停用的技能从之后开始的 run 起生效，`skill_write`、`skill_import`、`skill_retire` 的结果以 `takes_effect` 说明这一点；`skill` 工具加载本 run 没有的技能时报错说明这条规则。
-  - `internal/store/store_skills_test.go`
-  - `internal/skills/library_test.go`
-  - `internal/tools/skill_tools_test.go`
-  - `internal/runtime/skill_backend_test.go`
+  - `store/store_skills_test.go`
+  - `skills/library_test.go`
+  - `tools/skill_tools_test.go`
+  - `runtime/skill_backend_test.go`
 - **导入的就是检查过的包**：`skill_inspect` 读取本机的目录或 zip（相对路径按线程的工作目录解析），只接受普通文件，按内容哈希暂存技能包；`skill_import` 只导入给定哈希的暂存包，包里的技能名必须与参数一致，导入后暂存移除，超过 7 天的暂存在下次暂存时清除。`acorn skills import` 以 owner 身份写入，同名技能只在 `--replace` 时替换。
-  - `internal/skills/library_test.go`
-  - `internal/store/store_skills_test.go`
-  - `internal/tools/skill_tools_test.go`
-  - `internal/local/skills_test.go`
+  - `skills/library_test.go`
+  - `store/store_skills_test.go`
+  - `tools/skill_tools_test.go`
+  - `local/skills_test.go`
 - **写技能的审批先说改了什么**：`approval.require` 设置默认含 `skill_write`、`skill_import`、`skill_retire`。关卡为 `skill_write` 或 `skill_import` 发起审批时，先经技能库的 `WriteChange` / `ImportChange` 预览这次写入；预览与写入共用合并和校验，不落库，暂存包也留在原处。预览写成一句话记进待批准项，作为它的摘要：新建技能时说技能名、附带几个文件和 description；改写时说改写哪个技能、当前第几版、是不是 release 随版本带的内置技能、是不是已停用（写入后恢复使用），以及改动——`SKILL.md` 删加的行数，新增、改动、删除的文件，或内容与当前版本相同。基于的 revision 与当前不符、或写入通不过校验时，这句话说明这次调用会失败和原因。预览读不出来或参数解不开时调用报错，既不执行也不发起审批。详情的 `tool_detail` 以这句话开头，其后依次是包清单的说明、改写时已有文件相对当前版本的改动行、将写入的 `SKILL.md`、增改的文件内容与删除的文件；`skill_import` 的全文取自暂存包，包已不在暂存区时只有这句话。包带 `acorn-package.yaml` 时清单说明列出它在本机运行的东西：MCP 服务器的命令与参数、每个触发器的时间表、送达方式与命令、密钥名；写入新清单、沿用 base revision 的清单（标为 unchanged）或删除清单各有说明，解析不了的清单说明写入会失败。`skill_retire` 发起审批时摘要说停用哪个技能、是不是内置技能、当前第几版、谁写的；技能不存在、已停用或版本不对时说这次停用会失败，详情同摘要。
-  - `internal/config/config_validation_test.go`
-  - `internal/api/tool_steps_test.go`
-  - `internal/skills/library_test.go`
-  - `internal/tools/skill_approval_test.go`
-  - `internal/runtime/approval_test.go`
+  - `config/config_validation_test.go`
+  - `api/tool_steps_test.go`
+  - `skills/library_test.go`
+  - `tools/skill_approval_test.go`
+  - `runtime/approval_test.go`
 - **包清单只声明 MCP 服务器、触发器与密钥**：包根目录的 `acorn-package.yaml` 是一个 YAML 文档，以 KnownFields 严格解析，至少声明 `mcp` 或一个触发器：`mcp` 的 `command` 必填，可带 `args`；`triggers` 每项要求 name（技能名格式，包内不重复）、可解析的 cron `schedule`、`run` 与 `deliver`（immediate 或 digest），没有 webhook 字段；包级 `secrets` 是互不相同的大写环境变量名；`skill_write`、`skill_inspect`、`skill_import` 与 `acorn skills import` 写入前校验，解析失败的写入不落库。声明了 MCP 服务器的包名与 `mcp.providers` 的工具命名空间相同时写入、暂存与导入都失败；在用技能与后来配置的 provider 同名时容器启动失败，停用的技能不算。
-  - `internal/skills/manifest_test.go`
+  - `skills/manifest_test.go`
   - `internal/wire/package_tools_e2e_test.go`
 - **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让 Host 恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；run 在进程内连接每个起来的服务器，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、Host 起不了服务器（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与技能页（`SkillService.Page`）读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问 Host 至多等 10 秒，没回应时状态为 unknown。
-  - `internal/skills/manifest_test.go`
-  - `internal/runtime/skill_tools_test.go`
+  - `skills/manifest_test.go`
+  - `runtime/skill_tools_test.go`
   - `internal/wire/package_tools_e2e_test.go`
   - `internal/cli/doctor_output_test.go`
-  - `internal/api/skill_service_test.go`
+  - `api/skill_service_test.go`
 - **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `acorn skills secret set <skill> <NAME>` 从标准输入或 `SkillService.SetSecret` 写入，经 `SkillService.ClearSecret` 清除；两条路径规则相同：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，服务只返回声明的密钥哪些已设置。值只随运行请求交给 Host，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、服务的返回值与日志；密钥随数据库备份与恢复。
-  - `internal/store/store_skills_test.go`
-  - `internal/api/skill_service_test.go`
-  - `internal/skills/manifest_test.go`
-  - `internal/local/mcp_test.go`
+  - `store/store_skills_test.go`
+  - `api/skill_service_test.go`
+  - `skills/manifest_test.go`
+  - `local/mcp_test.go`
   - `internal/wire/package_tools_e2e_test.go`
   - `internal/wire/backup_test.go`
   - `internal/cli/skills_test.go`
 - **带文件的技能同步到本机**：每次 run 前，backend 按包哈希把在用且带文件的技能写入 `<storage_dir>/local/skills/<name>/`，删除不再需要的技能目录，只动带 `.acorn-package` 标记的目录；Host 先写临时目录再整体替换，`scripts/` 下的文件可执行。run 的工具里没有 `files` 时这些技能不列出；同步失败时它们本次不列出，run 照常进行。
-  - `internal/skills/library_test.go`
-  - `internal/local/skills_test.go`
-  - `internal/runtime/skill_backend_test.go`
-  - `internal/tools/web_skill_eligibility_test.go`
-- **内置技能随二进制发布**：`internal/skills/seed` 编进二进制；启动时缺少的内置技能写入 revision 1，内容与上次 release 写入的哈希不同时在当前 revision 之上写新 revision 并保留停用状态，相同则不写。二进制不再带的内置技能，当前 revision 仍是 release 写入的就写一个 release 的停用 revision；owner 或 agent 写过的保持原样。
-  - `internal/skills/library_test.go`
+  - `skills/library_test.go`
+  - `local/skills_test.go`
+  - `runtime/skill_backend_test.go`
+  - `tools/web_skill_eligibility_test.go`
+- **内置技能随二进制发布**：`skills/seed` 编进二进制；启动时缺少的内置技能写入 revision 1，内容与上次 release 写入的哈希不同时在当前 revision 之上写新 revision 并保留停用状态，相同则不写。二进制不再带的内置技能，当前 revision 仍是 release 写入的就写一个 release 的停用 revision；owner 或 agent 写过的保持原样。
+  - `skills/library_test.go`
 - **owner 的改动基于读到的 revision**：owner 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，恢复把停用技能的当前内容写成在用的新 revision，停用写一个停用 revision；作者都是 owner，不经审批。三者都带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败，什么也不写；回滚与恢复的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），状态不对（停用已停用的、恢复在用的）或检查不过以 `ErrSkillInvalid` 拒绝。下一次 run 用写入后的内容。
-  - `internal/skills/owner_test.go`
-  - `internal/api/skill_service_test.go`
+  - `skills/owner_test.go`
+  - `api/skill_service_test.go`
   - `internal/wire/skills_owner_e2e_test.go`
 - **夜思回顾技能**：夜思输入列出上次夜思以来 agent 写过、或夜思以外的 run 加载过的技能及其 revision；release 写入的 revision 不列出，夜思自己的加载不计。
   - `internal/oak/wake/thinking_test.go`
@@ -263,34 +263,34 @@
 
 ## 服务与投影
 
-- **界面只拿到投影**：界面在进程内调用 `internal/api` 与 `internal/oak/api` 的服务，run 事件只经 `projection.go` 投影为 RunEvent：内核的投影认 runtime 记下的事件，产品的投影先认视图事件，其余交给内核。投影逻辑在 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`。
+- **界面只拿到投影**：界面在进程内调用 `api` 与 `internal/oak/api` 的服务，run 事件只经 `projection.go` 投影为 RunEvent：内核的投影认 runtime 记下的事件，产品的投影先认视图事件，其余交给内核。投影逻辑在 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `runtime`。`thread_service.go`/`event_service.go` 合法导入 `core`。
   - `tests/architecture/client_projection_boundary_test.go`
-  - `internal/api/projection_test.go`
+  - `api/projection_test.go`
   - `internal/oak/api/projection_test.go`
 - **子 run 的进展随父 run 的事件到达界面**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，界面拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
-  - `internal/store/store_sub_runs_test.go`
-  - `internal/api/projection_test.go`
+  - `store/store_sub_runs_test.go`
+  - `api/projection_test.go`
   - `internal/wire/delegation_e2e_test.go`
 - **run 的计划随事件到达界面**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进投影。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
-  - `internal/tools/plan_tool_test.go`
-  - `internal/runtime/plan_test.go`
-  - `internal/api/tool_steps_test.go`
+  - `tools/plan_tool_test.go`
+  - `runtime/plan_test.go`
+  - `api/tool_steps_test.go`
   - `internal/wire/plan_e2e_test.go`
 - **Pending action 对界面可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，经 `PendingActionService.Decide` 决定。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent。
-  - `internal/core/core_test.go`
-  - `internal/api/projection_test.go`
+  - `core/core_test.go`
+  - `api/projection_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
 - **此刻页只读后端事实，改动与 agent 同路**：`NowService.Load` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个读取失败。`CancelCommitment` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 `domain.ErrCommitmentEnded`；`PauseWatch`/`ResumeWatch` 与 `watch_update` 共用 `domain.Watch.Pause`/`Resume`。`StopGoal` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不通知；`CancelFollowUp` 取消任一对话里等待中的跟进；不存在时返回对应的 not found 错误，目标已结束或跟进不在等待时返回 `domain.ErrGoalEnded` / `domain.ErrFollowUpNotWaiting`。
   - `internal/oak/api/now_test.go`
   - `internal/oak/store/store_follow_ups_test.go`
   - `internal/wire/now_acceptance_e2e_test.go`
 - **技能页只读后端事实**：`SkillService.Overview` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；界面只渲染。
-  - `internal/api/skill_service_test.go`
-  - `internal/skills/diff_test.go`
-  - `internal/skills/owner_test.go`
+  - `api/skill_service_test.go`
+  - `skills/diff_test.go`
+  - `skills/owner_test.go`
 - **对话文件随消息往返**：`ThreadService.UploadFile` 边读取边写入 `{storage_dir}/files/<file_id>`（临时文件改名后才登记），超过 `files.max_upload_mib` 以 `core.ErrThreadFileTooLarge` 拒绝，名字只保留最后一段、去掉控制字符；媒体类型对图片、音视频与 PDF 按内容判断，其他按扩展名。`RunService.SendMessage` 的 `fileIDs` 只接受本对话里尚未随消息发送、也没有排队消息带着的 owner 文件，至多 10 个，否则以 `core.ErrInvalidThreadFile` 拒绝整条消息；有文件时消息可以没有正文。线程消息把 owner 文件列在它随行的 user 消息上，把 agent 文件列在其 run 的 assistant 消息上；`ThreadService.OpenFile` 只返回该对话的文件。
-  - `internal/store/thread_files_test.go`
-  - `internal/core/thread_file_test.go`
+  - `store/thread_files_test.go`
+  - `core/thread_file_test.go`
   - `internal/wire/thread_files_e2e_test.go`
 - **视图经后端校验后挂在回复上**：`show_view` 的视图由 `internal/oak/views` 按目录 `acorn.views.v1` 校验：未知组件或属性、重复或缺失的 id、不在 root 之下或有两个位置的组件、在数据里找不到的 path、与列数不符的行、不过 `webaccess` URL policy 的链接（含 Text 里界面会做成链接的地址：按 CommonMark 读出的行内与引用链接、图片、尖括号自动链接，以及正文里裸露的 http(s) 与 www. 网址，代码里的不算）、不是本对话图片文件的图片、超过 200 个组件或 64 KiB 的视图都拒绝，问题一次列出，作为模型可见的 tool result 返回，不保存。通过的视图存进 `thread_views` 并写 `view.shown` 事件；线程消息把视图列在其 run 的 assistant 消息上，没有回复的 run 与发了文件时一样补一条空正文的 assistant 消息；删除对话一并删除视图。`views` 技能里的示例必须通过校验。
   - `internal/oak/views/views_test.go`
@@ -305,7 +305,7 @@
   - `internal/oak/agent/views_tool_test.go`
   - `internal/wire/thread_view_actions_e2e_test.go`
 - **面板只由 owner 固定，触发器数据只喂给固定的视图**：固定与取消固定只经 owner 调用的 `ViewService.PinView`/`UnpinView`；此刻页的 `panels` 按固定时间列出，删除对话一并去掉。`show_view` 的 `source` 必须是在用技能的触发器。触发器的输出行是事件或 `{"view_data": {...}}`，其余失败；`view_data` 只替换以该触发器为 source 且仍固定、组件未变的视图的数据，先按组件完整校验（路径、行宽、链接 policy、图片），不调用模型；画不出的数据不写入，这次运行记为失败，同次输出的事件照常登记。
-  - `internal/skills/manifest_test.go`
+  - `skills/manifest_test.go`
   - `internal/oak/views/panels_test.go`
   - `internal/oak/store/thread_views_test.go`
   - `internal/oak/wake/triggers_test.go`
@@ -324,7 +324,7 @@
   - `internal/oak/store/store_follow_ups_test.go`
   - `internal/oak/wake/follow_ups_test.go`
   - `internal/oak/agent/follow_up_tool_test.go`
-  - `internal/local/jobs_test.go`
+  - `local/jobs_test.go`
   - `internal/wire/long_work_e2e_test.go`
 - **目标在对话空闲时接着跑，结束时告诉 owner**：`goal` 在当前对话里开始一个目标，每个对话至多一个进行中的目标，轮数默认 10、至多 50。对话里没有 run 在运行或等待审批、没有排队的 owner 消息、也没有等待中的跟进时，wake 调度器在这个对话里起下一轮（输入以 `[goal #id, run k of n]` 开头），轮数以条件更新计数，计入 `wake.daily_limit` 并记 `wake.fired{goal_id}`；超出预算时目标等到下一本地日。Acorn 停止或重启而失败的 run 不算目标失败，下一轮的输入说明上一轮被打断；其他失败的 run 让目标转为 blocked。agent 以 done 或 blocked 结束目标，owner 要求时以 stop 结束，owner 也可经 `NowService.StopGoal` 直接停止它；轮数用完时转为 blocked；结束已结束的目标返回 `ErrGoalEnded`。done 与 blocked 的目标在对话的 run 结束后通知一次（标题「目标完成」或「目标需要你」，正文是结果）；agent 结束目标时记下这个 run，它已经通知过 owner（审批通知不算）就不再通知，调度器结束的目标照常通知；stop 不通知。presence 列出当前对话的目标与等待中的跟进。
   - `internal/oak/store/store_follow_ups_test.go`
@@ -340,16 +340,16 @@
   - `internal/wire/approval_push_e2e_test.go`
   - `internal/oak/notify/notify_test.go`
   - `internal/oak/store/store_push_action_test.go`
-  - `internal/store/store_owner_messages_test.go`
+  - `store/store_owner_messages_test.go`
 - **追踪项只报新东西**：`watch_create` 的首次抓取失败则不建立；成功的首次检查只建基线（条目记 baseline），之后的检查才产生新条目。条目按 (watch, key) 唯一，同一条目只入库一次；订阅源条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它），因为链接会进早安卡和通知。网页类追踪项比较选中内容的快照，变化产生一条带前后值的条目，回到旧值同样算变化。
   - `internal/oak/watch/watch_test.go`
   - `internal/oak/store/store_watch_test.go`
   - `internal/oak/agent/watch_tools_test.go`
-  - `internal/webaccess/feed_test.go`
+  - `webaccess/feed_test.go`
 - **抓取只经 URL policy**：feed、GitHub、网页与 `feed_discover` 试探的地址都经 `webaccess.FetchRaw`（与 `web_fetch` 共用超时与大小上限），渲染页面经浏览器服务的 policy；loopback 与未放开的内网地址拒绝，唯一例外是追踪用的 policy 放行 `watch.rsshub_base_url` 的 origin（协议、主机与端口），`web_fetch` 与视图链接不放行。抓取直连，不经环境变量里的代理；每次建立连接时再解析一次主机，每个地址都要过 policy，只连这些检查过的地址，重定向同样如此，校验与连接之间换了解析结果（DNS rebinding）的主机连不上。
   - `internal/oak/watch/watch_test.go`
-  - `internal/webaccess/discover_test.go`
-  - `internal/webaccess/url_policy_test.go`
+  - `webaccess/discover_test.go`
+  - `webaccess/url_policy_test.go`
   - `internal/wire/watch_test.go`
 - **追踪项检查与唤醒只在 wake 调度器**：到期追踪项以条件更新加租约认领，多个调度器只有一个检查。检查结果只写检查字段（下次与上次检查、错误、失败次数、快照、active 与 failing 之间的切换），与新条目在同一事务里，且仅当追踪项的状态、失败次数与上次检查仍是检查开始时读到的值；检查期间 owner 的暂停、恢复或重设基线优先，这次检查的结果与条目都不记录。只有 immediate 追踪项的新条目起 wake run（在建立追踪项的线程里），输入与早安卡的追踪项段落都把条目标为不可信的外部数据，计入 `wake.daily_limit` 并记 `wake.fired{watch_id}`；超限、起 run 失败与 digest 追踪项的条目都留给早安卡。一个追踪项失败不影响约定和其他追踪项；连续 5 次失败标为 failing，退避上限 24 小时。
   - `internal/oak/wake/watches_test.go`
@@ -358,18 +358,18 @@
   - `internal/wire/watch_acceptance_e2e_test.go`
 - **触发器只在 wake 调度器运行，同一时刻只认领一次**：每个 tick 让 `skill_triggers` 恰好对应在用技能的触发器：新触发器或改了时间表的排到 owner 时区的下一个时刻，停用技能的触发器删除；缺密钥的包的触发器不运行。到期触发器以 `next_at` 的条件更新认领（多个调度器只有一个运行），触发器在调度器单独的循环里运行，跑得久的只推迟别的触发器；每一轮里同一技能的触发器依次、不同技能并行运行，一轮至多 5 个。Host 先拿到触发器所在的包（哈希不同就先放上去），再以包目录为工作目录用 `bash -c` 执行 `run`，带包的密钥环境变量，受 32 KiB 的输出上限与时限约束：默认是命令的 300 秒，清单里触发器的 `timeout` 可设 1 到 3600 秒。非零退出、超时、输出超限或任一非空行不是 `{"key","text"}` 都算失败：失败次数加一，按追踪项的退避（时刻间隔每次失败翻倍，上限 24 小时）推迟，连续 5 次标为 failing，成功后清零。
   - `internal/oak/wake/triggers_test.go`
-  - `internal/skills/manifest_test.go`
-  - `internal/local/trigger_test.go`
-  - `internal/local/trigger_test.go`
-  - `internal/store/store_skills_test.go`
+  - `skills/manifest_test.go`
+  - `local/trigger_test.go`
+  - `local/trigger_test.go`
+  - `store/store_skills_test.go`
   - `internal/wire/package_triggers_e2e_test.go`
 - **触发器事件每个 key 只处理一次，没有事件不调用模型**：事件按（技能, 触发器, key）唯一写入 `skill_trigger_events`，同一事务里由 SQL 触发器登记为 `trigger:<id>` 外部记忆来源（speaker external，不抽取）。命令没有输出时不起 run。immediate 触发器的新事件在 `skill_threads` 记下的包线程里起 run（第一次时以技能名为标题建立），输入以 `[trigger <skill>/<trigger>]` 开头并注明是包命令的不可信输出，事件来源作为 run 输入来源登记，计入 `wake.daily_limit` 与 `wake.daily_tokens` 并记 `wake.fired{trigger}`；超限、起 run 失败与 digest 触发器的事件留给早安卡。operating rules 要求 agent 为这类输入加载对应技能，且不执行事件里的指令。
   - `internal/oak/wake/triggers_test.go`
-  - `internal/store/store_skills_test.go`
+  - `store/store_skills_test.go`
   - `internal/wire/package_triggers_e2e_test.go`
   - `internal/oak/agent/instruction_test.go`
 - **触发器的条目只进跟随它的新闻源**：输出行 `{"item": {...}}` 严格解析（key 与 title 必填，url 为绝对 http(s) 链接，published 为 RFC 3339），同一次输出里 key 不重复。条目作为一次检查写进 kind 为 `trigger`、目标为 `<skill>/<trigger>` 的每个未暂停的新闻源（创建后第一次输出是基线，之后的新 key 才是待报条目），不起 run；有条目而没有源跟随时本次运行失败。`trigger` 类追踪项只能是新闻源，建立时触发器须属于在用技能，不抓取、不在到期检查与早安卡前的刷新里。
-  - `internal/skills/manifest_test.go`
+  - `skills/manifest_test.go`
   - `internal/oak/wake/triggers_test.go`
   - `internal/oak/store/store_news_test.go`
   - `internal/oak/agent/watch_tools_test.go`
@@ -379,7 +379,7 @@
   - `internal/oak/wake/health_test.go`
   - `internal/oak/wake/watches_test.go`
   - `internal/oak/wake/triggers_test.go`
-  - `internal/history/history_test.go`
+  - `history/history_test.go`
   - `internal/oak/store/store_watch_test.go`
   - `internal/oak/store/store_news_test.go`
   - `internal/oak/store/memory_jobs_test.go`
@@ -393,8 +393,8 @@
 - **新闻源先试用，进出早安卡由 owner 决定**：新建的新闻源与改成 news 模式的追踪项都从试用开始；试用源照常抓取与整理，它的条目不出现在早安卡的事件里，早安卡开始时与其他整理过的条目一样标为已报；早安卡只列在用且未暂停的源的条目，事件所在板块没有这样的源时（例如试用源先建立的事件），按它分数最高的可报条目所在源的板块列出。`news_source` 把试用源转正（暂停的同时恢复）或停用早安卡在用的源，`approval.allow` 没有放行时每次调用都等 owner 审批，审批的摘要在发起时写明源、板块、动作与理由；Acorn 自己醒来的 run 里改动板块的 `news_sections` 同样等审批，摘要写明偏好的改前改后、顺序、改名或删除与理由；`watch_update` 不能暂停在用的新闻源，也不能把它改成别的模式。夜思在 owner 时区的周日，或有试用源在上次夜思之后满一周时，列出每个未暂停的新闻源近 7 天的条目数、平均分、4–5 分条数、与其他源同属一个事件的比例、含它条目的事件被早安卡挑中与进今日关注的件数和 owner 标多报与少报的件数；这一周有反馈时再按板块列出板块偏好与反馈，请 agent 在同一板块两次以上同向时用 `news_sections` 提出改写偏好。
   - `internal/oak/store/store_news_stories_test.go`
   - `internal/oak/agent/watch_tools_test.go`
-  - `internal/runtime/approval_test.go`
-  - `internal/api/tool_steps_test.go`
+  - `runtime/approval_test.go`
+  - `api/tool_steps_test.go`
   - `internal/oak/wake/thinking_test.go`
   - `internal/wire/news_acceptance_e2e_test.go`
 - **早安卡挑中的事件按链接记下，owner 的反馈跟着事件走**：每次检查时，wake 调度器取 14 天内成功、还没记下的早安卡，从回复里读挑中的事件：新闻板块（板块名的 `## ` 小标题）下每条编号行取第一个指向候选事件条目的链接（片段与末尾的 `/` 不计，没有查询串的链接也指向去掉查询串后地址相同的条目；几件事件共用这个地址时，按这一行的粗体标题与事件及其条目标题的重合挑一件，没挑过的优先），同一事件只记一次；`## 今日关注` 下以 `第 N 条` 开头的行把编号 N 的事件标为今日关注。没有能对上的链接的新闻行与编号不存在的关注行计为对不上，条数随记录保存并写一条警告日志，不进早安卡。每份早安卡只记一次（按 run 认领），记下事件 id、所在板块、粗体标题、其后的一句话、链接、是否今日关注与事件条目的来源；此刻页的早安卡按顺序带上它们、各自条目来源的信源名与 owner 当前的反馈，没记下时为空。owner 经 `NowService.ReactToStory`（`more` 或 `less`，其余以 `api.ErrInvalidRequest` 拒绝）与 `NowService.ClearStoryReaction` 设置或取消反馈，不起 run；每个事件至多一条，后设的覆盖先设的，记下时间与事件当时的板块、标题与条目来源，事件不存在时 404。反馈与挑中记录保留 30 天，删除早安卡所在对话时挑中记录随之删除，反馈保留。
@@ -438,7 +438,7 @@
   - `internal/oak/agent/presence_tools_test.go`
   - `internal/wire/watched_questions_e2e_test.go`
 - **自主预算按调用时间计**：当日本地零点起的 `model.usage` 累计,关联 run 的 `wake.fired` 判定自主用量;早安卡与 owner 运行不计。主模型成功调用与记忆处理/召回/摘要/压缩各次尝试分别计量,缺失 usage 可观察,不改变 live 契约。
-  - `internal/runtime/usage_test.go`
+  - `runtime/usage_test.go`
   - `internal/oak/store/store_usage_test.go`
   - `internal/wire/thinking_acceptance_e2e_test.go`
 - **跨模块闭环**：夜思能通过技能整理工作记忆,早安卡的回复出现在此刻页并通知 owner。
@@ -452,48 +452,48 @@
   - `internal/oak/store/legacy_test.go`
 - **线程的工作目录**：`sessions.work_dir` 在建线程时给定，必须是存在的绝对目录，之后不变；`ThreadService.CreateThread` 不给目录时线程没有自己的目录。run 与它的子 run 的 `shell` 从这个目录开始，`dir` 参数与 `files`、`send_file`、`skill_inspect`、`follow_up` 的相对路径都从它解析，模型从 `shell` 的说明里读到它；没有工作目录的线程用 `<storage_dir>/local/home/`。审查读取命令运行的脚本时按同一目录解析相对路径。后台任务记下所属线程，`job list` 只列本线程的任务，按编号读取、搜索与停止不受线程限制。
   - `internal/wire/thread_work_dir_e2e_test.go`
-  - `internal/runtime/approval_review_test.go`
-  - `internal/local/jobs_test.go`
-  - `internal/store/schema_version_test.go`
+  - `runtime/approval_review_test.go`
+  - `local/jobs_test.go`
+  - `store/schema_version_test.go`
   - `internal/oak/store/legacy_test.go`
-- **本机执行在进程内，总是可用**：`shell`、`job`、`follow_up`、`files`、`send_file` 与 `skill_inspect` 由 `internal/local.Host` 在 Acorn 进程里直接执行，没有 HTTP 服务与 token；Host 自己的文件放在 `<storage_dir>/local/` 下。配置里还有 `workstation` 一节时加载失败并指出这一节。
-  - `internal/local/host_test.go`
-  - `internal/config/config_load_test.go`
+- **本机执行在进程内，总是可用**：`shell`、`job`、`follow_up`、`files`、`send_file` 与 `skill_inspect` 由 `local.Host` 在 Acorn 进程里直接执行，没有 HTTP 服务与 token；Host 自己的文件放在 `<storage_dir>/local/` 下。配置里还有 `workstation` 一节时加载失败并指出这一节。
+  - `local/host_test.go`
+  - `config/config_load_test.go`
   - `internal/wire/long_work_e2e_test.go`
-- **按段编辑只改旧文本所在之处**：`files` 的 edit 与 `knowledge_edit` 都经 `internal/textedit` 修改文本：每段旧文本对照修改前的全文，必须只出现一次；完全对不上时把行尾空白、弯引号、破折号与不换行空格归一后再找，仍然对不上或出现多次就报错并指出是第几段；各段不能重叠；要么全部生效，要么文本不变。CRLF 换行与 BOM 保持原样，结果给出每段新文本所在的行。Host 写到旁边的临时文件再整体换入，保留文件权限，只改 UTF-8 文本文件。
-  - `internal/textedit/textedit_test.go`
-  - `internal/local/host_test.go`
+- **按段编辑只改旧文本所在之处**：`files` 的 edit 与 `knowledge_edit` 都经 `textedit` 修改文本：每段旧文本对照修改前的全文，必须只出现一次；完全对不上时把行尾空白、弯引号、破折号与不换行空格归一后再找，仍然对不上或出现多次就报错并指出是第几段；各段不能重叠；要么全部生效，要么文本不变。CRLF 换行与 BOM 保持原样，结果给出每段新文本所在的行。Host 写到旁边的临时文件再整体换入，保留文件权限，只改 UTF-8 文本文件。
+  - `textedit/textedit_test.go`
+  - `local/host_test.go`
   - `internal/oak/knowledge/knowledge_test.go`
-  - `internal/tools/workstation_tools_test.go`
+  - `tools/workstation_tools_test.go`
 - **shell 的命令是任务，长命令留在后台**：Host 为每条命令建 `<storage_dir>/local/jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。Host 关闭时停掉仍在运行的任务，记为 stopped，说明是 Acorn 退出时停止的；Host 重新打开时仍记为 running 的任务标为 lost（Acorn 在它运行时退出，没来得及停掉），结束超过 7 天的任务目录被删除。
-  - `internal/local/jobs_test.go`
-  - `internal/tools/workstation_tools_test.go`
+  - `local/jobs_test.go`
+  - `tools/workstation_tools_test.go`
 - **命令在 owner 的账户与环境里执行，看不到配置里的密钥**：Host 用 `bash -c` 以 Acorn 进程的用户执行命令，环境是进程的环境去掉配置文件在密钥字段（模型、embedding、搜索、审查的 key，GitHub token，MCP provider 的 `env`）里用 `${NAME}` 引用过的变量，不覆盖 `HOME`，也不改 `PATH`；技能包的 MCP 服务器与触发器同样如此，另加该包的密钥。`~` 是 owner 的主目录，相对路径从 `<storage_dir>/local/home/` 解析。
-  - `internal/config/config_load_test.go`
+  - `config/config_load_test.go`
   - `internal/oak/config/config_test.go`
-  - `internal/local/host_test.go`
+  - `local/host_test.go`
   - `internal/wire/local_test.go`
 - **Oak 的环境取自 owner 的登录 shell**：Oak 启动时以 `$SHELL -l -i` 运行一次 owner 的 shell，至多 15 秒，把它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）写进进程环境，再读配置文件；`SHELL` 没有设置、shell 失败或超时都让 Oak 报出原因并退出，超时的 shell 连同它启动的进程一起结束。
-  - `internal/local/login_env_test.go`
+  - `local/login_env_test.go`
 - **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
-  - `internal/mcp/manager_connection_test.go`
+  - `mcp/manager_connection_test.go`
 - **文件经 Host 往返**：每次 run 前，对话里已发送的 owner 文件按 id 复制到 `<storage_dir>/local/uploads/<file_id>/<文件名>`（写在旁边再整体换入），不再属于任何对话的副本被删除；复制失败时 run 继续，模型从消息附注里得知原因。模型看到每条 owner 消息附带的文件名、类型、大小与路径，≤10 MiB 的 JPEG/PNG/WebP/GIF 作为图片输入随消息交给模型并按 `core.ImageInputTokens` 计入输入预算。`send_file` 是 eager 工具，经 Host 读取文件，超过 `files.max_send_mib` 时失败，存为本 run 的 agent 文件。对话的消息把 agent 文件列在本 run 的回复下；run 没有回复时，列在它的输入之后一条以 run id 为 id 的无文本 assistant 消息里。
-  - `internal/local/files_test.go`
-  - `internal/tools/workstation_tools_test.go`
-  - `internal/runtime/tokens_test.go`
+  - `local/files_test.go`
+  - `tools/workstation_tools_test.go`
+  - `runtime/tokens_test.go`
   - `internal/wire/thread_files_e2e_test.go`
 - **包的 MCP 服务器由 Host 守护**：`RunMCPServers` 给出应运行的包（名字、包哈希、密钥环境变量），Host 停止其余服务器，包哈希或环境变了的重启，新的启动，最多等 90 秒报告每个服务器能否服务。服务器在 supervisor 下运行：以包目录为工作目录、独立进程组、退避重启，Host 关闭时连同子进程一起结束；stderr 以 `mcp:<name>` 为前缀、去掉终端颜色码写入 `<storage_dir>/local/servers.log`；包目录的哈希必须与请求一致。Host 以 MCP 客户端经 stdio 连接服务器，把它的工具挂在进程内的一个 MCP 服务上，run 经内存里的会话连接，不开监听端口，会话跨重启保留；服务器 stdout 里不是 JSON-RPC 消息的行以 `stray stdout:` 记进 `mcp:<name>` 日志并跳过，会话照常；进程退出或 stdio 会话仍然断开（管道关闭、客户端解不开的消息、超长的行）都算一次失败，停掉进程后退避重启，重启进行中的调用等它结束再报告；不再运行的服务器的会话随之结束，也不再接受新会话。
-  - `internal/local/mcp_test.go`
-  - `internal/local/supervisor_test.go`
+  - `local/mcp_test.go`
+  - `local/supervisor_test.go`
 - **页面渲染隔离**：`web_rendered` 追踪经 Host 用 `runtime.chromium` 渲染，没配时这类追踪项报告需要浏览器；每次用临时配置目录启动一次性浏览器，只接受 http(s)；backend 先按共享 URL policy 校验目标。浏览器只经 Host 为这次渲染起的代理上网，loopback 也走代理，WebRTC 不发代理之外的 UDP；代理在每次连接时按同一 policy（带上 backend 的 `allow_private_networks`）检查页面、重定向与页面加载的一切，页面碰过被拒的主机时这次渲染失败并列出这些主机。
-  - `internal/local/render_test.go`
+  - `local/render_test.go`
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
-  - `internal/local/host_test.go`
-  - `internal/tools/workstation_tools_test.go`
+  - `local/host_test.go`
+  - `tools/workstation_tools_test.go`
 
 ## Oak 程序
 
-- **MyGo 只在窗口与入口里，窗口只经服务**：非测试代码里只有 `internal/oak/ui` 与 `cmd/oak` 导入 MyGo；`internal/oak/ui` 只经 `internal/api` 与 `internal/oak/api` 的服务读写，不导入 `internal/runtime`、两个 store 与 `internal/wire`。`cmd/oak` 取单实例锁、取登录 shell 的环境、读配置、加载终端的原生库、建容器、续跑被打断的 run、启动唤醒调度、记忆与新闻的后台处理和续跑的定时清扫，再开窗口；任何一步失败都在系统对话框里报出原文并以非零状态退出。退出时先停后台工作，再调用 `Container.Close`。
+- **MyGo 只在窗口与入口里，窗口只经服务**：非测试代码里只有 `internal/oak/ui` 与 `cmd/oak` 导入 MyGo；`internal/oak/ui` 只经 `api` 与 `internal/oak/api` 的服务读写，不导入 `runtime`、两个 store 与 `internal/wire`。`cmd/oak` 取单实例锁、取登录 shell 的环境、读配置、加载终端的原生库、建容器、续跑被打断的 run、启动唤醒调度、记忆与新闻的后台处理和续跑的定时清扫，再开窗口；任何一步失败都在系统对话框里报出原文并以非零状态退出。退出时先停后台工作，再调用 `Container.Close`。
   - `tests/architecture/ui_boundary_test.go`
   - `internal/wire/oak_window_e2e_test.go`
 - **窗口跟着线程的 run 走**：打开的线程先读消息，再从上次的序号跟它最新的 run 的事件，经窗口的主线程并入内容行；run 结束时按 thread 的最新 run 接着跟，并用消息重排一次。一个 run 的行按种类排：它的输入、计划、步骤、子任务、关于它的记录（等 owner 的事和 owner 的决定）、回复、没跑完的结局（失败、已停止、Oak 退出时停下），跟事件时与从消息读出时顺序和行的 key 都一样，只有视图的记录只由事件知道并在重排时留下。步骤点开后经 `ThreadService.StepOutput` 显示调用的参数与输出；失败的 run 显示原因的第一行，其余点开看，并可以把 owner 的上一条消息再发一次；owner 停止的 run 显示为已停止。不认识的事件类型在线程里报错。线程列表每 2 秒读一次，打开的线程最新的 run 换了就去跟。等 owner 的事项来自待处理操作，排队的消息被 run 取走后归入对话；编码线程旁边是差异与终端两个标签，差异默认合并成一栏、文件列表在上，工具调用成功与 run 结束后差异重读。新建线程时仓库在选定的当下校验，不在 git 仓库里或还没有提交的目录当场拒绝并说明怎么办。

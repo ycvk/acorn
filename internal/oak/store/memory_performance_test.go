@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	agentruntime "github.com/ycvk/acorn/internal/runtime"
+	agentruntime "github.com/ycvk/acorn/runtime"
 
 	"github.com/cloudwego/eino/components/embedding"
 	"github.com/ycvk/acorn/internal/oak/domain"

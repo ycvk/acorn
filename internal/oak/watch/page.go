@@ -10,7 +10,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 func validateSelector(selector string) error {

@@ -1,0 +1,171 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	einotool "github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/schema"
+	"github.com/ycvk/acorn/core"
+	mcpprovider "github.com/ycvk/acorn/mcp"
+)
+
+// buildMCPAuxiliaryToolSpecs builds only the MCP resource and prompt tool specs.
+// mcp.Manager registers the main MCP tools into the ToolRegistry; the resource
+// and prompt tools come from the manager at run time because they are
+// session-derived wrappers outside the ToolRegistry lifecycle.
+func buildMCPAuxiliaryToolSpecs(ctx context.Context, mcpManager *mcpprovider.Manager) ([]core.ToolSpec, error) {
+	var resourceTools, promptTools []einotool.BaseTool
+	if mcpManager != nil {
+		resourceTools = mcpManager.ResourceTools()
+		promptTools = mcpManager.PromptTools()
+	}
+	resourceSpecs, err := BuildCatalogSpecs(ctx, "mcp.resource", core.ToolKindMCP, resourceTools)
+	if err != nil {
+		return nil, err
+	}
+	promptSpecs, err := BuildCatalogSpecs(ctx, "mcp.prompt", core.ToolKindMCP, promptTools)
+	if err != nil {
+		return nil, err
+	}
+	return append(resourceSpecs, promptSpecs...), nil
+}
+
+// buildMCPToolSpec constructs a core.ToolSpec for a single discovered MCP tool,
+// applying namespacing, description augmentation and the integration category.
+// mcp.Manager calls it at provider-connect time so the unified ToolRegistry
+// receives the spec.
+func buildMCPToolSpec(ctx context.Context, providerName string, tool einotool.BaseTool) (core.ToolSpec, error) {
+	info, err := tool.Info(ctx)
+	if err != nil {
+		return core.ToolSpec{}, fmt.Errorf("read MCP tool info for provider %q: %w", providerName, err)
+	}
+	namespaced, err := NewMCPNamespacedTool(ctx, tool, providerName, info.Name)
+	if err != nil {
+		return core.ToolSpec{}, fmt.Errorf("namespace MCP tool %q for provider %q: %w", info.Name, providerName, err)
+	}
+	return RuntimeToolSpec(ctx, providerName, core.ToolKindMCP, namespaced)
+}
+
+func hasEnabledProviders(cfgs []core.ProviderConfig) bool {
+	for _, cfg := range cfgs {
+		if cfg.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpManagerCache holds the cached mcpprovider.Manager for a RunnerFactory.
+// It is the only piece of MCP manager lifecycle state that needs to outlive a
+// single run.
+type mcpManagerCache struct {
+	mu      sync.Mutex
+	manager *mcpprovider.Manager
+}
+
+func bootstrapRunMCP(ctx context.Context, deps RuntimeDeps, cache *mcpManagerCache, req RunnerBuildRequest) (*mcpprovider.Manager, error) {
+	manager, err := runMCPManager(ctx, deps, cache)
+	if err != nil || manager == nil {
+		return nil, err
+	}
+	manager.SetActiveRunID(req.RunID)
+	return manager, nil
+}
+
+// runMCPManager is the shared manager of the configured MCP providers, nil
+// when none is enabled.
+func runMCPManager(ctx context.Context, deps RuntimeDeps, cache *mcpManagerCache) (*mcpprovider.Manager, error) {
+	providerConfigs := mcpprovider.ProviderConfigsFromConfig(deps.Config.MCP.Providers)
+	if !hasEnabledProviders(providerConfigs) {
+		return nil, nil
+	}
+	return getOrCreateMCPManager(ctx, deps, cache, providerConfigs)
+}
+
+func getOrCreateMCPManager(ctx context.Context, deps RuntimeDeps, cache *mcpManagerCache, providerConfigs []core.ProviderConfig) (*mcpprovider.Manager, error) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.manager == nil {
+		return createMCPManager(ctx, deps, cache, providerConfigs)
+	}
+	return cache.manager, nil
+}
+
+func createMCPManager(ctx context.Context, deps RuntimeDeps, cache *mcpManagerCache, providerConfigs []core.ProviderConfig) (*mcpprovider.Manager, error) {
+	opts := []mcpprovider.ManagerOption{
+		mcpprovider.WithTokenStore(deps.Store),
+		mcpprovider.WithStore(deps.Store),
+		mcpprovider.WithToolRegistry(deps.ToolRegistry, buildMCPToolSpec),
+	}
+	mgr, err := mcpprovider.NewManager(ctx, providerConfigs, opts...)
+	if err != nil {
+		return nil, err
+	}
+	cache.manager = mgr
+	return mgr, nil
+}
+
+func closeMCPCache(cache *mcpManagerCache) error {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+
+	var closeErr error
+	if cache.manager != nil {
+		closeErr = errors.Join(closeErr, cache.manager.Close())
+		cache.manager = nil
+	}
+	return closeErr
+}
+
+func augmentDescription(desc, provider string) string {
+	if strings.TrimSpace(desc) == "" {
+		return fmt.Sprintf("Provided by MCP server: %s", provider)
+	}
+	return desc + fmt.Sprintf("\n\nProvided by MCP server: %s", provider)
+}
+
+type mcpNamespacedTool struct {
+	inner         einotool.BaseTool
+	invokable     einotool.InvokableTool
+	prefixedName  string
+	augmentedDesc string
+}
+
+func NewMCPNamespacedTool(ctx context.Context, inner einotool.BaseTool, provider, originalToolName string) (*mcpNamespacedTool, error) {
+	invokable, ok := inner.(einotool.InvokableTool)
+	if !ok {
+		return nil, fmt.Errorf("MCP tool %q is not invokable", originalToolName)
+	}
+	info, err := inner.Info(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read tool info for MCP namespacing: %w", err)
+	}
+	prefixed := mcpprovider.ToolName(provider, originalToolName)
+	augDesc := augmentDescription(info.Desc, provider)
+	return &mcpNamespacedTool{
+		inner:         inner,
+		invokable:     invokable,
+		prefixedName:  prefixed,
+		augmentedDesc: augDesc,
+	}, nil
+}
+
+func (t *mcpNamespacedTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
+	info, err := t.inner.Info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &schema.ToolInfo{
+		Name:        t.prefixedName,
+		Desc:        t.augmentedDesc,
+		ParamsOneOf: info.ParamsOneOf,
+	}, nil
+}
+
+func (t *mcpNamespacedTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...einotool.Option) (string, error) {
+	return t.invokable.InvokableRun(ctx, argumentsInJSON, opts...)
+}

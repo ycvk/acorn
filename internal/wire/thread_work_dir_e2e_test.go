@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 )
 
 func decodeJSON(t *testing.T, text string, into any) {

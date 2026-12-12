@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 // layoutStatements lists the CREATE statements of a database in creation

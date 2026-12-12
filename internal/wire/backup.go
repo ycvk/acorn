@@ -13,7 +13,7 @@ import (
 
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/store"
 )
 
 // A backup directory holds one snapshot per run under snapshots/ (the

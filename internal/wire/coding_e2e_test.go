@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/coding"
 	"github.com/ycvk/acorn/internal/oak/domain"

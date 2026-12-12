@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 var (

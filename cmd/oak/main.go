@@ -19,10 +19,10 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/ycvk/acorn/internal/local"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 	"github.com/ycvk/acorn/internal/wire"
+	"github.com/ycvk/acorn/local"
 )
 
 const (

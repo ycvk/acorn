@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
-	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
+	"github.com/ycvk/acorn/skills"
 )
 
 // runSmoke runs a single owner-local smoke task through the real runtime and

@@ -11,11 +11,11 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/views"
-	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/skills"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 type viewStoreFake struct {

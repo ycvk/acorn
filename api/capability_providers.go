@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+	mcpprovider "github.com/ycvk/acorn/mcp"
+)
+
+func (s *CapabilitiesService) snapshotSkills(ctx context.Context) SystemSkillCapabilities {
+	snapshot, err := s.skills(ctx)
+	if err != nil {
+		return SystemSkillCapabilities{
+			LoadError: fmt.Sprintf("load stable skills: %v", err),
+		}
+	}
+	out := make([]SystemSkillSummary, 0, len(snapshot.Skills))
+	eligibleCount := 0
+	for _, item := range snapshot.Skills {
+		if item.Eligible {
+			eligibleCount++
+		}
+		out = append(out, SystemSkillSummary{
+			Name:            item.Name,
+			Description:     item.Description,
+			Eligible:        item.Eligible,
+			DisabledReasons: append([]string(nil), item.DisabledReasons...),
+		})
+	}
+	problems := make([]SystemSkillProblem, 0, len(snapshot.Problems))
+	for _, item := range snapshot.Problems {
+		problems = append(problems, SystemSkillProblem{
+			Name:  item.Name,
+			Error: item.Error,
+		})
+	}
+	return SystemSkillCapabilities{
+		Count:           len(out),
+		EligibleCount:   eligibleCount,
+		IneligibleCount: len(out) - eligibleCount,
+		InvalidCount:    len(problems),
+		Items:           out,
+		Problems:        problems,
+	}
+}
+
+func (s *CapabilitiesService) snapshotMCPProviders(ctx context.Context, opts CapabilitySnapshotOptions) []SystemMCPProviderCapability {
+	configured := configuredProviderConfigs(s.cfg)
+	if len(configured) == 0 {
+		return nil
+	}
+	statuses := s.resolveProviderStatuses(ctx, configured, opts)
+	out := make([]SystemMCPProviderCapability, 0, len(statuses))
+	for _, status := range statuses {
+		out = append(out, SystemMCPProviderCapability{
+			Name:                status.Name,
+			Configured:          status.Configured,
+			Enabled:             status.Enabled,
+			Transport:           status.Transport,
+			StartupStatus:       status.StartupStatus,
+			Command:             status.Command,
+			Args:                append([]string(nil), status.Args...),
+			WorkDir:             status.WorkDir,
+			CommandPath:         status.CommandPath,
+			ConfiguredToolNames: append([]string(nil), status.ConfiguredToolNames...),
+			DiscoveredToolNames: append([]string(nil), status.DiscoveredToolNames...),
+			ToolCount:           status.ToolCount,
+			Error:               status.Error,
+			AuthStatus:          status.AuthStatus,
+		})
+	}
+	return out
+}
+
+func (s *CapabilitiesService) resolveProviderStatuses(ctx context.Context, configured []core.ProviderConfig, opts CapabilitySnapshotOptions) []core.ProviderInfo {
+	if opts.ProbeMCP {
+		return s.probeProviders(ctx, configured)
+	}
+	statuses := make([]core.ProviderInfo, 0, len(configured))
+	for _, cfg := range configured {
+		statuses = append(statuses, core.ProviderInfo{
+			Name:                cfg.Name,
+			Configured:          true,
+			Enabled:             cfg.Enabled,
+			Transport:           cfg.Transport,
+			Command:             cfg.Command,
+			Args:                append([]string(nil), cfg.Args...),
+			WorkDir:             cfg.WorkDir,
+			ConfiguredToolNames: append([]string(nil), cfg.ToolNames...),
+		})
+	}
+	return statuses
+}
+
+func configuredProviderConfigs(cfg *config.Config) []core.ProviderConfig {
+	return mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers)
+}
+
+func enabledToolCount(items []SystemToolCapability) int {
+	count := 0
+	for _, item := range items {
+		if item.Enabled {
+			count++
+		}
+	}
+	return count
+}
+
+func enabledCapabilityProviderCount(items []SystemMCPProviderCapability) int {
+	count := 0
+	for _, item := range items {
+		if item.Enabled {
+			count++
+		}
+	}
+	return count
+}
+
+func healthyCapabilityProviderCount(items []SystemMCPProviderCapability) int {
+	count := 0
+	for _, item := range items {
+		if ProviderReadinessOf(item).Status == ProviderReadinessPassed {
+			count++
+		}
+	}
+	return count
+}
+
+func buildProviderReadiness(items []SystemMCPProviderCapability) []ProviderReadinessSummary {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]ProviderReadinessSummary, 0, len(items))
+	for _, item := range items {
+		out = append(out, ProviderReadinessOf(item))
+	}
+	return out
+}
+
+// ProviderReadinessOf says whether a provider is ready for runs, and why
+// not. The capability summary counts and the doctor print the same answer.
+func ProviderReadinessOf(provider SystemMCPProviderCapability) ProviderReadinessSummary {
+	summary := ProviderReadinessSummary{
+		Scope:         providerReadinessScopeMCP,
+		Provider:      provider.Name,
+		StartupStatus: strings.TrimSpace(provider.StartupStatus),
+		AuthStatus:    strings.TrimSpace(provider.AuthStatus),
+	}
+
+	switch {
+	case !provider.Configured:
+		summary.Status = ProviderReadinessBlocked
+		summary.Reason = "provider is not configured"
+	case !provider.Enabled:
+		summary.Status = ProviderReadinessBlocked
+		summary.Reason = "provider is disabled"
+	case strings.TrimSpace(provider.Error) != "":
+		summary.Status = ProviderReadinessFailed
+		summary.Reason = strings.TrimSpace(provider.Error)
+	case summary.AuthStatus == "expired":
+		summary.Status = ProviderReadinessFailed
+		summary.Reason = "provider auth expired"
+	case summary.StartupStatus == "":
+		summary.Status = ProviderReadinessBlocked
+		summary.Reason = "provider status has not been probed"
+	case summary.StartupStatus == "failed" || summary.StartupStatus == "degraded":
+		summary.Status = ProviderReadinessFailed
+		summary.Reason = providerStartupReason(summary.StartupStatus)
+	default:
+		summary.Status = ProviderReadinessPassed
+	}
+
+	return summary
+}
+
+func providerStartupReason(status string) string {
+	switch strings.TrimSpace(status) {
+	case "failed":
+		return "provider startup failed"
+	case "degraded":
+		return "provider startup degraded"
+	default:
+		return ""
+	}
+}
+func buildRuntimeReadiness(blockedReason string) *RuntimeReadiness {
+	reason := strings.TrimSpace(blockedReason)
+	if reason == "" {
+		return &RuntimeReadiness{Status: RuntimeReadinessReady}
+	}
+	return &RuntimeReadiness{
+		Status: RuntimeReadinessBlocked,
+		Reason: reason,
+	}
+}
+
+func firstEnabledProviderModel(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	for _, item := range cfg.Providers {
+		if !item.Enabled {
+			continue
+		}
+		if name := strings.TrimSpace(item.Name); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+func errorString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

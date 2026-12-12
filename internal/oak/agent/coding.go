@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/runtime"
 )
 
 // CodingReader reads what makes a thread a coding thread.

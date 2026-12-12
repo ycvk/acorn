@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
+	"github.com/ycvk/acorn/local"
 )
 
 // sleepCall is a model reply calling shell with a command that keeps the run

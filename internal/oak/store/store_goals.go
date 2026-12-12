@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 const goalColumns = `id,session_id,source_run_id,objective,max_runs,runs,state,result,end_run_id,announced,created_at,updated_at`

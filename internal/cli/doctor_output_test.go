@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn"
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
+	"github.com/ycvk/acorn/skills"
 )
 
 func mustContainAll(t *testing.T, body string, values []string) {

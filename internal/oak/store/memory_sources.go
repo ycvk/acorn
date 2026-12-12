@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // Unfinished jobs are few; the unary plus keeps the planner on the state index.

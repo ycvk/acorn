@@ -9,8 +9,8 @@ import (
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 

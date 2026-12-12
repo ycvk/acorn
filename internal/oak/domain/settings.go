@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 )
 
 // ErrSettingInvalid means a setting's value breaks its rule or names no

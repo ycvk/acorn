@@ -10,8 +10,8 @@ import (
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 )
 
 // sendOutcome is where an owner message went: a run started on it, it waits

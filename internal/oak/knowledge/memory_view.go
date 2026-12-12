@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/redact"
+	"github.com/ycvk/acorn/redact"
 )
 
 // MemoryView applies owner exclusions to agent reads. The owner's knowledge

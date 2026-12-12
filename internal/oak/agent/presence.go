@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/presence"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/runtime"
 )
 
 // present is the <presence> of every model call: the time and what woke the

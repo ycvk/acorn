@@ -13,7 +13,7 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/settings"
-	"github.com/ycvk/acorn/internal/textedit"
+	"github.com/ycvk/acorn/textedit"
 )
 
 // fakeVault records calls and returns canned notes.

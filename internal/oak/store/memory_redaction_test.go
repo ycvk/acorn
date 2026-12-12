@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/redact"
+	"github.com/ycvk/acorn/redact"
 )
 
 func TestMemorySourcesAreRedactedOnlyForMemory(t *testing.T) {

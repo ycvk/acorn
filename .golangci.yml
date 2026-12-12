@@ -52,11 +52,11 @@ linters:
           - sqlclosecheck
       # The go-sdk CommandTransport owns the stdio MCP server's lifetime and
       # stops it on Close; the command has no context of its own.
-      - path: internal/mcp/transport\.go
+      - path: ^mcp/transport\.go
         linters: [noctx]
         text: "os/exec.Command must not be called"
       # One-shot schema bootstrap during Open; no caller context exists yet.
-      - path: internal/store/store_schema\.go
+      - path: ^store/store_schema\.go
         linters: [noctx]
 
 issues:

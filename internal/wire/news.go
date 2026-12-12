@@ -9,8 +9,8 @@ import (
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/news"
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/runtime"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // buildNews builds the processor that sorts news items into stories, with

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	kernel "github.com/ycvk/acorn/internal/api"
+	kernel "github.com/ycvk/acorn/api"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/wake"
 )

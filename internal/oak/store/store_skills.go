@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 // SkillLoadsSince counts the skill tool calls since a time by the skill they

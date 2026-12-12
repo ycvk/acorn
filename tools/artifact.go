@@ -1,0 +1,182 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	einotool "github.com/cloudwego/eino/components/tool"
+
+	"github.com/ycvk/acorn/core"
+)
+
+type ArtifactWriteInput struct {
+	Kind     string `json:"kind" jsonschema_description:"Artifact kind: text, markdown, json, diff, log, test_report, or binary."`
+	Title    string `json:"title,omitempty" jsonschema_description:"Short human-readable title for the artifact."`
+	MIMEType string `json:"mime_type,omitempty" jsonschema_description:"Optional MIME type such as text/plain or application/json."`
+	Content  string `json:"content" jsonschema_description:"Artifact content to persist as run evidence."`
+}
+
+type ArtifactReadInput struct {
+	ArtifactID string `json:"artifact_id" jsonschema_description:"Opaque artifact id returned by artifact_write or artifact_list."`
+	Offset     int64  `json:"offset" jsonschema_description:"Zero-based byte offset to start reading from."`
+	Limit      int64  `json:"limit" jsonschema_description:"Maximum bytes to read. Must be greater than zero."`
+}
+
+type ArtifactListInput struct {
+	RunID     string `json:"run_id,omitempty" jsonschema_description:"Optional run id. Mutually exclusive with session_id. Defaults to the current run when available."`
+	SessionID string `json:"session_id,omitempty" jsonschema_description:"Optional session id. Mutually exclusive with run_id. Used when listing session-level artifacts."`
+}
+
+type ArtifactSummary struct {
+	ArtifactID          string `json:"artifact_id"`
+	RunID               string `json:"run_id"`
+	SessionID           string `json:"session_id,omitempty"`
+	SourceToolResultRef string `json:"source_tool_result_ref,omitempty"`
+	Kind                string `json:"kind"`
+	Title               string `json:"title,omitempty"`
+	MIMEType            string `json:"mime_type,omitempty"`
+	SizeBytes           int64  `json:"size_bytes"`
+	SHA256              string `json:"sha256"`
+	CreatedAt           string `json:"created_at"`
+}
+
+type ArtifactWriteOutput struct {
+	ArtifactSummary
+}
+
+type ArtifactReadOutput struct {
+	ArtifactSummary
+	Offset  int64  `json:"offset"`
+	Bytes   int    `json:"bytes"`
+	EOF     bool   `json:"eof"`
+	Content string `json:"content"`
+}
+
+type ArtifactListOutput struct {
+	RunID     string            `json:"run_id,omitempty"`
+	SessionID string            `json:"session_id,omitempty"`
+	Items     []ArtifactSummary `json:"items"`
+}
+
+// toolTimeLayout is how tool results write times.
+const toolTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
+// toolResultRef names the result of the tool call ctx carries, the source of
+// what the call stores.
+func toolResultRef(ctx context.Context, bridge core.ToolCallContextBridge, tool string) (runID, ref string, err error) {
+	runID = strings.TrimSpace(bridge.CurrentRunID(ctx))
+	if runID == "" {
+		return "", "", fmt.Errorf("%s requires current run context", tool)
+	}
+	callID := strings.TrimSpace(bridge.CurrentToolCallID(ctx))
+	if callID == "" {
+		return "", "", fmt.Errorf("%s requires current tool call context", tool)
+	}
+	return runID, "tool_result:" + runID + ":" + callID, nil
+}
+
+func buildArtifactWriteTool(service core.ArtifactService, bridge core.ToolCallContextBridge) (einotool.BaseTool, error) {
+	tool, err := LocalTool("artifact_write", "Persist run-scoped artifact content and return an opaque artifact id.", func(ctx context.Context, input ArtifactWriteInput) (ArtifactWriteOutput, error) {
+		runID, sourceRef, err := toolResultRef(ctx, bridge, "artifact_write")
+		if err != nil {
+			return ArtifactWriteOutput{}, err
+		}
+		record, err := service.WriteArtifact(ctx, core.ArtifactWriteRequest{
+			RunID:               runID,
+			SessionID:           strings.TrimSpace(bridge.CurrentSessionID(ctx)),
+			SourceToolResultRef: sourceRef,
+			Kind:                strings.TrimSpace(input.Kind),
+			Title:               input.Title,
+			MIMEType:            input.MIMEType,
+			Content:             []byte(input.Content),
+		})
+		if err != nil {
+			return ArtifactWriteOutput{}, err
+		}
+		return ArtifactWriteOutput{ArtifactSummary: artifactSummaryFromRecord(record)}, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build artifact_write tool: %w", err)
+	}
+	return tool, nil
+}
+
+func buildArtifactReadTool(service core.ArtifactService) (einotool.BaseTool, error) {
+	tool, err := LocalTool("artifact_read", "Read an explicit byte range from a persisted artifact.", func(ctx context.Context, input ArtifactReadInput) (ArtifactReadOutput, error) {
+		result, err := service.ReadArtifactRange(ctx, core.ArtifactReadRangeRequest{
+			ArtifactID: input.ArtifactID,
+			Offset:     input.Offset,
+			Limit:      input.Limit,
+		})
+		if err != nil {
+			return ArtifactReadOutput{}, err
+		}
+		return ArtifactReadOutput{
+			ArtifactSummary: artifactSummaryFromRecord(result.Record),
+			Offset:          result.Offset,
+			Bytes:           len(result.Content),
+			EOF:             result.EOF,
+			Content:         string(result.Content),
+		}, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build artifact_read tool: %w", err)
+	}
+	return tool, nil
+}
+
+func buildArtifactListTool(service core.ArtifactService, bridge core.ToolCallContextBridge) (einotool.BaseTool, error) {
+	tool, err := LocalTool("artifact_list", "List artifacts for a run or session.", func(ctx context.Context, input ArtifactListInput) (ArtifactListOutput, error) {
+		runID := strings.TrimSpace(input.RunID)
+		sessionID := strings.TrimSpace(input.SessionID)
+		if runID != "" && sessionID != "" {
+			return ArtifactListOutput{}, errors.New("artifact_list accepts run_id or session_id, not both")
+		}
+		if runID == "" && sessionID == "" {
+			runID = strings.TrimSpace(bridge.CurrentRunID(ctx))
+			if runID == "" {
+				sessionID = strings.TrimSpace(bridge.CurrentSessionID(ctx))
+			}
+		}
+		var (
+			records []core.ArtifactRecord
+			err     error
+		)
+		if runID != "" {
+			records, err = service.ListByRun(ctx, runID)
+		} else if sessionID != "" {
+			records, err = service.ListBySession(ctx, sessionID)
+		} else {
+			return ArtifactListOutput{}, errors.New("artifact_list requires run_id, session_id, or current run/session context")
+		}
+		if err != nil {
+			return ArtifactListOutput{}, err
+		}
+		items := make([]ArtifactSummary, 0, len(records))
+		for _, record := range records {
+			items = append(items, artifactSummaryFromRecord(record))
+		}
+		return ArtifactListOutput{RunID: runID, SessionID: sessionID, Items: items}, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build artifact_list tool: %w", err)
+	}
+	return tool, nil
+}
+
+func artifactSummaryFromRecord(record core.ArtifactRecord) ArtifactSummary {
+	return ArtifactSummary{
+		ArtifactID:          record.ArtifactID,
+		RunID:               record.RunID,
+		SessionID:           record.SessionID,
+		SourceToolResultRef: record.SourceToolResultRef,
+		Kind:                record.Kind,
+		Title:               record.Title,
+		MIMEType:            record.MIMEType,
+		SizeBytes:           record.SizeBytes,
+		SHA256:              record.SHA256,
+		CreatedAt:           record.CreatedAt.Format(toolTimeLayout),
+	}
+}

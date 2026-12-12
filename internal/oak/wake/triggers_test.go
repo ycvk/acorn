@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/skills"
 )
 
 // fakeTriggers serves a fixed list of triggers and scripted outputs: events

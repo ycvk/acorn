@@ -9,10 +9,10 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/tools"
 )
 
 // WatchChecker validates and fetches watches for the watch tools.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/skills"
 )
 
 // TestOwnerRollbackReachesTheNextRun has the agent change a skill, the owner

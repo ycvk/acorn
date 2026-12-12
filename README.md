@@ -11,7 +11,7 @@
 
 Acorn is a Go module that runs agents for one person. Each run is one [Eino](https://github.com/cloudwego/eino) `ChatModelAgent` with checkpoints, so a run that stops for the owner's approval continues after a restart. Around it sit approval rules and action review, sub-runs, tools, skills, MCP providers, three model protocols, sourced memory, a scheduler for appointments and watches, and a knowledge base. Everything is stored in one SQLite file.
 
-Acorn is being reshaped into the kernel of Oak, a macOS app where each thread works in its own git worktree. [ADR 0021](docs/adr/0021-oak-desktop-and-acorn-kernel.md) records the direction and its phases. Oak's window, in `internal/oak/ui` and started by `cmd/oak`, calls the services in `internal/api` and `internal/oak/api` in process; `acorn run` runs one conversation turn from the terminal.
+Acorn is being reshaped into the kernel of Oak, a macOS app where each thread works in its own git worktree. [ADR 0021](docs/adr/0021-oak-desktop-and-acorn-kernel.md) records the direction and its phases. Oak's window, in `internal/oak/ui` and started by `cmd/oak`, calls the services in `api` and `internal/oak/api` in process; `acorn run` runs one conversation turn from the terminal.
 
 ## Build and run
 
@@ -55,13 +55,15 @@ go test -race ./...
 | `cmd/oak`, `internal/oak/ui` | Oak: the app's entry and its window, drawn with [MyGo](https://mygo.run) |
 | `cmd/acorn`, `internal/cli` | The `acorn` command |
 | `internal/wire` | Composition root, the only place concrete implementations are built |
-| `internal/api` | The kernel's services an interface calls, and what they project for it |
-| `internal/core` | The kernel's types and the interfaces other packages depend on |
-| `internal/runtime` | Runs: agent assembly, middleware, approval, event projection, and the extension the personal agent fills |
-| `internal/history`, `internal/store` | Thread history and summaries; SQLite storage of threads, runs, skills and the sources memory is built on, with the kernel's schema module |
-| `internal/tools`, `internal/skills` | The kernel's tools and skills |
-| `internal/local` | Commands, jobs, files, skill packages and their MCP servers, run in process on this Mac |
-| `internal/webaccess`, `internal/mcp` | Web access, MCP providers |
+| the root package `acorn` | The kernel's assembly: `Open` builds what runs share on the product's store, `Start` takes the product's tools and hooks |
+| `acorntest` | The scripted model and helpers that the kernel's and the product's end-to-end tests share |
+| `api` | The kernel's services an interface calls, and what they project for it |
+| `core` | The kernel's types and the interfaces other packages depend on |
+| `runtime` | Runs: agent assembly, middleware, approval, event projection, and the extension the personal agent fills |
+| `history`, `store` | Thread history and summaries; SQLite storage of threads, runs, skills and the sources memory is built on, with the kernel's schema module |
+| `tools`, `skills` | The kernel's tools and skills |
+| `local` | Commands, jobs, files, skill packages and their MCP servers, run in process on this Mac |
+| `webaccess`, `mcp` | Web access, MCP providers |
 | `internal/oak/...` | The product on the kernel: `coding` (coding threads, their worktrees and changes), `domain` types, `agent` (its run extension and tools), `memory`, `presence`, `knowledge`, `news`, `watch`, `wake`, `notify`, `views`, `settings`, its services in `api` and its tables in `store` |
 
 ## Documentation

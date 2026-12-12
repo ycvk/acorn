@@ -12,7 +12,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/tools"
 )
 
 // NewsSectionsInput is the input of news_sections.

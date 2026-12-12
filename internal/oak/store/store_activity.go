@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 func (s *Store) CountWakesSince(ctx context.Context, since time.Time) (int, error) {

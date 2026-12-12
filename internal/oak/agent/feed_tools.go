@@ -10,8 +10,8 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/tools"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // FeedDiscoverer finds the feeds of a page under the outbound URL policy.

@@ -9,10 +9,10 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/local"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/local"
+	"github.com/ycvk/acorn/tools"
 )
 
 // A follow-up wakes the agent at its deadline at the latest.

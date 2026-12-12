@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 const (

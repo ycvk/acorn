@@ -15,28 +15,20 @@ import (
 var descriptionInJSONSchemaTag = regexp.MustCompile(`jsonschema:"[^"]*description=`)
 
 func TestToolParameterDescriptionsUseDedicatedTag(t *testing.T) {
-	root := filepath.Join("..", "..", "internal")
 	var violations []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	for _, file := range moduleFiles(t) {
+		if file.test {
+			continue
 		}
-		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(filepath.Join(moduleRoot, file.path))
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(data), "\n") {
 			if descriptionInJSONSchemaTag.MatchString(line) {
-				violations = append(violations, fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))
+				violations = append(violations, fmt.Sprintf("%s:%d", file.path, i+1))
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk internal: %v", err)
 	}
 	if len(violations) > 0 {
 		t.Fatalf("use jsonschema_description for parameter descriptions:\n%s", strings.Join(violations, "\n"))

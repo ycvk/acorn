@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/skills"
 )
 
 const packageSecret = "fixture-secret-0b5e"
@@ -39,7 +39,7 @@ func requestToolNames(request map[string]any) []string {
 // approval.
 func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "mcp-fixture")
-	if out, err := exec.Command("go", "build", "-o", binary, "../local/testdata/mcp_server").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", binary, "../../local/testdata/mcp_server").CombinedOutput(); err != nil {
 		t.Fatalf("build MCP fixture: %v\n%s", err, out)
 	}
 	provider := &fakeOpenAI{replies: []string{

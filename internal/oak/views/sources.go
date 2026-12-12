@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // FileLister lists a conversation's files, which a view's images may show.

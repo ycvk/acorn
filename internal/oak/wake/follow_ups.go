@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ycvk/acorn/internal/local"
 	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/local"
 )
 
 // Workstation is what follow-up checks read of the agent's jobs and files,

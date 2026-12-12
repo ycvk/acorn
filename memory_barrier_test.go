@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/store"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/runtime"
+	"github.com/ycvk/acorn/store"
 )
 
 func TestMemoryBarrierWaitsForForeignRunTermination(t *testing.T) {

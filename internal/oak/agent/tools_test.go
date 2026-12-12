@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/views"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/tools"
 )
 
 // fixedArtifactContext is a tool call in a fixed run, thread and call.

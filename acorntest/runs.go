@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 )
 
 // WaitRun waits up to 15 seconds for a run to reach want. A run that fails

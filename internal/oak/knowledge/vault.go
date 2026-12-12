@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/textedit"
+	"github.com/ycvk/acorn/textedit"
 )
 
 // ErrInvalidPath reports a note path CleanNotePath rejects.

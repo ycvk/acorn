@@ -8,8 +8,8 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/tools"
 )
 
 // toolNames are the personal agent's tools in the registry; follow_up is

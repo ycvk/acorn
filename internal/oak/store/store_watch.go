@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/oak/domain"
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 const watchColumns = `id, name, kind, target, selector, mode, section, issue, trial, interval_seconds, status, session_id,

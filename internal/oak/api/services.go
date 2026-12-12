@@ -1,7 +1,7 @@
 package api
 
 import (
-	kernel "github.com/ycvk/acorn/internal/api"
+	kernel "github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/internal/oak/settings"
 )
 

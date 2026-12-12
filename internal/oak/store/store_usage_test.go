@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	kernel "github.com/ycvk/acorn/internal/store"
+	kernel "github.com/ycvk/acorn/store"
 )
 
 func TestUsageCountsCallsOnTheirDayAndClassifiesWholeRun(t *testing.T) {

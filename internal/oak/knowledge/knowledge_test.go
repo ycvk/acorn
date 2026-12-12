@@ -9,7 +9,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/store"
-	"github.com/ycvk/acorn/internal/textedit"
+	"github.com/ycvk/acorn/textedit"
 )
 
 type testVault struct {

@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/internal/oak/agent"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/tools"
 )
 
 // TestCapabilitySnapshotListsEveryNativeTool guards acorn doctor: registry

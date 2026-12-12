@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/cron"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/skills"
+	"github.com/ycvk/acorn/skills"
 )
 
 // TriggerRunner lists the triggers of the skills in use and fires one,

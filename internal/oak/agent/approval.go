@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/runtime"
+	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/runtime"
 )
 
 // Why a news call waits for the owner, as the owner reads it on the approval.

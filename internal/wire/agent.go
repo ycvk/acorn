@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn"
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/agent"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
@@ -22,8 +22,8 @@ import (
 	oakstore "github.com/ycvk/acorn/internal/oak/store"
 	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/runtime"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // agentParts is the personal agent's part of a container.

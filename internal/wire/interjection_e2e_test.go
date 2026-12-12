@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/core"
 )
 
 // TestOwnerMessagesReachTheRunningRun has the owner write while the agent

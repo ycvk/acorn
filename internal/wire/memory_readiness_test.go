@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/api"
+	"github.com/ycvk/acorn/api"
 
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 )

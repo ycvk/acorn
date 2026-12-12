@@ -14,8 +14,8 @@ import (
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/watch"
-	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/webaccess"
+	"github.com/ycvk/acorn/skills"
+	"github.com/ycvk/acorn/webaccess"
 )
 
 // toolFeedDiscoverer returns a fixed discovery and records the pages asked.

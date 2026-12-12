@@ -9,11 +9,11 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/views"
-	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/tools"
+	"github.com/ycvk/acorn/skills"
+	"github.com/ycvk/acorn/tools"
 )
 
 // ViewStore keeps the views show_view shows and update_view replaces, and
