@@ -151,16 +151,6 @@ func Keys() []string {
 	return keys
 }
 
-// KeyForName returns the setting whose JSON name in Values is name.
-func KeyForName(name string) (string, error) {
-	for _, f := range fields {
-		if jsonName(f.key) == name {
-			return f.key, nil
-		}
-	}
-	return "", fmt.Errorf("%w: %q is not a setting", core.ErrSettingInvalid, name)
-}
-
 // NameForKey returns the JSON name in Values of the setting key.
 func NameForKey(key string) string { return jsonName(key) }
 

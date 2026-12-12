@@ -241,9 +241,8 @@ func TestParseReadsCommandLineValues(t *testing.T) {
 
 func TestNamesAreKeysWithUnderscores(t *testing.T) {
 	for _, key := range Keys() {
-		name := NameForKey(key)
-		if got, err := KeyForName(name); err != nil || got != key {
-			t.Fatalf("KeyForName(%s) = %s, %v", name, got, err)
+		if name := NameForKey(key); name != strings.ReplaceAll(key, ".", "_") {
+			t.Fatalf("NameForKey(%s) = %s", key, name)
 		}
 	}
 	body, err := json.Marshal(defaults())
