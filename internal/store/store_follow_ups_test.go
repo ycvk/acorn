@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // A follow-up waits until a tick claims it, and fires once its run started;
@@ -26,14 +27,14 @@ func TestFollowUpsWaitThenFireOnce(t *testing.T) {
 		}
 	}
 	now := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
-	add := func(f core.FollowUp) (core.FollowUp, error) {
+	add := func(f domain.FollowUp) (domain.FollowUp, error) {
 		f.CreatedAt = now
 		if f.DeadlineAt.IsZero() {
 			f.DeadlineAt = now.Add(24 * time.Hour)
 		}
 		return s.AddFollowUp(ctx, f)
 	}
-	for _, bad := range []core.FollowUp{
+	for _, bad := range []domain.FollowUp{
 		{SessionID: "chat", Task: "整理"},
 		{SessionID: "chat", Task: "整理", JobID: "job-00000001", Path: "book.epub"},
 		{SessionID: "chat", Task: "整理", Path: "book.epub", OutputContains: "done"},
@@ -44,14 +45,14 @@ func TestFollowUpsWaitThenFireOnce(t *testing.T) {
 			t.Fatalf("follow-up %+v must be refused", bad)
 		}
 	}
-	if _, err := add(core.FollowUp{SessionID: "gone", Task: "整理", JobID: "job-00000001"}); !errors.Is(err, core.ErrSessionNotFound) {
+	if _, err := add(domain.FollowUp{SessionID: "gone", Task: "整理", JobID: "job-00000001"}); !errors.Is(err, core.ErrSessionNotFound) {
 		t.Fatalf("follow-up in a missing conversation = %v", err)
 	}
-	job, err := add(core.FollowUp{SessionID: "chat", SourceRunID: "run_1", Task: "下载完就整理", JobID: "job-00000001", OutputContains: "100%"})
+	job, err := add(domain.FollowUp{SessionID: "chat", SourceRunID: "run_1", Task: "下载完就整理", JobID: "job-00000001", OutputContains: "100%"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := add(core.FollowUp{SessionID: "other", Task: "文件到了就读", Path: "book.epub", DeadlineAt: now.Add(time.Hour)})
+	file, err := add(domain.FollowUp{SessionID: "other", Task: "文件到了就读", Path: "book.epub", DeadlineAt: now.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestFollowUpsWaitThenFireOnce(t *testing.T) {
 	if err := s.ClaimFollowUp(ctx, job.ID, "job job-00000001 printed \"100%\"", now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ClaimFollowUp(ctx, job.ID, "again", now); !errors.Is(err, core.ErrFollowUpNotWaiting) {
+	if err := s.ClaimFollowUp(ctx, job.ID, "again", now); !errors.Is(err, domain.ErrFollowUpNotWaiting) {
 		t.Fatalf("second claim = %v", err)
 	}
 	if err := s.ReleaseFollowUp(ctx, job.ID, now); err != nil {
@@ -93,7 +94,7 @@ func TestFollowUpsWaitThenFireOnce(t *testing.T) {
 	if err := s.StartFollowUp(ctx, job.ID, "run_2", now); err != nil {
 		t.Fatalf("a recent claim must survive recovery: %v", err)
 	}
-	if err := s.CancelFollowUp(ctx, "chat", job.ID, now); !errors.Is(err, core.ErrFollowUpNotWaiting) {
+	if err := s.CancelFollowUp(ctx, "chat", job.ID, now); !errors.Is(err, domain.ErrFollowUpNotWaiting) {
 		t.Fatalf("cancel a fired follow-up = %v", err)
 	}
 
@@ -103,22 +104,22 @@ func TestFollowUpsWaitThenFireOnce(t *testing.T) {
 	if err := s.RecoverFollowUpClaims(ctx, now.Add(6*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CancelFollowUp(ctx, "chat", file.ID, now); !errors.Is(err, core.ErrFollowUpNotFound) {
+	if err := s.CancelFollowUp(ctx, "chat", file.ID, now); !errors.Is(err, domain.ErrFollowUpNotFound) {
 		t.Fatalf("cancel another conversation's follow-up = %v", err)
 	}
 	if err := s.CancelFollowUp(ctx, "", file.ID, now); err != nil {
 		t.Fatalf("cancel a recovered follow-up from any conversation: %v", err)
 	}
-	if err := s.CancelFollowUp(ctx, "", file.ID, now); !errors.Is(err, core.ErrFollowUpNotWaiting) {
+	if err := s.CancelFollowUp(ctx, "", file.ID, now); !errors.Is(err, domain.ErrFollowUpNotWaiting) {
 		t.Fatalf("cancel a cancelled follow-up = %v", err)
 	}
-	if err := s.CancelFollowUp(ctx, "", 99, now); !errors.Is(err, core.ErrFollowUpNotFound) {
+	if err := s.CancelFollowUp(ctx, "", 99, now); !errors.Is(err, domain.ErrFollowUpNotFound) {
 		t.Fatalf("cancel a missing follow-up = %v", err)
 	}
 	if left, err := s.WaitingFollowUps(ctx, ""); err != nil || len(left) != 0 {
 		t.Fatalf("left waiting = %+v, %v", left, err)
 	}
-	if err := s.ClaimFollowUp(ctx, 99, "nothing", now); !errors.Is(err, core.ErrFollowUpNotFound) {
+	if err := s.ClaimFollowUp(ctx, 99, "nothing", now); !errors.Is(err, domain.ErrFollowUpNotFound) {
 		t.Fatalf("claim a missing follow-up = %v", err)
 	}
 }
@@ -138,40 +139,40 @@ func TestGoalsRunWithinTheirBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
-	if _, err := s.ActiveGoal(ctx, "chat"); !errors.Is(err, core.ErrGoalNotFound) {
+	if _, err := s.ActiveGoal(ctx, "chat"); !errors.Is(err, domain.ErrGoalNotFound) {
 		t.Fatalf("goal before any = %v", err)
 	}
-	g, err := s.StartGoal(ctx, core.Goal{SessionID: "chat", SourceRunID: "run_1", Objective: "下完整本书并整理进知识库", MaxRuns: 2, CreatedAt: now})
+	g, err := s.StartGoal(ctx, domain.Goal{SessionID: "chat", SourceRunID: "run_1", Objective: "下完整本书并整理进知识库", MaxRuns: 2, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.StartGoal(ctx, core.Goal{SessionID: "chat", Objective: "另一个", MaxRuns: 2, CreatedAt: now}); !errors.Is(err, core.ErrGoalActive) {
+	if _, err := s.StartGoal(ctx, domain.Goal{SessionID: "chat", Objective: "另一个", MaxRuns: 2, CreatedAt: now}); !errors.Is(err, domain.ErrGoalActive) {
 		t.Fatalf("second active goal = %v", err)
 	}
 	if err := s.CountGoalRun(ctx, g.ID, 0, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CountGoalRun(ctx, g.ID, 0, now); !errors.Is(err, core.ErrGoalChanged) {
+	if err := s.CountGoalRun(ctx, g.ID, 0, now); !errors.Is(err, domain.ErrGoalChanged) {
 		t.Fatalf("count from a stale read = %v", err)
 	}
 	if err := s.CountGoalRun(ctx, g.ID, 1, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CountGoalRun(ctx, g.ID, 2, now); !errors.Is(err, core.ErrGoalChanged) {
+	if err := s.CountGoalRun(ctx, g.ID, 2, now); !errors.Is(err, domain.ErrGoalChanged) {
 		t.Fatalf("count past max_runs = %v", err)
 	}
 	active, err := s.ActiveGoal(ctx, "chat")
 	if err != nil || active.Runs != 2 || active.SourceRunID != "run_1" {
 		t.Fatalf("active = %+v, %v", active, err)
 	}
-	ended, err := s.EndGoal(ctx, g.ID, core.GoalDone, "全书 12 章已入库", "run_end", now)
-	if err != nil || ended.State != core.GoalDone || ended.Announced || ended.EndRunID != "run_end" {
+	ended, err := s.EndGoal(ctx, g.ID, domain.GoalDone, "全书 12 章已入库", "run_end", now)
+	if err != nil || ended.State != domain.GoalDone || ended.Announced || ended.EndRunID != "run_end" {
 		t.Fatalf("ended = %+v, %v", ended, err)
 	}
-	if _, err := s.EndGoal(ctx, g.ID, core.GoalBlocked, "again", "", now); !errors.Is(err, core.ErrGoalEnded) {
+	if _, err := s.EndGoal(ctx, g.ID, domain.GoalBlocked, "again", "", now); !errors.Is(err, domain.ErrGoalEnded) {
 		t.Fatalf("end an ended goal = %v", err)
 	}
-	if _, err := s.EndGoal(ctx, 99, core.GoalStopped, "the owner stopped it", "", now); !errors.Is(err, core.ErrGoalNotFound) {
+	if _, err := s.EndGoal(ctx, 99, domain.GoalStopped, "the owner stopped it", "", now); !errors.Is(err, domain.ErrGoalNotFound) {
 		t.Fatalf("end a missing goal = %v", err)
 	}
 	pending, err := s.UnannouncedGoals(ctx)
@@ -181,21 +182,21 @@ func TestGoalsRunWithinTheirBudget(t *testing.T) {
 	if err := s.MarkGoalAnnounced(ctx, g.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := s.StartGoal(ctx, core.Goal{SessionID: "chat", Objective: "再整理一遍", MaxRuns: 3, CreatedAt: now})
+	stopped, err := s.StartGoal(ctx, domain.Goal{SessionID: "chat", Objective: "再整理一遍", MaxRuns: 3, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.EndGoal(ctx, stopped.ID, core.GoalStopped, "owner asked to stop", "run_stop", now); err != nil {
+	if _, err := s.EndGoal(ctx, stopped.ID, domain.GoalStopped, "owner asked to stop", "run_stop", now); err != nil {
 		t.Fatal(err)
 	}
 	if pending, err := s.UnannouncedGoals(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("unannounced after a stop = %+v, %v", pending, err)
 	}
 
-	if _, err := s.StartGoal(ctx, core.Goal{SessionID: "chat", Objective: "第三个", MaxRuns: 3, CreatedAt: now}); err != nil {
+	if _, err := s.StartGoal(ctx, domain.Goal{SessionID: "chat", Objective: "第三个", MaxRuns: 3, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddFollowUp(ctx, core.FollowUp{SessionID: "chat", Task: "等", JobID: "job-00000001", CreatedAt: now, DeadlineAt: now.Add(time.Hour)}); err != nil {
+	if _, err := s.AddFollowUp(ctx, domain.FollowUp{SessionID: "chat", Task: "等", JobID: "job-00000001", CreatedAt: now, DeadlineAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteThread(ctx, "chat"); err != nil {
@@ -240,7 +241,7 @@ func TestRunNotifiedOwnerCountsOnlyTheRunsOwnPushes(t *testing.T) {
 	}
 	defer s.Close()
 	now := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
-	for _, n := range []core.Notification{
+	for _, n := range []domain.Notification{
 		{Title: "需要你批准", Body: "下载要访问外网", ThreadID: "chat", RunID: "run_approval", ActionID: "action_1", SendAfter: now, CreatedAt: now},
 		{Title: "四大名著齐了", Body: "四本都附上了", ThreadID: "chat", RunID: "run_told", SendAfter: now, CreatedAt: now},
 	} {

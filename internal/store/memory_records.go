@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/redact"
 )
 
@@ -21,11 +22,11 @@ func memoryID(parts ...string) string {
 	return "m_" + hex.EncodeToString(sum[:16])
 }
 
-func (s *Store) CommitMemory(ctx context.Context, mutation core.MemoryMutation) ([]core.MemoryRecord, error) {
+func (s *Store) CommitMemory(ctx context.Context, mutation domain.MemoryMutation) ([]domain.MemoryRecord, error) {
 	if mutation.Now.IsZero() {
 		return nil, errors.New("memory mutation requires now")
 	}
-	var result []core.MemoryRecord
+	var result []domain.MemoryRecord
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		epoch, err := memoryEpoch(ctx, tx)
 		if err != nil {
@@ -67,12 +68,12 @@ func (s *Store) CommitMemory(ctx context.Context, mutation core.MemoryMutation) 
 			}
 			result = append(result, record)
 			if change.Supersedes != "" {
-				if err := insertMemoryLink(ctx, tx, core.MemoryLink{FromID: record.ID, ToID: change.Supersedes, Relation: "supersedes"}); err != nil {
+				if err := insertMemoryLink(ctx, tx, domain.MemoryLink{FromID: record.ID, ToID: change.Supersedes, Relation: "supersedes"}); err != nil {
 					return err
 				}
 			}
 			if change.Merges != "" {
-				if err := insertMemoryLink(ctx, tx, core.MemoryLink{FromID: change.Merges, ToID: record.ID, Relation: "merged_into"}); err != nil {
+				if err := insertMemoryLink(ctx, tx, domain.MemoryLink{FromID: change.Merges, ToID: record.ID, Relation: "merged_into"}); err != nil {
 					return err
 				}
 				// The survivor is reconciled again with the duplicate's evidence
@@ -110,10 +111,10 @@ func (s *Store) CommitMemory(ctx context.Context, mutation core.MemoryMutation) 
 	return result, nil
 }
 
-func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, now time.Time) (core.MemoryRecord, error) {
+func writeMemoryChange(ctx context.Context, q memorySQL, c domain.MemoryChange, now time.Time) (domain.MemoryRecord, error) {
 	d := c.Draft
 	d.Content = strings.TrimSpace(d.Content)
-	var empty core.MemoryRecord
+	var empty domain.MemoryRecord
 	if d.Content == "" || c.Reason == "" {
 		return empty, errors.New("memory change requires content and reason")
 	}
@@ -137,7 +138,7 @@ func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, no
 	// not carry a credential either.
 	for _, text := range append([]string{d.Content, d.Scope}, d.Entities...) {
 		if spans := redact.Find(text); len(spans) > 0 {
-			return empty, fmt.Errorf("%w: %s in memory content, scope or entities", core.ErrMemoryCredential, spans[0].Kind)
+			return empty, fmt.Errorf("%w: %s in memory content, scope or entities", domain.ErrMemoryCredential, spans[0].Kind)
 		}
 	}
 	validFrom, err := parseOptionalTime(d.ValidFrom, "memory.valid_from")
@@ -158,9 +159,9 @@ func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, no
 		}
 		d.ID = memoryID(d.Kind, d.Scope, d.Content, formatZeroableTimestamp(validFrom), strings.Join(uniqueMemoryStrings(origins), ","))
 	}
-	record := core.MemoryRecord{ID: d.ID, Kind: d.Kind, Content: d.Content, Scope: d.Scope, State: d.State, Revision: 1,
+	record := domain.MemoryRecord{ID: d.ID, Kind: d.Kind, Content: d.Content, Scope: d.Scope, State: d.State, Revision: 1,
 		ValidFrom: utcOrZero(validFrom), ValidTo: utcOrZero(validTo), RecordedAt: now, UpdatedAt: now, Pinned: d.Pinned,
-		Entities: uniqueMemoryStrings(d.Entities), Evidence: []core.MemoryEvidence{}, Parents: uniqueMemoryStrings(d.Parents), SourceIDs: []string{}}
+		Entities: uniqueMemoryStrings(d.Entities), Evidence: []domain.MemoryEvidence{}, Parents: uniqueMemoryStrings(d.Parents), SourceIDs: []string{}}
 	existing, err := loadMemoryRecord(ctx, q, d.ID)
 	if err == nil {
 		if c.ExpectedRevision == 0 {
@@ -176,7 +177,7 @@ func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, no
 			record.RecordedAt = existing.RecordedAt
 			record.UpdatedAt = existing.UpdatedAt
 		}
-	} else if !errors.Is(err, core.ErrMemoryNotFound) {
+	} else if !errors.Is(err, domain.ErrMemoryNotFound) {
 		return empty, err
 	} else if c.ExpectedRevision != 0 {
 		return empty, core.ErrMemoryConflict
@@ -256,7 +257,7 @@ func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, no
 		return empty, err
 	}
 	for _, parent := range record.Parents {
-		if err := insertMemoryLink(ctx, q, core.MemoryLink{FromID: record.ID, ToID: parent, Relation: "derives_from"}); err != nil {
+		if err := insertMemoryLink(ctx, q, domain.MemoryLink{FromID: record.ID, ToID: parent, Relation: "derives_from"}); err != nil {
 			return empty, err
 		}
 	}
@@ -272,7 +273,7 @@ func writeMemoryChange(ctx context.Context, q memorySQL, c core.MemoryChange, no
 }
 
 // replaceMemoryMentions points the entity index at the record's current entities.
-func replaceMemoryMentions(ctx context.Context, q memorySQL, record core.MemoryRecord) error {
+func replaceMemoryMentions(ctx context.Context, q memorySQL, record domain.MemoryRecord) error {
 	if _, err := q.ExecContext(ctx, `DELETE FROM memory_mentions WHERE record_id=?`, record.ID); err != nil {
 		return err
 	}
@@ -287,7 +288,7 @@ func replaceMemoryMentions(ctx context.Context, q memorySQL, record core.MemoryR
 	return nil
 }
 
-func supersedeMemory(ctx context.Context, q memorySQL, c core.MemoryChange, now time.Time) error {
+func supersedeMemory(ctx context.Context, q memorySQL, c domain.MemoryChange, now time.Time) error {
 	old, err := loadMemoryRecord(ctx, q, c.Supersedes)
 	if err != nil {
 		return err
@@ -318,15 +319,15 @@ func supersedeMemory(ctx context.Context, q memorySQL, c core.MemoryChange, now 
 // sources go with a refresh queued. Its sources, the runs that read it and
 // what they wrote stay as they are. A memory no longer current, disputed or
 // open has nothing to withdraw.
-func (s *Store) WithdrawMemory(ctx context.Context, id string, now time.Time) (core.MemoryRecord, error) {
-	var out core.MemoryRecord
+func (s *Store) WithdrawMemory(ctx context.Context, id string, now time.Time) (domain.MemoryRecord, error) {
+	var out domain.MemoryRecord
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		r, err := loadMemoryRecord(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if r.State != "current" && r.State != "disputed" && r.State != "open" {
-			return fmt.Errorf("%w: record %s is %s", core.ErrMemoryNotFound, id, r.State)
+			return fmt.Errorf("%w: record %s is %s", domain.ErrMemoryNotFound, id, r.State)
 		}
 		r.State = "retracted"
 		if r.Kind == "thought" {
@@ -381,7 +382,7 @@ func reviewDerivedMemories(ctx context.Context, q memorySQL, id, reason string, 
 // mergeMemory retires the duplicate fact c.Merges at its expected revision:
 // its new revision is state merged with validity unchanged, so history still
 // shows it while current reads see only the survivor c.Draft.ID.
-func mergeMemory(ctx context.Context, q memorySQL, c core.MemoryChange, now time.Time) error {
+func mergeMemory(ctx context.Context, q memorySQL, c domain.MemoryChange, now time.Time) error {
 	if c.Draft.ID == "" || c.ExpectedRevision == 0 {
 		return errors.New("a merge revises the surviving fact at its current revision")
 	}
@@ -407,7 +408,7 @@ func mergeMemory(ctx context.Context, q memorySQL, c core.MemoryChange, now time
 	return persistMemoryRecord(ctx, q, old, c.Reason)
 }
 
-func insertMemoryLink(ctx context.Context, q memorySQL, l core.MemoryLink) error {
+func insertMemoryLink(ctx context.Context, q memorySQL, l domain.MemoryLink) error {
 	if l.FromID == l.ToID {
 		return errors.New("memory link cannot reference itself")
 	}

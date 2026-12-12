@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -47,7 +47,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 		threads[matter.key], latest[matter.key] = thread.ID, waitNewRun(t, c, thread.ID, "").RunID
 		h.clock.Set(h.clock.Now().Add(time.Minute))
 	}
-	concern := func(key string) core.MemoryConcern {
+	concern := func(key string) domain.MemoryConcern {
 		t.Helper()
 		concerns, err := c.store.ListConcerns(ctx, false)
 		if err != nil {
@@ -59,7 +59,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 			}
 		}
 		t.Fatalf("no concern in conversation %s: %+v", key, concerns)
-		return core.MemoryConcern{}
+		return domain.MemoryConcern{}
 	}
 	wander := func(key string, at time.Time, args map[string]any, reply string) map[string]any {
 		t.Helper()
@@ -72,7 +72,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 		latest[key] = waitNewRun(t, c, threads[key], latest[key]).RunID
 		return provider.request(before)
 	}
-	advance := func(item core.MemoryConcern, reason string) map[string]any {
+	advance := func(item domain.MemoryConcern, reason string) map[string]any {
 		return map[string]any{"action": "active", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": reason, "source_id": "__input_source__"}
 	}
 
@@ -154,7 +154,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest := waitNewRun(t, c, thread.ID, "").RunID
-	concern := func() core.MemoryConcern {
+	concern := func() domain.MemoryConcern {
 		t.Helper()
 		concerns, err := c.store.ListConcerns(ctx, false)
 		if err != nil || len(concerns) != 1 || concerns[0].ThreadID != thread.ID {

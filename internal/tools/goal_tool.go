@@ -10,6 +10,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // A goal takes defaultGoalRuns runs of the agent's own unless it says, and
@@ -21,7 +22,7 @@ const (
 
 // GoalToolDeps configure goal.
 type GoalToolDeps struct {
-	Store   core.GoalStore
+	Store   domain.GoalStore
 	Context core.ToolCallContextBridge
 	Clock   func() time.Time
 }
@@ -52,7 +53,7 @@ func buildGoalTool(deps GoalToolDeps) (einotool.BaseTool, error) {
 			if input.Action == "start" {
 				return startGoal(ctx, deps, sessionID, input, now)
 			}
-			state := map[string]string{"done": core.GoalDone, "blocked": core.GoalBlocked, "stop": core.GoalStopped}[input.Action]
+			state := map[string]string{"done": domain.GoalDone, "blocked": domain.GoalBlocked, "stop": domain.GoalStopped}[input.Action]
 			if state == "" {
 				return GoalOutput{}, fmt.Errorf("goal: action must be start, done, blocked or stop, got %q", input.Action)
 			}
@@ -84,8 +85,8 @@ func startGoal(ctx context.Context, deps GoalToolDeps, sessionID string, input G
 	if runs < 1 || runs > maxGoalRuns {
 		return GoalOutput{}, fmt.Errorf("goal: max_runs must be between 1 and %d", maxGoalRuns)
 	}
-	g, err := deps.Store.StartGoal(ctx, core.Goal{SessionID: sessionID, SourceRunID: deps.Context.CurrentRunID(ctx), Objective: objective, MaxRuns: runs, CreatedAt: now})
-	if errors.Is(err, core.ErrGoalActive) {
+	g, err := deps.Store.StartGoal(ctx, domain.Goal{SessionID: sessionID, SourceRunID: deps.Context.CurrentRunID(ctx), Objective: objective, MaxRuns: runs, CreatedAt: now})
+	if errors.Is(err, domain.ErrGoalActive) {
 		active, loadErr := deps.Store.ActiveGoal(ctx, sessionID)
 		if loadErr != nil {
 			return GoalOutput{}, fmt.Errorf("goal: %w", errors.Join(err, loadErr))

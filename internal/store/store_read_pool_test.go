@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestReadPoolRejectsWrites(t *testing.T) {
@@ -31,7 +31,7 @@ func TestRecallReadsProceedWhileWriterIsBusy(t *testing.T) {
 		if _, err := s.MemoryExclusions(ctx); err != nil {
 			return err
 		}
-		hits, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "topic03", Limit: 5})
+		hits, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "topic03", Limit: 5})
 		if err != nil {
 			return err
 		}

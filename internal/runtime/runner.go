@@ -158,7 +158,7 @@ func validateRuntimeDeps(deps RuntimeDeps) error {
 	if deps.Stories == nil {
 		return errors.New("story messages are required")
 	}
-	if deps.Activity == nil || deps.MemoryStore == nil || deps.Commitments == nil || deps.FollowUps == nil || deps.Goals == nil || deps.Clock == nil {
+	if deps.MemoryStore == nil || deps.Commitments == nil || deps.FollowUps == nil || deps.Goals == nil || deps.Clock == nil {
 		return errors.New("presence, follow-ups, goals and clock are required")
 	}
 	if deps.Settings == nil {

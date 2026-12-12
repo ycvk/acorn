@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Historical revisions retain their original evidence; visibility is evaluated
@@ -28,8 +28,8 @@ const memoryRevisionVisibility = `NOT EXISTS(
 // planner from scanning every unexcluded record first.
 const memoryRecordLinksSQL = `SELECT l.from_id,l.to_id,l.relation FROM (SELECT from_id,to_id,relation FROM memory_links WHERE from_id=? UNION SELECT from_id,to_id,relation FROM memory_links WHERE to_id=?) l CROSS JOIN memory_records a ON a.id=l.from_id CROSS JOIN memory_records b ON b.id=l.to_id WHERE a.excluded=0 AND b.excluded=0`
 
-func (s *Store) ReadMemory(ctx context.Context, id string) (core.MemoryRead, error) {
-	var out core.MemoryRead
+func (s *Store) ReadMemory(ctx context.Context, id string) (domain.MemoryRead, error) {
+	var out domain.MemoryRead
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		var err error
 		out.Record, err = loadMemoryRecord(ctx, tx, id)
@@ -56,7 +56,7 @@ func (s *Store) ReadMemory(ctx context.Context, id string) (core.MemoryRead, err
 			return err
 		}
 		return scanRows(rows, func(scan func(...any) error) error {
-			var l core.MemoryLink
+			var l domain.MemoryLink
 			if err := scan(&l.FromID, &l.ToID, &l.Relation); err != nil {
 				return err
 			}
@@ -67,7 +67,7 @@ func (s *Store) ReadMemory(ctx context.Context, id string) (core.MemoryRead, err
 	return out, err
 }
 
-func memoryRecordMatches(r core.MemoryRecord, q core.MemoryQuery) bool {
+func memoryRecordMatches(r domain.MemoryRecord, q domain.MemoryQuery) bool {
 	if !q.ChangedSince.IsZero() && !r.UpdatedAt.After(q.ChangedSince) && !r.NeedsReview && r.Kind != "thought" {
 		return false
 	}
@@ -111,14 +111,14 @@ func memoryRecordMatches(r core.MemoryRecord, q core.MemoryQuery) bool {
 	return true
 }
 
-func memoryQueryLimit(q core.MemoryQuery) int {
+func memoryQueryLimit(q domain.MemoryQuery) int {
 	if q.Limit <= 0 {
 		return 50
 	}
 	return min(q.Limit, 1000)
 }
 
-func (s *Store) ListMemoryRecords(ctx context.Context, q core.MemoryQuery) ([]core.MemoryRecord, error) {
+func (s *Store) ListMemoryRecords(ctx context.Context, q domain.MemoryQuery) ([]domain.MemoryRecord, error) {
 	var rows *sql.Rows
 	var err error
 	q, err = s.expandMemoryAliases(ctx, q)
@@ -138,7 +138,7 @@ func (s *Store) ListMemoryRecords(ctx context.Context, q core.MemoryQuery) ([]co
 		return nil, err
 	}
 	limit := memoryQueryLimit(q)
-	out := []core.MemoryRecord{}
+	out := []domain.MemoryRecord{}
 	for start := 0; start < len(keys) && len(out) < limit; start += memoryRecordBatch {
 		records, err := loadMemoryRevisions(ctx, s.read, keys[start:min(len(keys), start+memoryRecordBatch)])
 		if err != nil {
@@ -205,7 +205,7 @@ func (s *Store) memoryTermMatches(ctx context.Context, phrase string) (int, erro
 	return n, nil
 }
 
-func (s *Store) SearchMemoryText(ctx context.Context, q core.MemoryQuery) ([]core.MemoryRecord, error) {
+func (s *Store) SearchMemoryText(ctx context.Context, q domain.MemoryQuery) ([]domain.MemoryRecord, error) {
 	var err error
 	q, err = s.expandMemoryAliases(ctx, q)
 	if err != nil {
@@ -213,7 +213,7 @@ func (s *Store) SearchMemoryText(ctx context.Context, q core.MemoryQuery) ([]cor
 	}
 	terms := memorySearchTerms(q.Query)
 	if len(terms) == 0 {
-		return []core.MemoryRecord{}, nil
+		return []domain.MemoryRecord{}, nil
 	}
 	var query string
 	var args []any
@@ -244,7 +244,7 @@ func (s *Store) SearchMemoryText(ctx context.Context, q core.MemoryQuery) ([]cor
 			args = append(args, strings.Join(long, " OR "))
 		}
 		if len(selects) == 0 {
-			return []core.MemoryRecord{}, nil
+			return []domain.MemoryRecord{}, nil
 		}
 		query = `WITH candidates AS MATERIALIZED (` + strings.Join(selects, " UNION ALL ") + `) SELECT c.id FROM candidates c JOIN memory_records r ON r.id=c.id WHERE r.excluded=0 GROUP BY c.id ORDER BY MIN(c.rank),c.id LIMIT 1000`
 	} else {
@@ -271,7 +271,7 @@ const memoryRecordBatch = 128
 
 // loadMemoryRecordBatch reads the current revision of records in input order,
 // skipping excluded ones; an unknown ID fails like loadMemoryRecord.
-func loadMemoryRecordBatch(ctx context.Context, q memorySQL, ids []string) ([]core.MemoryRecord, error) {
+func loadMemoryRecordBatch(ctx context.Context, q memorySQL, ids []string) ([]domain.MemoryRecord, error) {
 	data, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
@@ -289,7 +289,7 @@ func loadMemoryRecordBatch(ctx context.Context, q memorySQL, ids []string) ([]co
 			return err
 		}
 		if !revision.Valid {
-			return fmt.Errorf("%w: record %s", core.ErrMemoryNotFound, id)
+			return fmt.Errorf("%w: record %s", domain.ErrMemoryNotFound, id)
 		}
 		if !excluded.Bool {
 			keys = append(keys, memoryRevisionKey{id, revision.Int64})
@@ -303,7 +303,7 @@ func loadMemoryRecordBatch(ctx context.Context, q memorySQL, ids []string) ([]co
 
 // knownMemoryRevisions replaces each record with its revision visible at
 // knownAt, dropping records that had none.
-func knownMemoryRevisions(ctx context.Context, q memorySQL, records []core.MemoryRecord, knownAt time.Time) ([]core.MemoryRecord, error) {
+func knownMemoryRevisions(ctx context.Context, q memorySQL, records []domain.MemoryRecord, knownAt time.Time) ([]domain.MemoryRecord, error) {
 	ids := make([]string, len(records))
 	for i, r := range records {
 		ids[i] = r.ID
@@ -323,14 +323,14 @@ func knownMemoryRevisions(ctx context.Context, q memorySQL, records []core.Memor
 	return loadMemoryRevisions(ctx, q, keys)
 }
 
-func (s *Store) MemoryRecordsByIDs(ctx context.Context, ids []string, q core.MemoryQuery) ([]core.MemoryRecord, error) {
+func (s *Store) MemoryRecordsByIDs(ctx context.Context, ids []string, q domain.MemoryQuery) ([]domain.MemoryRecord, error) {
 	var err error
 	q, err = s.expandMemoryAliases(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	limit := memoryQueryLimit(q)
-	out := make([]core.MemoryRecord, 0, min(len(ids), limit))
+	out := make([]domain.MemoryRecord, 0, min(len(ids), limit))
 	for start := 0; start < len(ids) && len(out) < limit; start += memoryRecordBatch {
 		records, err := loadMemoryRecordBatch(ctx, s.read, ids[start:min(len(ids), start+memoryRecordBatch)])
 		if err != nil {
@@ -366,7 +366,7 @@ func (s *Store) MemoryRecordsByIDs(ctx context.Context, ids []string, q core.Mem
 	return out, nil
 }
 
-func (s *Store) MemorySourceFacts(ctx context.Context, sourceID string) ([]core.MemoryRecord, error) {
+func (s *Store) MemorySourceFacts(ctx context.Context, sourceID string) ([]domain.MemoryRecord, error) {
 	if sourceID == "" {
 		return nil, errors.New("memory source facts require a source id")
 	}
@@ -380,14 +380,14 @@ func (s *Store) MemorySourceFacts(ctx context.Context, sourceID string) ([]core.
 		return nil, err
 	}
 	if len(ids) == 0 {
-		return []core.MemoryRecord{}, nil
+		return []domain.MemoryRecord{}, nil
 	}
-	return s.MemoryRecordsByIDs(ctx, ids, core.MemoryQuery{Mode: "current", Limit: len(ids)})
+	return s.MemoryRecordsByIDs(ctx, ids, domain.MemoryQuery{Mode: "current", Limit: len(ids)})
 }
 
-func (s *Store) MemoryNeighbors(ctx context.Context, ids []string, limit int) ([]core.MemoryRecord, error) {
+func (s *Store) MemoryNeighbors(ctx context.Context, ids []string, limit int) ([]domain.MemoryRecord, error) {
 	if len(ids) == 0 {
-		return []core.MemoryRecord{}, nil
+		return []domain.MemoryRecord{}, nil
 	}
 	var found []string
 	for _, id := range ids {
@@ -401,5 +401,5 @@ func (s *Store) MemoryNeighbors(ctx context.Context, ids []string, limit int) ([
 		}
 		found = append(found, next...)
 	}
-	return s.MemoryRecordsByIDs(ctx, uniqueMemoryStrings(found), core.MemoryQuery{Mode: "history", Limit: limit})
+	return s.MemoryRecordsByIDs(ctx, uniqueMemoryStrings(found), domain.MemoryQuery{Mode: "history", Limit: limit})
 }

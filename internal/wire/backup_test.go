@@ -10,6 +10,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -41,7 +42,7 @@ func TestBackupWhileRunningAndRestoreIntoEmptyStorage(t *testing.T) {
 	if _, err := running.CreateSession(ctx, "thread_1", "周末计划"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := running.WritePersona(ctx, core.PersonaWrite{Content: "你是 Acorn。", Author: core.PersonaAuthorOwner, At: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}); err != nil {
+	if _, err := running.WritePersona(ctx, domain.PersonaWrite{Content: "你是 Acorn。", Author: domain.PersonaAuthorOwner, At: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := running.WriteSkill(ctx, core.SkillWrite{ID: "github", Markdown: "md", Author: core.SkillAuthorOwner, At: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}); err != nil {

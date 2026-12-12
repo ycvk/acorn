@@ -11,16 +11,17 @@ import (
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
-	"github.com/ycvk/acorn/internal/memory"
-	"github.com/ycvk/acorn/internal/news"
-	"github.com/ycvk/acorn/internal/notify"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
+	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/news"
+	"github.com/ycvk/acorn/internal/oak/notify"
+	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/wake"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/settings"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/store"
-	"github.com/ycvk/acorn/internal/wake"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -137,7 +138,7 @@ func (c *Container) KnowledgeStatus(ctx context.Context) (knowledge.Status, erro
 }
 
 // Watches lists the watches for acorn doctor.
-func (c *Container) Watches(ctx context.Context) ([]core.Watch, error) {
+func (c *Container) Watches(ctx context.Context) ([]domain.Watch, error) {
 	return c.store.ListWatches(ctx)
 }
 
@@ -325,7 +326,7 @@ type wakeRunStarter struct {
 // conversation was deleted.
 const remindersThreadTitle = "Reminders"
 
-func (w *wakeRunStarter) StartWakeRun(ctx context.Context, threadID, input string, wake core.ScheduledWake) (string, error) {
+func (w *wakeRunStarter) StartWakeRun(ctx context.Context, threadID, input string, wake domain.ScheduledWake) (string, error) {
 	_, err := w.store.LoadSession(ctx, threadID)
 	if errors.Is(err, core.ErrSessionNotFound) {
 		threadID = core.NewSessionID()
@@ -342,7 +343,7 @@ func (w *wakeRunStarter) StartWakeRun(ctx context.Context, threadID, input strin
 	return run.ID, nil
 }
 
-func (w *wakeRunStarter) StartRoutineRun(ctx context.Context, threadID, title, input string, wake core.ScheduledWake) (string, string, error) {
+func (w *wakeRunStarter) StartRoutineRun(ctx context.Context, threadID, title, input string, wake domain.ScheduledWake) (string, string, error) {
 	if threadID != "" {
 		if _, err := w.store.LoadSession(ctx, threadID); errors.Is(err, core.ErrSessionNotFound) {
 			threadID = ""
@@ -363,7 +364,7 @@ func (w *wakeRunStarter) StartRoutineRun(ctx context.Context, threadID, title, i
 	return threadID, run.ID, nil
 }
 
-func (w *wakeRunStarter) StartThreadRun(ctx context.Context, threadID, input string, wake core.ScheduledWake) (string, error) {
+func (w *wakeRunStarter) StartThreadRun(ctx context.Context, threadID, input string, wake domain.ScheduledWake) (string, error) {
 	run, err := w.runs.CreateScheduledRun(ctx, threadID, input, wake)
 	if err != nil {
 		return "", err

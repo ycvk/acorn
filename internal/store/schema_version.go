@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -138,11 +139,11 @@ func forgetDeletedThreads(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if len(sources) > 0 {
-			request := core.MemorySource{ID: "request:deleted-" + sessionID, Kind: core.MemoryRequestSource, ObjectID: "request:deleted-" + sessionID, Version: "1", Speaker: "owner", Body: "Delete conversation " + sessionID, RecordedAt: now}
+			request := core.MemorySource{ID: "request:deleted-" + sessionID, Kind: domain.MemoryRequestSource, ObjectID: "request:deleted-" + sessionID, Version: "1", Speaker: "owner", Body: "Delete conversation " + sessionID, RecordedAt: now}
 			if err := registerMemorySource(ctx, tx, request); err != nil {
 				return err
 			}
-			if _, err := forgetMemory(ctx, tx, core.MemoryForget{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: now}); err != nil {
+			if _, err := forgetMemory(ctx, tx, domain.MemoryForget{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: now}); err != nil {
 				return err
 			}
 		}
@@ -315,7 +316,7 @@ var skillNameRun = regexp.MustCompile(`[^a-z0-9]+`)
 // and available at upgrade time. The stored error wraps the budget message in
 // the job's context.
 func requeueBudgetFailedMemoryJobs(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, formatTimestamp(time.Now()), "%"+core.ErrMemoryBudget.Error()+"%")
+	_, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',attempts=0,available_at=?,lease_until='' WHERE state='failed' AND error LIKE ?`, formatTimestamp(time.Now()), "%"+domain.ErrMemoryBudget.Error()+"%")
 	return err
 }
 

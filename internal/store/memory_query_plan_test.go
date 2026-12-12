@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestMemoryVectorPageUsesPrimaryKeyCursor(t *testing.T) {
@@ -136,14 +136,14 @@ func TestMemoryKeywordSearchLeavesFrequentTermsToSemanticRoute(t *testing.T) {
 	s := openTestStore(t)
 	seedCapacityCorpus(t, s, memoryKeywordTermMatches+100, 8)
 	ctx := context.Background()
-	frequent, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "项目经历", Limit: 20})
+	frequent, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "项目经历", Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(frequent) != 0 {
 		t.Fatalf("a term in every record must not drive keyword ranking: %d hits", len(frequent))
 	}
-	mixed, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "项目经历 00000003", Limit: 20})
+	mixed, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "项目经历 00000003", Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,11 +157,11 @@ func TestMemoryKeywordSearchMatchesEveryShortTermBesideLongTerms(t *testing.T) {
 	ctx := context.Background()
 	for _, text := range []string{"小王 下周去杭州", "我在学 Go", "周末整理阳台花园", "无关的记录"} {
 		source := seedMemorySource(t, s, "owner:"+text, "owner", text)
-		if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, text)}, Now: memoryTestNow}); err != nil {
+		if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, text)}, Now: memoryTestNow}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "小王 Go 阳台花园", Limit: 10})
+	got, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "小王 Go 阳台花园", Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

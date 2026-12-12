@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // pieceAsk tells the model how to write the piece about a story of today's
@@ -26,7 +26,7 @@ const pieceAsk = "[Written for the morning briefing: this story is one of today'
 // loadStoryMessageNotes tells the model, for each message sent from a story
 // on the briefing card, what is asked and the story as it stood then. The
 // message itself holds only what the owner sees.
-func loadStoryMessageNotes(ctx context.Context, stories core.StoryMessageLister, sessionID string) (map[int64]string, error) {
+func loadStoryMessageNotes(ctx context.Context, stories domain.StoryMessageLister, sessionID string) (map[int64]string, error) {
 	messages, err := stories.StoryMessages(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("story messages: %w", err)
@@ -38,12 +38,12 @@ func loadStoryMessageNotes(ctx context.Context, stories core.StoryMessageLister,
 	return notes, nil
 }
 
-func storyMessageNote(m core.StoryMessage) string {
+func storyMessageNote(m domain.StoryMessage) string {
 	ask := "[Sent from a story on the briefing card: the owner asks you to explain it. Tell them what happened, how it came about and why it matters, in three or four paragraphs of about 600 characters in all, without headings or lists. Read the originals when the summary is not enough, and end with one line of Markdown links to the pages you read, each named by its outlet]"
 	switch m.Intent {
-	case core.StoryFollow:
+	case domain.StoryFollow:
 		ask = "[Sent from a story on the briefing card: the owner asks you to keep following it. Create a concern without an outcome for it, citing this message as its source, with review_at at the start of tomorrow in the owner's time zone; then say where the story stands and what you will watch for. Idle thought checks it for developments]"
-	case core.StoryPiece:
+	case domain.StoryPiece:
 		ask = pieceAsk
 	}
 	return ask + "\n" + m.Story.Text()

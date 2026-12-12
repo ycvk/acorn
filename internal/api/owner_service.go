@@ -5,17 +5,17 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/presence"
 )
 
 // OwnerService lets the owner read and set what Acorn calls them.
 type OwnerService struct {
-	store core.OwnerStore
+	store domain.OwnerStore
 	clock func() time.Time
 }
 
-func NewOwnerService(store core.OwnerStore, clock func() time.Time) (*OwnerService, error) {
+func NewOwnerService(store domain.OwnerStore, clock func() time.Time) (*OwnerService, error) {
 	if store == nil || clock == nil {
 		return nil, errors.New("owner service: store and clock are required")
 	}
@@ -52,7 +52,7 @@ func (s *OwnerService) SetName(ctx context.Context, name string) (OwnerDTO, erro
 	return ownerDTO(owner), nil
 }
 
-func ownerDTO(owner core.OwnerName) OwnerDTO {
+func ownerDTO(owner domain.OwnerName) OwnerDTO {
 	out := OwnerDTO{Name: owner.Name}
 	if !owner.UpdatedAt.IsZero() {
 		at := owner.UpdatedAt

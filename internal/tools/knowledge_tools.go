@@ -10,17 +10,18 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/textedit"
 )
 
 // KnowledgeVault is the knowledge base as the knowledge tools use it.
 type KnowledgeVault interface {
-	Write(ctx context.Context, note knowledge.WriteNote) (core.KnowledgeNote, error)
-	Edit(ctx context.Context, path string, edits []textedit.Edit, runID string) (core.KnowledgeNote, error)
-	Read(ctx context.Context, path string) (core.KnowledgeNote, error)
-	Search(ctx context.Context, query string, limit int) ([]core.KnowledgeHit, error)
-	Recent(ctx context.Context, prefix string, limit int) ([]core.KnowledgeHit, error)
+	Write(ctx context.Context, note knowledge.WriteNote) (domain.KnowledgeNote, error)
+	Edit(ctx context.Context, path string, edits []textedit.Edit, runID string) (domain.KnowledgeNote, error)
+	Read(ctx context.Context, path string) (domain.KnowledgeNote, error)
+	Search(ctx context.Context, query string, limit int) ([]domain.KnowledgeHit, error)
+	Recent(ctx context.Context, prefix string, limit int) ([]domain.KnowledgeHit, error)
 }
 
 // KnowledgeToolDeps are what the knowledge tools need.
@@ -217,7 +218,7 @@ func knowledgeLimit(limit int) (int, error) {
 	}
 }
 
-func writeOutput(note core.KnowledgeNote, loc *time.Location) KnowledgeWriteOutput {
+func writeOutput(note domain.KnowledgeNote, loc *time.Location) KnowledgeWriteOutput {
 	return KnowledgeWriteOutput{
 		Path:     note.Path,
 		Title:    note.Title,
@@ -226,7 +227,7 @@ func writeOutput(note core.KnowledgeNote, loc *time.Location) KnowledgeWriteOutp
 	}
 }
 
-func hitsOutput(hits []core.KnowledgeHit, loc *time.Location) KnowledgeHitsOutput {
+func hitsOutput(hits []domain.KnowledgeHit, loc *time.Location) KnowledgeHitsOutput {
 	out := KnowledgeHitsOutput{Notes: make([]KnowledgeHitOutput, 0, len(hits))}
 	for _, hit := range hits {
 		out.Notes = append(out.Notes, KnowledgeHitOutput{

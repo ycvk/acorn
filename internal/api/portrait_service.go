@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // portraitExcerptRunes clips each piece of evidence the app shows.
@@ -13,7 +14,7 @@ const portraitExcerptRunes = 120
 
 // portraitStore is the part of the memory store the portrait page uses.
 type portraitStore interface {
-	Portrait(ctx context.Context) ([]core.PortraitLine, error)
+	Portrait(ctx context.Context) ([]domain.PortraitLine, error)
 	RemovePortraitLine(ctx context.Context, id int64, now time.Time) error
 	LoadMemorySource(ctx context.Context, id string) (core.MemorySource, error)
 }
@@ -60,7 +61,7 @@ func (s *PortraitService) Get(ctx context.Context) (PortraitDTO, error) {
 	}
 	out := PortraitDTO{Lines: []PortraitLineDTO{}}
 	for _, line := range lines {
-		if line.State != core.PortraitLineShown {
+		if line.State != domain.PortraitLineShown {
 			continue
 		}
 		dto := PortraitLineDTO{ID: line.ID, Content: line.Content, Evidence: []PortraitEvidenceDTO{}}

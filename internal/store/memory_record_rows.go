@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // memoryRevisionKey names one revision of a record.
@@ -16,14 +17,14 @@ type memoryRevisionKey struct {
 	revision int64
 }
 
-func loadMemoryRecord(ctx context.Context, q memorySQL, id string) (core.MemoryRecord, error) {
-	var record core.MemoryRecord
+func loadMemoryRecord(ctx context.Context, q memorySQL, id string) (domain.MemoryRecord, error) {
+	var record domain.MemoryRecord
 	var excluded bool
 	var recorded, updated, validFrom, validTo string
 	err := q.QueryRowContext(ctx, `SELECT id,revision,kind,content,scope,state,basis,valid_from,valid_to,needs_review,pinned,recorded_at,updated_at,excluded FROM memory_records WHERE id=?`, id).
 		Scan(&record.ID, &record.Revision, &record.Kind, &record.Content, &record.Scope, &record.State, &record.Basis, &validFrom, &validTo, &record.NeedsReview, &record.Pinned, &recorded, &updated, &excluded)
 	if errors.Is(err, sql.ErrNoRows) {
-		return record, fmt.Errorf("%w: record %s", core.ErrMemoryNotFound, id)
+		return record, fmt.Errorf("%w: record %s", domain.ErrMemoryNotFound, id)
 	}
 	if err != nil {
 		return record, err
@@ -34,7 +35,7 @@ func loadMemoryRecord(ctx context.Context, q memorySQL, id string) (core.MemoryR
 	if err := setMemoryTimes(&record, recorded, updated, validFrom, validTo); err != nil {
 		return record, err
 	}
-	records := []core.MemoryRecord{record}
+	records := []domain.MemoryRecord{record}
 	if err := attachMemoryRelations(ctx, q, records); err != nil {
 		return record, err
 	}
@@ -43,9 +44,9 @@ func loadMemoryRecord(ctx context.Context, q memorySQL, id string) (core.MemoryR
 
 // loadMemoryRevisions reads the named revisions in order. RecordedAt comes from
 // the record; UpdatedAt is the revision time.
-func loadMemoryRevisions(ctx context.Context, q memorySQL, keys []memoryRevisionKey) ([]core.MemoryRecord, error) {
+func loadMemoryRevisions(ctx context.Context, q memorySQL, keys []memoryRevisionKey) ([]domain.MemoryRecord, error) {
 	if len(keys) == 0 {
-		return []core.MemoryRecord{}, nil
+		return []domain.MemoryRecord{}, nil
 	}
 	pairs, err := memoryRevisionPairs(keys)
 	if err != nil {
@@ -56,9 +57,9 @@ func loadMemoryRevisions(ctx context.Context, q memorySQL, keys []memoryRevision
 	if err != nil {
 		return nil, err
 	}
-	out := make([]core.MemoryRecord, 0, len(keys))
+	out := make([]domain.MemoryRecord, 0, len(keys))
 	if err := scanRows(rows, func(scan func(...any) error) error {
-		var record core.MemoryRecord
+		var record domain.MemoryRecord
 		var recorded, updated, validFrom, validTo string
 		if err := scan(&record.ID, &record.Revision, &record.Kind, &record.Content, &record.Scope, &record.State, &record.Basis, &validFrom, &validTo, &record.NeedsReview, &record.Pinned, &recorded, &updated); err != nil {
 			return err
@@ -72,12 +73,12 @@ func loadMemoryRevisions(ctx context.Context, q memorySQL, keys []memoryRevision
 		return nil, err
 	}
 	if len(out) != len(keys) {
-		return nil, fmt.Errorf("%w: found %d of %d memory revisions", core.ErrMemoryNotFound, len(out), len(keys))
+		return nil, fmt.Errorf("%w: found %d of %d memory revisions", domain.ErrMemoryNotFound, len(out), len(keys))
 	}
 	return out, attachMemoryRelations(ctx, q, out)
 }
 
-func setMemoryTimes(record *core.MemoryRecord, recorded, updated, validFrom, validTo string) error {
+func setMemoryTimes(record *domain.MemoryRecord, recorded, updated, validFrom, validTo string) error {
 	var err error
 	if record.RecordedAt, err = parseTimestamp(recorded, "memory recorded_at"); err != nil {
 		return err
@@ -103,7 +104,7 @@ func memoryRevisionPairs(keys []memoryRevisionKey) (string, error) {
 
 // attachMemoryRelations fills each revision's evidence, entities, parents,
 // resolved sources and aliases, in the order they were written.
-func attachMemoryRelations(ctx context.Context, q memorySQL, records []core.MemoryRecord) error {
+func attachMemoryRelations(ctx context.Context, q memorySQL, records []domain.MemoryRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -111,7 +112,7 @@ func attachMemoryRelations(ctx context.Context, q memorySQL, records []core.Memo
 	positions := make(map[memoryRevisionKey][]int, len(records))
 	for i := range records {
 		r := &records[i]
-		r.Evidence, r.Entities, r.Parents, r.SourceIDs, r.Aliases = []core.MemoryEvidence{}, []string{}, []string{}, []string{}, nil
+		r.Evidence, r.Entities, r.Parents, r.SourceIDs, r.Aliases = []domain.MemoryEvidence{}, []string{}, []string{}, []string{}, nil
 		keys[i] = memoryRevisionKey{r.ID, r.Revision}
 		positions[keys[i]] = append(positions[keys[i]], i)
 	}
@@ -121,7 +122,7 @@ func attachMemoryRelations(ctx context.Context, q memorySQL, records []core.Memo
 	}
 	// each scans rows whose first two columns name a revision and hands the
 	// remaining columns to add for every requested copy of that revision.
-	each := func(query string, values func() []any, add func(r *core.MemoryRecord)) error {
+	each := func(query string, values func() []any, add func(r *domain.MemoryRecord)) error {
 		rows, err := q.QueryContext(ctx, query, pairs)
 		if err != nil {
 			return err
@@ -138,38 +139,38 @@ func attachMemoryRelations(ctx context.Context, q memorySQL, records []core.Memo
 		})
 	}
 	const from = ` FROM json_each(?) j CROSS JOIN %s t ON t.record_id=j.value->>'$[0]' AND t.revision=j.value->>'$[1]' ORDER BY t.rowid`
-	var evidence core.MemoryEvidence
+	var evidence domain.MemoryEvidence
 	if err := each(`SELECT t.record_id,t.revision,t.source_id,t.quote,t.relation`+fmt.Sprintf(from, "memory_revision_evidence"),
 		func() []any { return []any{&evidence.SourceID, &evidence.Quote, &evidence.Relation} },
-		func(r *core.MemoryRecord) { r.Evidence = append(r.Evidence, evidence) }); err != nil {
+		func(r *domain.MemoryRecord) { r.Evidence = append(r.Evidence, evidence) }); err != nil {
 		return err
 	}
 	var value string
 	for _, rel := range []struct {
 		table, column string
-		field         func(r *core.MemoryRecord) *[]string
+		field         func(r *domain.MemoryRecord) *[]string
 	}{
-		{"memory_revision_entities", "entity", func(r *core.MemoryRecord) *[]string { return &r.Entities }},
-		{"memory_revision_parents", "parent_id", func(r *core.MemoryRecord) *[]string { return &r.Parents }},
-		{"memory_revision_sources", "source_id", func(r *core.MemoryRecord) *[]string { return &r.SourceIDs }},
+		{"memory_revision_entities", "entity", func(r *domain.MemoryRecord) *[]string { return &r.Entities }},
+		{"memory_revision_parents", "parent_id", func(r *domain.MemoryRecord) *[]string { return &r.Parents }},
+		{"memory_revision_sources", "source_id", func(r *domain.MemoryRecord) *[]string { return &r.SourceIDs }},
 	} {
 		if err := each(`SELECT t.record_id,t.revision,t.`+rel.column+fmt.Sprintf(from, rel.table),
 			func() []any { return []any{&value} },
-			func(r *core.MemoryRecord) { *rel.field(r) = append(*rel.field(r), value) }); err != nil {
+			func(r *domain.MemoryRecord) { *rel.field(r) = append(*rel.field(r), value) }); err != nil {
 			return err
 		}
 	}
-	var alias core.MemoryEntityAlias
+	var alias domain.MemoryEntityAlias
 	return each(`SELECT t.record_id,t.revision,t.canonical,t.alias,t.scope,t.source_id,t.quote`+fmt.Sprintf(from, "memory_entity_aliases"),
 		func() []any {
 			return []any{&alias.Canonical, &alias.Alias, &alias.Scope, &alias.SourceID, &alias.Quote}
 		},
-		func(r *core.MemoryRecord) { r.Aliases = append(r.Aliases, alias) })
+		func(r *domain.MemoryRecord) { r.Aliases = append(r.Aliases, alias) })
 }
 
 // persistMemoryRecord makes r the current state of its record and stores it as
 // revision r.Revision with its relations.
-func persistMemoryRecord(ctx context.Context, q memorySQL, r core.MemoryRecord, reason string) error {
+func persistMemoryRecord(ctx context.Context, q memorySQL, r domain.MemoryRecord, reason string) error {
 	validFrom, validTo := formatZeroableTimestamp(r.ValidFrom), formatZeroableTimestamp(r.ValidTo)
 	if _, err := q.ExecContext(ctx, `INSERT INTO memory_records(id,kind,content,scope,state,basis,revision,recorded_at,updated_at,valid_from,valid_to,needs_review,pinned)
 	VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,content=excluded.content,scope=excluded.scope,state=excluded.state,basis=excluded.basis,revision=excluded.revision,updated_at=excluded.updated_at,valid_from=excluded.valid_from,valid_to=excluded.valid_to,needs_review=excluded.needs_review,pinned=excluded.pinned`,

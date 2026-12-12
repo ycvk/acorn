@@ -11,7 +11,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/cloudwego/eino/schema/openai"
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
 type memoryModel struct {

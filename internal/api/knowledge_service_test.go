@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
 )
 
 type knowledgeFake struct {
@@ -21,24 +22,24 @@ type knowledgeFake struct {
 
 var knowledgeFakeTime = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC)
 
-func (k *knowledgeFake) Search(_ context.Context, query string, limit int) ([]core.KnowledgeHit, error) {
+func (k *knowledgeFake) Search(_ context.Context, query string, limit int) ([]domain.KnowledgeHit, error) {
 	k.query, k.limit = query, limit
-	return []core.KnowledgeHit{{Path: "inbox/tokio.md", Title: "Tokio", Snippet: "…runtime…", UpdatedAt: knowledgeFakeTime}}, nil
+	return []domain.KnowledgeHit{{Path: "inbox/tokio.md", Title: "Tokio", Snippet: "…runtime…", UpdatedAt: knowledgeFakeTime}}, nil
 }
 
-func (k *knowledgeFake) Recent(_ context.Context, prefix string, limit int) ([]core.KnowledgeHit, error) {
+func (k *knowledgeFake) Recent(_ context.Context, prefix string, limit int) ([]domain.KnowledgeHit, error) {
 	k.prefix, k.limit = prefix, limit
 	return nil, nil
 }
 
-func (k *knowledgeFake) Read(_ context.Context, path string) (core.KnowledgeNote, error) {
+func (k *knowledgeFake) Read(_ context.Context, path string) (domain.KnowledgeNote, error) {
 	if _, err := knowledge.CleanNotePath(path); err != nil {
-		return core.KnowledgeNote{}, err
+		return domain.KnowledgeNote{}, err
 	}
 	if path != "inbox/tokio.md" {
-		return core.KnowledgeNote{}, fmt.Errorf("%w: %s", core.ErrKnowledgeNoteNotFound, path)
+		return domain.KnowledgeNote{}, fmt.Errorf("%w: %s", domain.ErrKnowledgeNoteNotFound, path)
 	}
-	return core.KnowledgeNote{Path: path, Title: "Tokio", Source: "https://tokio.rs", Revision: 3, CreatedAt: knowledgeFakeTime, UpdatedAt: knowledgeFakeTime, Body: "Async runtime."}, nil
+	return domain.KnowledgeNote{Path: path, Title: "Tokio", Source: "https://tokio.rs", Revision: 3, CreatedAt: knowledgeFakeTime, UpdatedAt: knowledgeFakeTime, Body: "Async runtime."}, nil
 }
 
 func (k *knowledgeFake) ForgetNoteForOwner(_ context.Context, path, title string) (core.MemoryForgotten, error) {
@@ -90,7 +91,7 @@ func TestKnowledgeNotesAreListedSearchedAndRead(t *testing.T) {
 	if err != nil || note.Body != "Async runtime." || !note.CreatedAt.Equal(knowledgeFakeTime) {
 		t.Fatalf("read = %+v, %v", note, err)
 	}
-	if _, err := notes.GetNote(ctx, "inbox/missing.md"); !errors.Is(err, core.ErrKnowledgeNoteNotFound) {
+	if _, err := notes.GetNote(ctx, "inbox/missing.md"); !errors.Is(err, domain.ErrKnowledgeNoteNotFound) {
 		t.Fatalf("missing note err = %v", err)
 	}
 	if _, err := notes.GetNote(ctx, "../x.md"); !errors.Is(err, knowledge.ErrInvalidPath) {
@@ -115,9 +116,9 @@ func TestDeleteKnowledgeNoteReportsMissingInvalidAndChangedNotes(t *testing.T) {
 		deleteErr error
 		want      error
 	}{
-		{path: "inbox/missing.md", want: core.ErrKnowledgeNoteNotFound},
+		{path: "inbox/missing.md", want: domain.ErrKnowledgeNoteNotFound},
 		{path: "../secrets.md", want: knowledge.ErrInvalidPath},
-		{path: "inbox/tokio.md", deleteErr: fmt.Errorf("%w: inbox/tokio.md is at revision 4, not 3", core.ErrKnowledgeConflict), want: core.ErrKnowledgeConflict},
+		{path: "inbox/tokio.md", deleteErr: fmt.Errorf("%w: inbox/tokio.md is at revision 4, not 3", domain.ErrKnowledgeConflict), want: domain.ErrKnowledgeConflict},
 	} {
 		kf, notes := newKnowledgeTestService(t)
 		kf.deleteErr = tc.deleteErr

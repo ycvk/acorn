@@ -1,7 +1,7 @@
 package api
 
 import (
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // SettingsDTO is the owner's settings: Customized names the settings the

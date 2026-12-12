@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/tools"
 )
@@ -356,26 +357,26 @@ func TestSkillApprovalsListThePackageManifestBeforeTheText(t *testing.T) {
 }
 
 type newsStub struct {
-	watches  map[int64]core.Watch
-	sections []core.NewsSection
+	watches  map[int64]domain.Watch
+	sections []domain.NewsSection
 }
 
-func (s newsStub) LoadWatch(_ context.Context, id int64) (*core.Watch, error) {
+func (s newsStub) LoadWatch(_ context.Context, id int64) (*domain.Watch, error) {
 	w, ok := s.watches[id]
 	if !ok {
-		return nil, fmt.Errorf("%w: %d", core.ErrWatchNotFound, id)
+		return nil, fmt.Errorf("%w: %d", domain.ErrWatchNotFound, id)
 	}
 	return &w, nil
 }
 
-func (s newsStub) ListNewsSections(context.Context) ([]core.NewsSection, error) {
+func (s newsStub) ListNewsSections(context.Context) ([]domain.NewsSection, error) {
 	return s.sections, nil
 }
 
 func TestNewsSourceApprovalNamesTheSource(t *testing.T) {
 	service := NewPendingActionService(nil).WithNews(newsStub{
-		watches:  map[int64]core.Watch{12: {ID: 12, Name: "知乎热榜", Target: "hot-lists/zhihu", Section: "热榜"}},
-		sections: []core.NewsSection{{Name: "国际与财经", Position: 2, Preference: "1. 大国关系"}},
+		watches:  map[int64]domain.Watch{12: {ID: 12, Name: "知乎热榜", Target: "hot-lists/zhihu", Section: "热榜"}},
+		sections: []domain.NewsSection{{Name: "国际与财经", Position: 2, Preference: "1. 大国关系"}},
 	})
 	ctx := context.Background()
 	args := `{"action":"promote","id":12,"reason":"一周 70 条，3 条 4 分以上"}`

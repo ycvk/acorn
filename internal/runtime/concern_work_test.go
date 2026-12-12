@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 type fakeWorkHost struct {
@@ -28,7 +28,7 @@ func (h *fakeWorkHost) DeleteWorkDir(_ context.Context, id string) error {
 }
 
 type deletedThreadConcerns struct {
-	core.MemoryStore
+	domain.MemoryStore
 	ids []string
 }
 

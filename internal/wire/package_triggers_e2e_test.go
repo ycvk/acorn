@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -105,7 +106,7 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 		t.Fatalf("run input = %q", input)
 	}
 	events, err := c.store.LoadEvents(ctx, run.RunID)
-	if err != nil || !strings.Contains(eventKinds(events), core.EventWakeFired) {
+	if err != nil || !strings.Contains(eventKinds(events), domain.EventWakeFired) {
 		t.Fatalf("events = %s, %v", eventKinds(events), err)
 	}
 

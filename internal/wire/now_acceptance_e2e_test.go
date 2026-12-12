@@ -9,6 +9,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestNowPageReadsAndChangesTheStore(t *testing.T) {
@@ -36,11 +37,11 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 	if err := c.store.SetRoutineRun(ctx, "briefing", "2026-10-11", "thread_briefings", "run_briefing"); err != nil {
 		t.Fatalf("record briefing run: %v", err)
 	}
-	commitment, err := c.store.AddCommitment(ctx, core.Commitment{State: "scheduled", Content: "看 X", SessionID: "thread_a", WakeAt: start.Add(time.Hour), CreatedAt: start})
+	commitment, err := c.store.AddCommitment(ctx, domain.Commitment{State: "scheduled", Content: "看 X", SessionID: "thread_a", WakeAt: start.Add(time.Hour), CreatedAt: start})
 	if err != nil {
 		t.Fatalf("add commitment: %v", err)
 	}
-	watch, err := c.store.AddWatch(ctx, core.Watch{Name: "Go releases", Kind: core.WatchGitHub, Target: "golang/go", Selector: "releases", Mode: core.WatchModeDigest, Status: core.WatchActive, Interval: time.Hour, NextCheckAt: start.Add(time.Hour), CreatedAt: start, UpdatedAt: start})
+	watch, err := c.store.AddWatch(ctx, domain.Watch{Name: "Go releases", Kind: domain.WatchGitHub, Target: "golang/go", Selector: "releases", Mode: domain.WatchModeDigest, Status: domain.WatchActive, Interval: time.Hour, NextCheckAt: start.Add(time.Hour), CreatedAt: start, UpdatedAt: start})
 	if err != nil {
 		t.Fatalf("add watch: %v", err)
 	}
@@ -50,20 +51,20 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 		t.Fatalf("create thread: %v", err)
 	}
 	for title, source := range map[string]core.MemorySource{"准备 Go 面试": kept, "京都旅行": forgotten} {
-		if _, err := c.store.SaveConcern(ctx, core.MemoryConcern{Title: title, Outcome: "一份 Markdown 清单", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_goals", CreatedAt: start, UpdatedAt: start}, 0); err != nil {
+		if _, err := c.store.SaveConcern(ctx, domain.MemoryConcern{Title: title, Outcome: "一份 Markdown 清单", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_goals", CreatedAt: start, UpdatedAt: start}, 0); err != nil {
 			t.Fatalf("save concern: %v", err)
 		}
 	}
 	request := ownerSource(t, c, "forget", "忘掉京都的事")
-	if _, err := c.store.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{forgotten.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: start}); err != nil {
+	if _, err := c.store.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{forgotten.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: start}); err != nil {
 		t.Fatalf("forget: %v", err)
 	}
 
-	goal, err := c.store.StartGoal(ctx, core.Goal{SessionID: "thread_goals", Objective: "整理完 Go 面试题", MaxRuns: 5, CreatedAt: start})
+	goal, err := c.store.StartGoal(ctx, domain.Goal{SessionID: "thread_goals", Objective: "整理完 Go 面试题", MaxRuns: 5, CreatedAt: start})
 	if err != nil {
 		t.Fatalf("start goal: %v", err)
 	}
-	followUp, err := c.store.AddFollowUp(ctx, core.FollowUp{SessionID: "thread_goals", Task: "题库下完就整理", JobID: "job-00000001", CreatedAt: start, DeadlineAt: start.Add(24 * time.Hour)})
+	followUp, err := c.store.AddFollowUp(ctx, domain.FollowUp{SessionID: "thread_goals", Task: "题库下完就整理", JobID: "job-00000001", CreatedAt: start, DeadlineAt: start.Add(24 * time.Hour)})
 	if err != nil {
 		t.Fatalf("add follow-up: %v", err)
 	}
@@ -96,7 +97,7 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 		}
 	}
 	ok("cancel commitment", nowService.CancelCommitment(ctx, commitment.ID))
-	wantErr(t, "cancel the commitment again", nowService.CancelCommitment(ctx, commitment.ID), core.ErrCommitmentEnded)
+	wantErr(t, "cancel the commitment again", nowService.CancelCommitment(ctx, commitment.ID), domain.ErrCommitmentEnded)
 	if stored, err := c.store.LoadCommitment(ctx, commitment.ID); err != nil || stored.State != "cancelled" {
 		t.Fatalf("stored commitment = %+v err=%v", stored, err)
 	}
@@ -109,16 +110,16 @@ func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 	ok("resume watch", nowService.ResumeWatch(ctx, watch.ID))
 
 	ok("stop goal", nowService.StopGoal(ctx, goal.ID))
-	wantErr(t, "stop the goal again", nowService.StopGoal(ctx, goal.ID), core.ErrGoalEnded)
-	wantErr(t, "stop an unknown goal", nowService.StopGoal(ctx, 999), core.ErrGoalNotFound)
-	if _, err := c.store.ActiveGoal(ctx, "thread_goals"); !errors.Is(err, core.ErrGoalNotFound) {
+	wantErr(t, "stop the goal again", nowService.StopGoal(ctx, goal.ID), domain.ErrGoalEnded)
+	wantErr(t, "stop an unknown goal", nowService.StopGoal(ctx, 999), domain.ErrGoalNotFound)
+	if _, err := c.store.ActiveGoal(ctx, "thread_goals"); !errors.Is(err, domain.ErrGoalNotFound) {
 		t.Fatalf("stopped goal still active: %v", err)
 	}
 	if pending, err := c.store.UnannouncedGoals(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("a goal the owner stopped is never announced: %+v, %v", pending, err)
 	}
 	ok("cancel follow-up", nowService.CancelFollowUp(ctx, followUp.ID))
-	wantErr(t, "cancel the follow-up again", nowService.CancelFollowUp(ctx, followUp.ID), core.ErrFollowUpNotWaiting)
+	wantErr(t, "cancel the follow-up again", nowService.CancelFollowUp(ctx, followUp.ID), domain.ErrFollowUpNotWaiting)
 
 	now = loadNow(t, c)
 	if len(now.Commitments) != 0 || now.Watches[0].Status != "active" || !now.Watches[0].NextCheckAt.Equal(clock.Now()) {

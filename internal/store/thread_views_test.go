@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestThreadViewsAreListedOldestFirstAndLeaveWithTheirThread(t *testing.T) {
@@ -21,9 +22,9 @@ func TestThreadViewsAreListedOldestFirstAndLeaveWithTheirThread(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write := func(session, title string) core.ThreadView {
+	write := func(session, title string) domain.ThreadView {
 		t.Helper()
-		view, err := s.SaveThreadView(ctx, core.ThreadViewWrite{
+		view, err := s.SaveThreadView(ctx, domain.ThreadViewWrite{
 			SessionID:  session,
 			RunID:      "run_1",
 			Title:      title,
@@ -51,16 +52,16 @@ func TestThreadViewsAreListedOldestFirstAndLeaveWithTheirThread(t *testing.T) {
 		t.Fatalf("stored view = %+v", views[0])
 	}
 
-	if _, err := s.SaveThreadView(ctx, core.ThreadViewWrite{SessionID: "missing", RunID: "run_1", Title: "t", Catalog: "c", Components: json.RawMessage(`[]`), Data: json.RawMessage(`{}`)}); !errors.Is(err, core.ErrSessionNotFound) {
+	if _, err := s.SaveThreadView(ctx, domain.ThreadViewWrite{SessionID: "missing", RunID: "run_1", Title: "t", Catalog: "c", Components: json.RawMessage(`[]`), Data: json.RawMessage(`{}`)}); !errors.Is(err, core.ErrSessionNotFound) {
 		t.Fatalf("missing thread err = %v", err)
 	}
-	if _, err := s.SaveThreadView(ctx, core.ThreadViewWrite{SessionID: "eino", Title: "t", Catalog: "c", Components: json.RawMessage(`[]`), Data: json.RawMessage(`{}`)}); err == nil {
+	if _, err := s.SaveThreadView(ctx, domain.ThreadViewWrite{SessionID: "eino", Title: "t", Catalog: "c", Components: json.RawMessage(`[]`), Data: json.RawMessage(`{}`)}); err == nil {
 		t.Fatal("a view without its run was saved")
 	}
 
 	// The owner presses a button once; the action comes with their message.
-	press := core.ViewActionWrite{ViewID: first.ID, SessionID: "eino", Key: "save/1", ComponentID: "save", Scope: []int{1}, Name: "save_note",
-		Text: "整理成笔记", Selected: []core.ViewOption{{ID: "a", Label: "写摘要"}}, Context: json.RawMessage(`{"url":"https://example.com"}`)}
+	press := domain.ViewActionWrite{ViewID: first.ID, SessionID: "eino", Key: "save/1", ComponentID: "save", Scope: []int{1}, Name: "save_note",
+		Text: "整理成笔记", Selected: []domain.ViewOption{{ID: "a", Label: "写摘要"}}, Context: json.RawMessage(`{"url":"https://example.com"}`)}
 	message, action, err := s.SendViewAction(ctx, press)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestThreadViewsAreListedOldestFirstAndLeaveWithTheirThread(t *testing.T) {
 	if err := s.BindUserMessageRunIDByID(ctx, message.ID, "run_press"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SendViewAction(ctx, press); !errors.Is(err, core.ErrViewActionTaken) {
+	if _, _, err := s.SendViewAction(ctx, press); !errors.Is(err, domain.ErrViewActionTaken) {
 		t.Fatalf("press once its message has a run err = %v, want ErrViewActionTaken", err)
 	}
 	if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: "run_press", Status: core.RunStatusSucceeded, Output: "好", Event: "run.completed", Payload: map[string]any{"message": "好"}}); err != nil {
@@ -89,19 +90,19 @@ func TestThreadViewsAreListedOldestFirstAndLeaveWithTheirThread(t *testing.T) {
 	if listed, err := s.ListSessionMessages(ctx, "eino", 50); err != nil || len(listed) != 1 {
 		t.Fatalf("messages after three presses = %+v, %v", listed, err)
 	}
-	if _, _, err := s.SendViewAction(ctx, core.ViewActionWrite{ViewID: elsewhere.ID, SessionID: "eino", Key: "x", ComponentID: "x", Name: "x", Text: "x"}); !errors.Is(err, core.ErrThreadViewNotFound) {
+	if _, _, err := s.SendViewAction(ctx, domain.ViewActionWrite{ViewID: elsewhere.ID, SessionID: "eino", Key: "x", ComponentID: "x", Name: "x", Text: "x"}); !errors.Is(err, domain.ErrThreadViewNotFound) {
 		t.Fatalf("a view of another thread err = %v", err)
 	}
 
 	// Replacing the view's content keeps what the owner already sent.
-	updated, err := s.UpdateThreadView(ctx, core.ThreadViewUpdate{SessionID: "eino", ViewID: first.ID, Title: "renamed", Components: first.Components, Data: json.RawMessage(`{"v":"六个版本"}`)})
+	updated, err := s.UpdateThreadView(ctx, domain.ThreadViewUpdate{SessionID: "eino", ViewID: first.ID, Title: "renamed", Components: first.Components, Data: json.RawMessage(`{"v":"六个版本"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if updated.Title != "renamed" || string(updated.Data) != `{"v":"六个版本"}` || len(updated.Actions) != 1 || updated.Actions[0].Selected[0].Label != "写摘要" || string(updated.Actions[0].Context) != `{"url":"https://example.com"}` {
 		t.Fatalf("updated = %+v", updated)
 	}
-	if _, err := s.UpdateThreadView(ctx, core.ThreadViewUpdate{SessionID: "other", ViewID: first.ID, Title: "t", Components: first.Components, Data: first.Data}); !errors.Is(err, core.ErrThreadViewNotFound) {
+	if _, err := s.UpdateThreadView(ctx, domain.ThreadViewUpdate{SessionID: "other", ViewID: first.ID, Title: "t", Components: first.Components, Data: first.Data}); !errors.Is(err, domain.ErrThreadViewNotFound) {
 		t.Fatalf("update from another thread err = %v", err)
 	}
 	if views, err := s.ThreadViews(ctx, "eino"); err != nil || len(views[0].Actions) != 1 || len(views[1].Actions) != 0 {
@@ -137,9 +138,9 @@ func TestPinnedViewsArePanelsFedOnlyWhilePinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	components := json.RawMessage(`[{"component":"Text","id":"root","text":{"path":"/v"}}]`)
-	write := func(title, source string) core.ThreadView {
+	write := func(title, source string) domain.ThreadView {
 		t.Helper()
-		view, err := s.SaveThreadView(ctx, core.ThreadViewWrite{SessionID: "repos", RunID: "run_1", Title: title, Catalog: "acorn.views.v1",
+		view, err := s.SaveThreadView(ctx, domain.ThreadViewWrite{SessionID: "repos", RunID: "run_1", Title: title, Catalog: "acorn.views.v1",
 			Components: components, Data: json.RawMessage(`{"v":"v1.0"}`), Source: source})
 		if err != nil {
 			t.Fatal(err)
@@ -153,7 +154,7 @@ func TestPinnedViewsArePanelsFedOnlyWhilePinned(t *testing.T) {
 		t.Fatalf("saved view = %+v", fed)
 	}
 
-	for _, view := range []core.ThreadView{plain, fed} {
+	for _, view := range []domain.ThreadView{plain, fed} {
 		pinned, err := s.PinThreadView(ctx, "repos", view.ID)
 		if err != nil || pinned.PinnedAt.IsZero() {
 			t.Fatalf("pin %s = %+v, %v", view.ID, pinned, err)
@@ -170,7 +171,7 @@ func TestPinnedViewsArePanelsFedOnlyWhilePinned(t *testing.T) {
 	if len(panels) != 2 || panels[0].View.ID != plain.ID || panels[1].View.ID != fed.ID || panels[0].ThreadTitle != "仓库版本" || !panels[0].View.PinnedAt.Equal(first.PinnedAt) {
 		t.Fatalf("panels = %+v", panels)
 	}
-	if _, err := s.PinThreadView(ctx, "other", fed.ID); !errors.Is(err, core.ErrThreadViewNotFound) {
+	if _, err := s.PinThreadView(ctx, "other", fed.ID); !errors.Is(err, domain.ErrThreadViewNotFound) {
 		t.Fatalf("pin from another thread err = %v", err)
 	}
 
@@ -219,12 +220,12 @@ func TestSendViewActionTakesTheNextTurnAndTouchesTheThread(t *testing.T) {
 	if _, err := s.AppendSessionMessage(ctx, "eino", 3, "user", "earlier", ""); err != nil {
 		t.Fatal(err)
 	}
-	view, err := s.SaveThreadView(ctx, core.ThreadViewWrite{SessionID: "eino", RunID: "run_1", Title: "t", Catalog: "acorn.views.v1",
+	view, err := s.SaveThreadView(ctx, domain.ThreadViewWrite{SessionID: "eino", RunID: "run_1", Title: "t", Catalog: "acorn.views.v1",
 		Components: json.RawMessage(`[{"component":"Text","id":"root","text":"x"}]`), Data: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, _, err := s.SendViewAction(ctx, core.ViewActionWrite{ViewID: view.ID, SessionID: "eino", Key: "go", ComponentID: "go", Name: "go", Text: "继续"})
+	message, _, err := s.SendViewAction(ctx, domain.ViewActionWrite{ViewID: view.ID, SessionID: "eino", Key: "go", ComponentID: "go", Name: "go", Text: "继续"})
 	if err != nil {
 		t.Fatal(err)
 	}

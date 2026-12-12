@@ -16,7 +16,8 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/presence"
 )
 
 // presenceMiddleware appends the rendered present and then the owner's
@@ -28,11 +29,11 @@ import (
 // snapshot and referenced by a presence.snapshot event.
 type presenceMiddleware struct {
 	*adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]
-	store       core.ActivityStore
-	memory      core.MemoryStore
-	commitments core.CommitmentStore
-	followUps   core.FollowUpStore
-	goals       core.GoalStore
+	store       core.SourceStore
+	memory      domain.MemoryStore
+	commitments domain.CommitmentStore
+	followUps   domain.FollowUpStore
+	goals       domain.GoalStore
 	events      core.EventAppender
 	clock       func() time.Time
 	location    *time.Location
@@ -62,7 +63,7 @@ func newPresenceMiddleware(deps RuntimeDeps, counter TokenCounter, runID string,
 	return &presenceMiddleware{
 		inputLimit:                        inputBudget + config.PresenceMaxTokens + config.CompactMarginTokens,
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{},
-		store:                             deps.Activity,
+		store:                             deps.MemoryStore,
 		memory:                            deps.MemoryStore,
 		commitments:                       deps.Commitments,
 		followUps:                         deps.FollowUps,
@@ -152,7 +153,7 @@ func (m *presenceMiddleware) render(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	thoughts, err := m.memory.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "current", Kind: "thought", Limit: 20})
+	thoughts, err := m.memory.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "current", Kind: "thought", Limit: 20})
 	if err != nil {
 		return "", err
 	}
@@ -181,7 +182,7 @@ func (m *presenceMiddleware) render(ctx context.Context) (string, error) {
 
 // conversationWork is what waits in the run's conversation: its follow-ups
 // and its active goal, nil when it has none.
-func (m *presenceMiddleware) conversationWork(ctx context.Context) ([]core.FollowUp, *core.Goal, error) {
+func (m *presenceMiddleware) conversationWork(ctx context.Context) ([]domain.FollowUp, *domain.Goal, error) {
 	sessionID := core.CurrentSessionID(ctx)
 	if sessionID == "" {
 		return nil, nil, nil
@@ -191,7 +192,7 @@ func (m *presenceMiddleware) conversationWork(ctx context.Context) ([]core.Follo
 		return nil, nil, err
 	}
 	goal, err := m.goals.ActiveGoal(ctx, sessionID)
-	if errors.Is(err, core.ErrGoalNotFound) {
+	if errors.Is(err, domain.ErrGoalNotFound) {
 		return followUps, nil, nil
 	}
 	if err != nil {

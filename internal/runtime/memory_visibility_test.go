@@ -10,7 +10,8 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -32,14 +33,14 @@ func TestMemoryVisibilityRebuildsCompactedStateBeforeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := db.CommitMemory(ctx, core.MemoryMutation{Now: time.Now(), Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: "喜欢红色", Evidence: []core.MemoryEvidence{{SourceID: "message:1", Quote: "红色是我的偏好", Relation: "supports"}}}, Reason: "owner preference"}}})
+	records, err := db.CommitMemory(ctx, domain.MemoryMutation{Now: time.Now(), Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: "喜欢红色", Evidence: []domain.MemoryEvidence{{SourceID: "message:1", Quote: "红色是我的偏好", Relation: "supports"}}}, Reason: "owner preference"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mem := &runMemory{store: db, history: memory.History{Messages: []core.SessionMessageRecord{*msg}, SourceIDs: []string{"message:1"}, Summary: &core.ThreadSummary{Content: "owner喜欢红色"}}}
 	state := &adk.TypedChatModelAgentState[*schema.AgenticMessage]{Messages: []*schema.AgenticMessage{schema.SystemAgenticMessage("compacted: owner喜欢红色"), schema.UserAgenticMessage("old private text")}}
 	mw := &memoryVisibilityMiddleware{TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{}, memory: mem}
-	if _, err = db.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: time.Now()}); err != nil {
+	if _, err = db.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	_, filtered, err := mw.BeforeModelRewriteState(ctx, state, nil)
@@ -82,7 +83,7 @@ func TestCheckpointExclusionVersionFencesRestoreAndSave(t *testing.T) {
 	if data, ok, err := cp.Get(ctx, "paused"); err != nil || !ok || string(data) != "old input" {
 		t.Fatalf("checkpoint=%s %t %v", data, ok, err)
 	}
-	if _, err = db.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{src.ID}, RequestSourceID: src.ID, Reason: "owner request", Now: time.Now()}); err != nil {
+	if _, err = db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{src.ID}, RequestSourceID: src.ID, Reason: "owner request", Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err = cp.Get(ctx, "paused"); !errors.Is(err, core.ErrMemoryExcluded) {
@@ -149,7 +150,7 @@ func TestMemoryWatcherCancelsForeignRunAndPreservesForgetCaller(t *testing.T) {
 	doneCaller := make(chan struct{})
 	go func() { defer close(doneForeign); watchRunMemory(foreign, db, "foreign-run", 0, cancelForeign) }()
 	go func() { defer close(doneCaller); watchRunMemory(caller, db, "forget-caller", 0, cancelCaller) }()
-	if _, err := db.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: time.Now()}); err != nil {
+	if _, err := db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -9,7 +9,7 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/watch"
+	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 

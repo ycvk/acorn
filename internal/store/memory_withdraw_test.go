@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // A memory the owner takes back in the app goes alone. A run that read it
@@ -32,12 +33,12 @@ func TestWithdrawingAMemoryLeavesWhatRunsWroteAfterReadingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(owner, "owner 表示这是哈啰电动车")}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(owner, "owner 表示这是哈啰电动车")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fact := facts[0]
-	insights, err := s.CommitMemory(ctx, core.MemoryMutation{Now: memoryTestNow.Add(time.Second), Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "insight", Content: "owner 骑共享电动车出行", Parents: []string{fact.ID}}, Reason: "drawn from the bike"}}})
+	insights, err := s.CommitMemory(ctx, domain.MemoryMutation{Now: memoryTestNow.Add(time.Second), Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "insight", Content: "owner 骑共享电动车出行", Parents: []string{fact.ID}}, Reason: "drawn from the bike"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,14 +54,14 @@ func TestWithdrawingAMemoryLeavesWhatRunsWroteAfterReadingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	derived := []string{fmt.Sprintf("message:%d", reply.ID), fmt.Sprintf("event:%d", result.Sequence)}
-	concern, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "持续跟进停火", Reason: "近 7 天两条", SourceID: derived[1], State: "active", ThreadID: "thread_1", UpdatedAt: memoryTestNow.Add(time.Minute)}, 0)
+	concern, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "持续跟进停火", Reason: "近 7 天两条", SourceID: derived[1], State: "active", ThreadID: "thread_1", UpdatedAt: memoryTestNow.Add(time.Minute)}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	other := seedMemorySource(t, s, "owner:run", "owner", "我每天早上跑步")
 	at := memoryTestNow.Add(time.Hour)
 	job := claimPortrait(t, s, "day:2026-10-09", at)
-	if err := s.CommitPortrait(ctx, core.PortraitMutation{Lease: job, Now: at, Lines: []core.PortraitDraft{
+	if err := s.CommitPortrait(ctx, domain.PortraitMutation{Lease: job, Now: at, Lines: []domain.PortraitDraft{
 		{Content: "骑哈啰电动车", SourceIDs: []string{owner.ID}},
 		{Content: "每天早上跑步", SourceIDs: []string{other.ID}},
 	}}); err != nil {
@@ -75,8 +76,8 @@ func TestWithdrawingAMemoryLeavesWhatRunsWroteAfterReadingIt(t *testing.T) {
 	if withdrawn.State != "retracted" || withdrawn.Revision != fact.Revision+1 || revisionReason(t, s, fact.ID, withdrawn.Revision) != "owner withdrew it in the app" {
 		t.Fatalf("withdrawn = %+v", withdrawn)
 	}
-	current, err := s.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "current", Limit: 10})
-	if err != nil || slices.ContainsFunc(current, func(r core.MemoryRecord) bool { return r.ID == fact.ID }) {
+	current, err := s.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "current", Limit: 10})
+	if err != nil || slices.ContainsFunc(current, func(r domain.MemoryRecord) bool { return r.ID == fact.ID }) {
 		t.Fatalf("current memories = %+v, %v", current, err)
 	}
 	insight, err := s.ReadMemory(ctx, insights[0].ID)
@@ -84,7 +85,7 @@ func TestWithdrawingAMemoryLeavesWhatRunsWroteAfterReadingIt(t *testing.T) {
 		t.Fatalf("insight drawn from it = %+v, %v", insight.Record, err)
 	}
 	jobs, err := s.ReadyMemoryJobs(ctx, at, "consolidate", 10)
-	if err != nil || !slices.ContainsFunc(jobs, func(j core.MemoryJob) bool { return j.ObjectID == insights[0].ID }) {
+	if err != nil || !slices.ContainsFunc(jobs, func(j domain.MemoryJob) bool { return j.ObjectID == insights[0].ID }) {
 		t.Fatalf("insight not queued for review: %+v %v", jobs, err)
 	}
 
@@ -106,17 +107,17 @@ func TestWithdrawingAMemoryLeavesWhatRunsWroteAfterReadingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shown := portraitContents(lines, core.PortraitLineShown); !slices.Equal(shown, []string{"每天早上跑步"}) || len(lines) != 1 {
+	if shown := portraitContents(lines, domain.PortraitLineShown); !slices.Equal(shown, []string{"每天早上跑步"}) || len(lines) != 1 {
 		t.Fatalf("portrait after the withdrawal = %+v", lines)
 	}
-	refreshes, err := s.ReadyMemoryJobs(ctx, at, core.PortraitOperation, 10)
-	if err != nil || !slices.ContainsFunc(refreshes, func(j core.MemoryJob) bool {
+	refreshes, err := s.ReadyMemoryJobs(ctx, at, domain.PortraitOperation, 10)
+	if err != nil || !slices.ContainsFunc(refreshes, func(j domain.MemoryJob) bool {
 		return j.Version == fmt.Sprintf("withdraw:%s:%d", fact.ID, withdrawn.Revision)
 	}) {
 		t.Fatalf("portrait refresh = %+v, %v", refreshes, err)
 	}
 
-	if _, err := s.WithdrawMemory(ctx, fact.ID, at.Add(time.Minute)); !errors.Is(err, core.ErrMemoryNotFound) {
+	if _, err := s.WithdrawMemory(ctx, fact.ID, at.Add(time.Minute)); !errors.Is(err, domain.ErrMemoryNotFound) {
 		t.Fatalf("second withdrawal = %v", err)
 	}
 }
@@ -125,7 +126,7 @@ func TestWithdrawingAThoughtReleasesIt(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "event:1", "tool", "GitHub Trending 近 7 天选用 0")
-	thoughts, err := s.CommitMemory(ctx, core.MemoryMutation{Now: memoryTestNow, Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "thought", Content: "到 11-08 仍是 0 再提议停用", Evidence: []core.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "night reflection"}}})
+	thoughts, err := s.CommitMemory(ctx, domain.MemoryMutation{Now: memoryTestNow, Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "thought", Content: "到 11-08 仍是 0 再提议停用", Evidence: []domain.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "night reflection"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

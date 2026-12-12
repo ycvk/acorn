@@ -7,9 +7,9 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -188,9 +188,9 @@ func TestRenderDoctorKnowledge(t *testing.T) {
 }
 
 func TestRenderDoctorWatches(t *testing.T) {
-	got := renderDoctorWatches(&config.Config{}, settings.Values{Timezone: "Asia/Shanghai", BriefingAt: "08:00"}, []core.Watch{
-		{ID: 1, Name: "blog", Status: core.WatchActive},
-		{ID: 2, Name: "shop", Status: core.WatchFailing, LastError: "HTTP 403"},
+	got := renderDoctorWatches(&config.Config{}, settings.Values{Timezone: "Asia/Shanghai", BriefingAt: "08:00"}, []domain.Watch{
+		{ID: 1, Name: "blog", Status: domain.WatchActive},
+		{ID: 2, Name: "shop", Status: domain.WatchFailing, LastError: "HTTP 403"},
 	})
 	for _, want := range []string{"Summary: 2 total, 1 active, 1 failing, 0 paused", "RSSHub: not configured", "Morning briefing: 08:00 Asia/Shanghai", "#2 shop failing: HTTP 403"} {
 		if !strings.Contains(got, want) {

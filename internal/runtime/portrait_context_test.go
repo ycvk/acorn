@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
 type unchangedRecall struct{ MemoryContextService }
 
-func (unchangedRecall) RefreshRecall(_ context.Context, prior core.MemoryRecall) (core.MemoryRecall, error) {
+func (unchangedRecall) RefreshRecall(_ context.Context, prior domain.MemoryRecall) (domain.MemoryRecall, error) {
 	return prior, nil
 }
 
@@ -45,11 +46,11 @@ func TestEveryModelCallCarriesTheShownPortrait(t *testing.T) {
 	if err := db.QueuePortrait(ctx, "day:1", now); err != nil {
 		t.Fatal(err)
 	}
-	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, core.PortraitOperation)
+	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, domain.PortraitOperation)
 	if err != nil || job == nil {
 		t.Fatalf("claim = %+v, %v", job, err)
 	}
-	if err := db.CommitPortrait(ctx, core.PortraitMutation{Lease: *job, Now: now, Lines: []core.PortraitDraft{
+	if err := db.CommitPortrait(ctx, domain.PortraitMutation{Lease: *job, Now: now, Lines: []domain.PortraitDraft{
 		{Content: "在做个人 agent Acorn", SourceIDs: []string{source.ID}},
 		{Content: "平时写 Go", SourceIDs: []string{source.ID}},
 	}}); err != nil {
@@ -59,7 +60,7 @@ func TestEveryModelCallCarriesTheShownPortrait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem := &runMemory{store: db, activity: db, service: unchangedRecall{}, counter: counter, budget: 4096, runID: "run_portrait"}
+	mem := &runMemory{store: db, service: unchangedRecall{}, counter: counter, budget: 4096, runID: "run_portrait"}
 	rendered, err := mem.render(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -119,19 +120,19 @@ func TestForgettingReachesTheRepliesOfRunsThatReadTheSource(t *testing.T) {
 	if err := db.QueuePortrait(ctx, "day:1", now); err != nil {
 		t.Fatal(err)
 	}
-	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, core.PortraitOperation)
+	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, domain.PortraitOperation)
 	if err != nil || job == nil {
 		t.Fatalf("claim = %+v, %v", job, err)
 	}
-	if err := db.CommitPortrait(ctx, core.PortraitMutation{Lease: *job, Now: now, Lines: []core.PortraitDraft{{Content: "在做个人 agent Acorn", SourceIDs: []string{portrayed.ID}}}}); err != nil {
+	if err := db.CommitPortrait(ctx, domain.PortraitMutation{Lease: *job, Now: now, Lines: []domain.PortraitDraft{{Content: "在做个人 agent Acorn", SourceIDs: []string{portrayed.ID}}}}); err != nil {
 		t.Fatal(err)
 	}
 	counter, err := NewTokenCounter()
 	if err != nil {
 		t.Fatal(err)
 	}
-	recall := core.MemoryRecall{Sources: []core.MemorySource{recalled, trimmed}}
-	measure := &runMemory{store: db, activity: db, service: unchangedRecall{}, counter: counter, budget: 4096, runID: "run_measure", recall: recall}
+	recall := domain.MemoryRecall{Sources: []core.MemorySource{recalled, trimmed}}
+	measure := &runMemory{store: db, service: unchangedRecall{}, counter: counter, budget: 4096, runID: "run_measure", recall: recall}
 	rendered, err := measure.render(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +143,7 @@ func TestForgettingReachesTheRepliesOfRunsThatReadTheSource(t *testing.T) {
 	}
 	// Within this budget the model reads the portrait and the first recalled
 	// source, without the second.
-	mem := &runMemory{store: db, activity: db, service: unchangedRecall{}, counter: counter, budget: full - 1, runID: "run_read", recall: recall}
+	mem := &runMemory{store: db, service: unchangedRecall{}, counter: counter, budget: full - 1, runID: "run_read", recall: recall}
 	if rendered, err = mem.render(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestForgettingReachesTheRepliesOfRunsThatReadTheSource(t *testing.T) {
 	request := register("request:forget", "owner", "", "忘掉这些")
 	forget := func(id string) core.MemoryExclusion {
 		t.Helper()
-		forgotten, err := db.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{id}, RequestSourceID: request.ID, Reason: "owner asked", Now: now})
+		forgotten, err := db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{id}, RequestSourceID: request.ID, Reason: "owner asked", Now: now})
 		if err != nil {
 			t.Fatal(err)
 		}

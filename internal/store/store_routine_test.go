@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestRoutineClaimsAndSuccessfulWindow(t *testing.T) {
@@ -16,7 +17,7 @@ func TestRoutineClaimsAndSuccessfulWindow(t *testing.T) {
 	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-05", at); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-05", at); !errors.Is(err, core.ErrRoutineTaken) {
+	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-05", at); !errors.Is(err, domain.ErrRoutineTaken) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	if err := s.SetRoutineRun(ctx, "briefing", "2026-10-05", "brief", "r1"); err != nil {

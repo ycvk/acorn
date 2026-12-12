@@ -10,7 +10,8 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/presence"
 )
 
 const localTimeLayout = "2006-01-02 Mon 15:04"
@@ -61,7 +62,7 @@ func buildScheduleWakeTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return ScheduleWakeOutput{}, fmt.Errorf("schedule_wake: %w", err)
 			}
-			item, err := deps.Store.AddCommitment(ctx, core.Commitment{
+			item, err := deps.Store.AddCommitment(ctx, domain.Commitment{
 				Content:     task,
 				State:       "scheduled",
 				SessionID:   sessionID,
@@ -162,7 +163,7 @@ type SettleOutput struct {
 
 func buildSettleTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
 	return inferLocalTool("settle", "Complete one due appointment with outcome evidence, or cancel a commitment and its future occurrences.", func(ctx context.Context, in SettleInput) (SettleOutput, error) {
-		err := deps.Store.SettleCommitment(ctx, core.CommitmentSettlement{CommitmentID: in.ID, OccurrenceID: in.OccurrenceID, Action: in.Action, SourceID: in.SourceID, RunID: deps.Context.CurrentRunID(ctx), Now: deps.Clock()})
+		err := deps.Store.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: in.ID, OccurrenceID: in.OccurrenceID, Action: in.Action, SourceID: in.SourceID, RunID: deps.Context.CurrentRunID(ctx), Now: deps.Clock()})
 		if err != nil {
 			return SettleOutput{}, err
 		}

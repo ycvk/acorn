@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
 )
 
 func TestDeletingANoteForgetsIt(t *testing.T) {
@@ -30,8 +30,8 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 	if _, err := c.vault.Write(ctx, knowledge.WriteNote{Path: "inbox/smol.md", Title: "smol", Body: "smol 是一个小运行时。", RunID: "run-note"}); err != nil {
 		t.Fatal(err)
 	}
-	records, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: time.Now(), Changes: []core.MemoryChange{{
-		Draft:  core.MemoryDraft{Kind: "fact", Content: "Tokio 用 work stealing 调度", Evidence: []core.MemoryEvidence{{SourceID: core.KnowledgeSourceID(note.Path, note.Revision), Quote: "work stealing", Relation: "supports"}}},
+	records, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: time.Now(), Changes: []domain.MemoryChange{{
+		Draft:  domain.MemoryDraft{Kind: "fact", Content: "Tokio 用 work stealing 调度", Evidence: []domain.MemoryEvidence{{SourceID: domain.KnowledgeSourceID(note.Path, note.Revision), Quote: "work stealing", Relation: "supports"}}},
 		Reason: "note statement",
 	}}})
 	if err != nil {
@@ -44,7 +44,7 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 	}
 
 	_, err = knowledgeService.GetNote(ctx, "inbox/tokio.md")
-	wantErr(t, "read the deleted note", err, core.ErrKnowledgeNoteNotFound)
+	wantErr(t, "read the deleted note", err, domain.ErrKnowledgeNoteNotFound)
 	kept, err := knowledgeService.GetNote(ctx, "inbox/smol.md")
 	if err != nil {
 		t.Fatal(err)
@@ -60,5 +60,5 @@ func TestDeletingANoteForgetsIt(t *testing.T) {
 		t.Fatalf("excluded records = %v, want the fact drawn from the deleted note", exclusion.RecordIDs)
 	}
 	wantMemoryGone(t, c, derived.ID)
-	wantErr(t, "delete the note again", knowledgeService.DeleteNote(ctx, "inbox/tokio.md"), core.ErrKnowledgeNoteNotFound)
+	wantErr(t, "delete the note again", knowledgeService.DeleteNote(ctx, "inbox/tokio.md"), domain.ErrKnowledgeNoteNotFound)
 }

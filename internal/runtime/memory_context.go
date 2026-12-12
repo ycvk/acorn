@@ -17,7 +17,8 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
 type MemoryContextService interface {
@@ -25,8 +26,8 @@ type MemoryContextService interface {
 	// History is the thread history through the run's input; after leaves
 	// out the messages up to it.
 	History(ctx context.Context, session string, after, through int64, budget int) (memory.History, error)
-	Recall(context.Context, core.MemoryQuery) (core.MemoryRecall, error)
-	RefreshRecall(context.Context, core.MemoryRecall) (core.MemoryRecall, error)
+	Recall(context.Context, domain.MemoryQuery) (domain.MemoryRecall, error)
+	RefreshRecall(context.Context, domain.MemoryRecall) (domain.MemoryRecall, error)
 }
 
 // runMemory belongs to one runner attempt. Its epoch is also the checkpoint
@@ -37,11 +38,10 @@ type runMemory struct {
 	history     memory.History
 	images      map[int64][]*schema.UserInputImage
 	owner       ownerFiles
-	recall      core.MemoryRecall
+	recall      domain.MemoryRecall
 	budget      int
 	service     MemoryContextService
-	store       core.MemoryStore
-	activity    core.ActivityStore
+	store       domain.MemoryStore
 	runID       string
 	counter     TokenCounter
 	clock       func() time.Time
@@ -126,11 +126,11 @@ func prepareRunMemory(ctx context.Context, deps RuntimeDeps, req RunnerBuildRequ
 	if len(runes) > 2048 {
 		query = string(runes[:2048])
 	}
-	recall, err := deps.Memory.Recall(ctx, core.MemoryQuery{Query: query, Mode: "current", Depth: "standard", MaxTokens: memoryBudget})
+	recall, err := deps.Memory.Recall(ctx, domain.MemoryQuery{Query: query, Mode: "current", Depth: "standard", MaxTokens: memoryBudget})
 	if err != nil {
 		return nil, fmt.Errorf("automatic recall: %w", err)
 	}
-	m := &runMemory{instruction: instruction, history: history, images: images, owner: owner, recall: recall, budget: memoryBudget, service: deps.Memory, store: deps.MemoryStore, activity: deps.Activity, runID: req.RunID, counter: counter, clock: deps.Clock}
+	m := &runMemory{instruction: instruction, history: history, images: images, owner: owner, recall: recall, budget: memoryBudget, service: deps.Memory, store: deps.MemoryStore, runID: req.RunID, counter: counter, clock: deps.Clock}
 	if recall.Epoch != history.Epoch {
 		return nil, core.ErrMemoryExcluded
 	}
@@ -181,7 +181,7 @@ func (m *runMemory) render(ctx context.Context) (string, error) {
 	}
 	var portrait []string
 	for _, line := range lines {
-		if line.State == core.PortraitLineShown {
+		if line.State == domain.PortraitLineShown {
 			portrait = append(portrait, line.Content)
 		}
 	}
@@ -200,9 +200,9 @@ func (m *runMemory) render(ctx context.Context) (string, error) {
 		refs = append(refs, sourceRef{s.ID, s.Speaker, s.ToolName})
 	}
 	value := struct {
-		Portrait []string          `json:"owner_portrait,omitempty"`
-		Recall   core.MemoryRecall `json:"recall"`
-		Current  []sourceRef       `json:"current_run_sources"`
+		Portrait []string            `json:"owner_portrait,omitempty"`
+		Recall   domain.MemoryRecall `json:"recall"`
+		Current  []sourceRef         `json:"current_run_sources"`
 	}{portrait, m.recall, refs}
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -248,7 +248,7 @@ func (m *runMemory) render(ctx context.Context) (string, error) {
 	rendered := "<memory_context>\n" + string(data) + "\n</memory_context>"
 	sum := sha256.Sum256([]byte(rendered))
 	hash := hex.EncodeToString(sum[:])
-	if err = m.activity.SaveContextSnapshot(ctx, hash, rendered); err != nil {
+	if err = m.store.SaveContextSnapshot(ctx, hash, rendered); err != nil {
 		return "", err
 	}
 	if err = m.store.SaveMemorySnapshotRefs(ctx, hash, m.runID, sourceIDs, recordIDs, m.epoch.Load()); err != nil {

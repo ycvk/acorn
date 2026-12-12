@@ -14,6 +14,7 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/textedit"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -39,7 +40,7 @@ type WorkstationService interface {
 type WorkstationToolsConfig struct {
 	Service        WorkstationService
 	Files          core.ThreadFiles
-	FollowUps      core.FollowUpStore
+	FollowUps      domain.FollowUpStore
 	Context        core.ToolCallContextBridge
 	Settings       core.SettingsReader
 	Clock          func() time.Time

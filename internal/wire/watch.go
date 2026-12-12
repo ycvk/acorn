@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/config"
+	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/store"
-	"github.com/ycvk/acorn/internal/watch"
 	"github.com/ycvk/acorn/internal/webaccess"
 	"github.com/ycvk/acorn/internal/workstation"
 )

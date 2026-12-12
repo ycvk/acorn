@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/redact"
 )
 
@@ -51,7 +52,7 @@ func registerMemorySource(ctx context.Context, q memorySQL, source core.MemorySo
 	// Only the owner's own words are extracted automatically. Tool results,
 	// external documents and watch items stay registered as sources that
 	// evidence can cite, but nothing is extracted from them.
-	if source.Speaker == "owner" && source.Kind != core.MemoryRequestSource {
+	if source.Speaker == "owner" && source.Kind != domain.MemoryRequestSource {
 		return enqueueMemoryJob(ctx, q, "extract", source.ID, source.Version, source.RecordedAt)
 	}
 	return nil
@@ -87,7 +88,7 @@ func loadMemorySource(ctx context.Context, q memorySQL, id string, view sourceVi
 	var recorded, occurred string
 	err := q.QueryRowContext(ctx, `SELECT id,kind,object_id,version,speaker,session_id,run_id,body,recorded_at,occurred_at FROM memory_sources WHERE id=?`, id).Scan(&source.ID, &source.Kind, &source.ObjectID, &source.Version, &source.Speaker, &source.SessionID, &source.RunID, &source.Body, &recorded, &occurred)
 	if errors.Is(err, sql.ErrNoRows) {
-		return source, fmt.Errorf("%w: source %s", core.ErrMemoryNotFound, id)
+		return source, fmt.Errorf("%w: source %s", domain.ErrMemoryNotFound, id)
 	}
 	if err != nil {
 		return source, err
@@ -214,7 +215,7 @@ func memoryStringRows(rows *sql.Rows) ([]string, error) {
 // Unfinished jobs are few; the unary plus keeps the planner on the state index.
 const memoryPendingSourcesWhere = `+j.operation='extract' AND j.state IN ('pending','running','failed') AND NOT EXISTS(SELECT 1 FROM memory_exclusions x WHERE x.source_id=s.id AND x.quote='')`
 
-func (s *Store) PendingMemorySources(ctx context.Context, query core.MemoryQuery) ([]core.MemorySource, int, error) {
+func (s *Store) PendingMemorySources(ctx context.Context, query domain.MemoryQuery) ([]core.MemorySource, int, error) {
 	where := memoryPendingSourcesWhere
 	args := []any{}
 	if query.SessionID != "" {

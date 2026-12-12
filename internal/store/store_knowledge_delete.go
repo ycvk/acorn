@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // KnowledgeMemorySourceIDs lists the memory sources of every revision of the
@@ -19,7 +19,7 @@ func (s *Store) KnowledgeMemorySourceIDs(ctx context.Context, path string) ([]st
 }
 
 // DeleteKnowledgeNote removes the note at path with its revisions and search
-// entry. It fails with core.ErrKnowledgeConflict when the note moved past
+// entry. It fails with domain.ErrKnowledgeConflict when the note moved past
 // revision, so a write that lands after the caller forgot the read revisions
 // keeps the note. The note's memory sources stay, so the exclusions that
 // forget them keep holding.
@@ -30,7 +30,7 @@ func (s *Store) DeleteKnowledgeNote(ctx context.Context, path string, revision i
 			return err
 		}
 		if current.Revision != revision {
-			return fmt.Errorf("%w: %s is at revision %d, not %d", core.ErrKnowledgeConflict, path, current.Revision, revision)
+			return fmt.Errorf("%w: %s is at revision %d, not %d", domain.ErrKnowledgeConflict, path, current.Revision, revision)
 		}
 		for _, stmt := range []string{
 			`DELETE FROM knowledge_notes_fts WHERE path = ?`,

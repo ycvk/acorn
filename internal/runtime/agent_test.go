@@ -15,7 +15,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/skills"
 )
 
@@ -106,7 +106,6 @@ func handlerTestDeps(cfg *config.Config) RuntimeDeps {
 		Memory:      handlerMemory{},
 		Store:       approvalHandlersStore{},
 		Describer:   describedCalls{},
-		Activity:    newMemPresenceStore(),
 		MemoryStore: newMemPresenceStore(),
 		Commitments: newMemPresenceStore(),
 		FollowUps:   newMemPresenceStore(),

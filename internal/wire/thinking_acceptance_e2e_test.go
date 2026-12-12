@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 func withUsage(reply string, total int) string {
@@ -31,7 +32,7 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: start, Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "thought", Content: "obsolete idea", Evidence: []core.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "question"}}})
+	records, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: start, Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "thought", Content: "obsolete idea", Evidence: []domain.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "question"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 				t.Fatalf("usage=%v", payload)
 			}
 		}
-		if event.Kind == core.EventWakeFired {
+		if event.Kind == domain.EventWakeFired {
 			wakes++
 		}
 	}
@@ -97,7 +98,7 @@ func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.store.AddCommitment(ctx, core.Commitment{State: "scheduled", Content: "交电费", SessionID: thread.ID, WakeAt: start.Add(11 * time.Hour), CreatedAt: start}); err != nil {
+	if _, err := c.store.AddCommitment(ctx, domain.Commitment{State: "scheduled", Content: "交电费", SessionID: thread.ID, WakeAt: start.Add(11 * time.Hour), CreatedAt: start}); err != nil {
 		t.Fatal(err)
 	}
 	h.clock.Set(start.Add(time.Hour))
@@ -142,7 +143,7 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 	}
 	add := func(text string) {
 		t.Helper()
-		if _, err := c.store.AddCommitment(ctx, core.Commitment{State: "scheduled", Content: text, SessionID: thread.ID, WakeAt: h.clock.Now(), CreatedAt: start}); err != nil {
+		if _, err := c.store.AddCommitment(ctx, domain.Commitment{State: "scheduled", Content: text, SessionID: thread.ID, WakeAt: h.clock.Now(), CreatedAt: start}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -13,7 +14,7 @@ import (
 // direction: packages may only import packages in the same or a strictly
 // lower layer. This prevents architectural drift.
 //
-// Layer 0: core (domain types, contracts, ports, tool registry interfaces)
+// Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
 // Layer 2: store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection)
 // Layer 4: api
@@ -22,6 +23,7 @@ import (
 
 var layerRank = map[string]int{
 	"core":        0,
+	"domain":      0,
 	"config":      2,
 	"store":       2,
 	"redact":      2,
@@ -149,5 +151,88 @@ func TestNoDirectStoreImportOutsideWire(t *testing.T) {
 	}
 	if len(violations) > 0 {
 		t.Fatalf("internal/store imported outside wire/ by: %s", strings.Join(violations, ", "))
+	}
+}
+
+const productPrefix = "github.com/ycvk/acorn/internal/oak/"
+
+// productImportExceptions are the kernel's imports of product packages that
+// the layering has yet to undo, as "importer -> imported" under internal/.
+var productImportExceptions = map[string]bool{
+	"api -> oak/domain":       true,
+	"api -> oak/knowledge":    true,
+	"api -> oak/presence":     true,
+	"api -> oak/settings":     true,
+	"api -> oak/views":        true,
+	"api -> oak/wake":         true,
+	"runtime -> oak/domain":   true,
+	"runtime -> oak/memory":   true,
+	"runtime -> oak/presence": true,
+	"runtime -> oak/settings": true,
+	"skills -> oak/presence":  true,
+	"store -> oak/domain":     true,
+	"store -> oak/memory":     true,
+	"store -> oak/settings":   true,
+	"tools -> oak/domain":     true,
+	"tools -> oak/knowledge":  true,
+	"tools -> oak/memory":     true,
+	"tools -> oak/presence":   true,
+	"tools -> oak/settings":   true,
+	"tools -> oak/views":      true,
+	"tools -> oak/watch":      true,
+}
+
+// TestKernelDoesNotImportProduct keeps the kernel unaware of the product:
+// only the product's own packages under internal/oak and the composition
+// packages wire and cli import internal/oak. Test files count, since the
+// kernel leaves this repository with its tests.
+func TestKernelDoesNotImportProduct(t *testing.T) {
+	root := filepath.Join("..", "..", "internal")
+	found := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		importer := filepath.ToSlash(filepath.Dir(rel))
+		top, _, _ := strings.Cut(importer, "/")
+		if top == "oak" || top == "wire" || top == "cli" {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range file.Imports {
+			importPath := strings.Trim(imp.Path.Value, `"`)
+			if !strings.HasPrefix(importPath, productPrefix) {
+				continue
+			}
+			pair := importer + " -> " + strings.TrimPrefix(importPath, "github.com/ycvk/acorn/internal/")
+			found[pair] = true
+			if !productImportExceptions[pair] {
+				t.Errorf("kernel package imports a product package: %s (%s)", pair, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
+	}
+	var stale []string
+	for pair := range productImportExceptions {
+		if !found[pair] {
+			stale = append(stale, pair)
+		}
+	}
+	sort.Strings(stale)
+	if len(stale) > 0 {
+		t.Errorf("exceptions for imports that no longer exist; remove them:\n%s", strings.Join(stale, "\n"))
 	}
 }

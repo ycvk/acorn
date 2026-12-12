@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-var _ core.RoutineStore = (*Store)(nil)
+var _ domain.RoutineStore = (*Store)(nil)
 
 func (s *Store) ClaimRoutine(ctx context.Context, routine, slot string, at time.Time) error {
 	if routine == "" || slot == "" || at.IsZero() {
@@ -25,7 +26,7 @@ func (s *Store) ClaimRoutine(ctx context.Context, routine, slot string, at time.
 		return fmt.Errorf("claim routine rows affected: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: %s %s", core.ErrRoutineTaken, routine, slot)
+		return fmt.Errorf("%w: %s %s", domain.ErrRoutineTaken, routine, slot)
 	}
 	return nil
 }
@@ -85,20 +86,20 @@ func (s *Store) LastRoutineAt(ctx context.Context, routine, beforeSlot string) (
 
 // LatestRoutineOutput is the reply of routine's newest succeeded run; zero
 // when none succeeded or its thread was deleted with the run.
-func (s *Store) LatestRoutineOutput(ctx context.Context, routine string) (core.RoutineOutput, error) {
+func (s *Store) LatestRoutineOutput(ctx context.Context, routine string) (domain.RoutineOutput, error) {
 	if routine == "" {
-		return core.RoutineOutput{}, errors.New("latest routine output: routine is required")
+		return domain.RoutineOutput{}, errors.New("latest routine output: routine is required")
 	}
-	var out core.RoutineOutput
+	var out domain.RoutineOutput
 	var finished string
 	err := s.db.QueryRowContext(ctx, `SELECT rr.slot, rr.thread_id, rr.run_id, r.output_text, r.finished_at FROM routine_runs rr JOIN runs r ON r.run_id = rr.run_id
 		WHERE rr.routine = ? AND r.status = ? AND r.output_text <> '' ORDER BY rr.created_at DESC, rr.slot DESC LIMIT 1`, routine, string(core.RunStatusSucceeded)).
 		Scan(&out.Slot, &out.ThreadID, &out.RunID, &out.Text, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
-		return core.RoutineOutput{}, nil
+		return domain.RoutineOutput{}, nil
 	}
 	if err != nil {
-		return core.RoutineOutput{}, fmt.Errorf("latest routine output: %w", err)
+		return domain.RoutineOutput{}, fmt.Errorf("latest routine output: %w", err)
 	}
 	out.FinishedAt, err = parseTimestamp(finished, "runs.finished_at")
 	return out, err

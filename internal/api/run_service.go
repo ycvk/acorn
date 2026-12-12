@@ -13,8 +13,9 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/views"
 )
 
 var ErrClientProjectionFailed = errors.New("client projection failed")
@@ -202,7 +203,7 @@ func (s *RunService) StartQueuedRuns(ctx context.Context) error {
 }
 
 // CreateScheduledRun starts a scheduler input with explicit provenance and budget ownership.
-func (s *RunService) CreateScheduledRun(ctx context.Context, threadID, input string, wake core.ScheduledWake) (*Run, error) {
+func (s *RunService) CreateScheduledRun(ctx context.Context, threadID, input string, wake domain.ScheduledWake) (*Run, error) {
 	if strings.TrimSpace(wake.Reason) == "" {
 		return nil, errors.New("scheduled run requires wake reason")
 	}
@@ -233,9 +234,9 @@ func (s *RunService) SendViewAction(ctx context.Context, threadID, viewID string
 	if err != nil {
 		return nil, fmt.Errorf("view action context: %w", err)
 	}
-	write := core.ViewActionWrite{ViewID: view.ID, SessionID: threadID, Key: action.Key, ComponentID: action.ComponentID, Scope: action.Scope, Name: action.Name, Text: action.Text, Context: carried}
+	write := domain.ViewActionWrite{ViewID: view.ID, SessionID: threadID, Key: action.Key, ComponentID: action.ComponentID, Scope: action.Scope, Name: action.Name, Text: action.Text, Context: carried}
 	for _, option := range action.Selected {
-		write.Selected = append(write.Selected, core.ViewOption{ID: option.ID, Label: option.Label})
+		write.Selected = append(write.Selected, domain.ViewOption{ID: option.ID, Label: option.Label})
 	}
 	message, _, err := s.threads.views.SendViewAction(ctx, write)
 	if err != nil {
@@ -249,7 +250,7 @@ func (s *RunService) SendViewAction(ctx context.Context, threadID, viewID string
 	if err != nil {
 		return nil, err
 	}
-	return &ViewActionResult{Run: *run, Text: message.Content, View: core.ViewDataOf(sent)}, nil
+	return &ViewActionResult{Run: *run, Text: message.Content, View: domain.ViewDataOf(sent)}, nil
 }
 
 // ViewActionResult is the run a view action started, the owner's message it
@@ -257,7 +258,7 @@ func (s *RunService) SendViewAction(ctx context.Context, threadID, viewID string
 type ViewActionResult struct {
 	Run  Run
 	Text string
-	View core.ViewData
+	View domain.ViewData
 }
 
 // SendStoryMessage sends the owner's ask about a story on the briefing card
@@ -267,7 +268,7 @@ type ViewActionResult struct {
 // story's own. The model sees the story as it stands now beside the message.
 // Asked again under clientID, the ask writes nothing: it answers the run its
 // message went to (Repeat), or starts the run that never started on it.
-func (s *RunService) SendStoryMessage(ctx context.Context, storyID int64, intent core.StoryIntent, clientID string) (*StoryMessageResult, error) {
+func (s *RunService) SendStoryMessage(ctx context.Context, storyID int64, intent domain.StoryIntent, clientID string) (*StoryMessageResult, error) {
 	if err := validClientID(clientID); err != nil {
 		return nil, err
 	}
@@ -275,8 +276,8 @@ func (s *RunService) SendStoryMessage(ctx context.Context, storyID int64, intent
 	if err != nil {
 		return nil, err
 	}
-	message, err := s.threads.stories.SendStoryMessage(ctx, core.StoryMessageWrite{
-		Intent: intent, Text: storyMessageText(intent, title), Title: title, Story: core.SnapshotOf(story), NewThreadID: core.NewSessionID(), ClientID: clientID,
+	message, err := s.threads.stories.SendStoryMessage(ctx, domain.StoryMessageWrite{
+		Intent: intent, Text: storyMessageText(intent, title), Title: title, Story: domain.SnapshotOf(story), NewThreadID: core.NewSessionID(), ClientID: clientID,
 	})
 	if err != nil {
 		return nil, err
@@ -308,26 +309,26 @@ func (s *RunService) StartStoryPiece(ctx context.Context, storyID int64, day str
 	if err != nil {
 		return nil, err
 	}
-	message, err := s.threads.stories.WriteStoryPiece(ctx, core.StoryPieceWrite{
-		Text: fmt.Sprintf("[piece %s] %s", day, title), Title: title, Story: core.SnapshotOf(story), NewThreadID: core.NewSessionID(),
+	message, err := s.threads.stories.WriteStoryPiece(ctx, domain.StoryPieceWrite{
+		Text: fmt.Sprintf("[piece %s] %s", day, title), Title: title, Story: domain.SnapshotOf(story), NewThreadID: core.NewSessionID(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	reason := "briefing piece " + day
-	return s.startRun(ctx, message.SessionID, &message, reason, &core.ScheduledWake{Reason: reason})
+	return s.startRun(ctx, message.SessionID, &message, reason, &domain.ScheduledWake{Reason: reason})
 }
 
 // storyOnCard loads a story and the title the newest briefing gave it, as
 // the owner saw it on the card, else the story's own.
-func (s *RunService) storyOnCard(ctx context.Context, storyID int64) (core.NewsStory, string, error) {
+func (s *RunService) storyOnCard(ctx context.Context, storyID int64) (domain.NewsStory, string, error) {
 	story, err := s.threads.stories.NewsStory(ctx, storyID)
 	if err != nil {
-		return core.NewsStory{}, "", err
+		return domain.NewsStory{}, "", err
 	}
 	title, err := s.threads.stories.BriefingStoryTitle(ctx, storyID)
 	if err != nil {
-		return core.NewsStory{}, "", err
+		return domain.NewsStory{}, "", err
 	}
 	if title == "" {
 		title = story.Title
@@ -348,15 +349,15 @@ type StoryMessageResult struct {
 
 // storyMessageText is the owner's message for an ask about a story, as the
 // owner sees it in the conversation.
-func storyMessageText(intent core.StoryIntent, title string) string {
-	if intent == core.StoryFollow {
+func storyMessageText(intent domain.StoryIntent, title string) string {
+	if intent == domain.StoryFollow {
 		return "持续跟进：" + title
 	}
 	return "展开讲讲：" + title
 }
 
 // startRun starts a run bound to message.
-func (s *RunService) startRun(ctx context.Context, threadID string, message *core.SessionMessageRecord, wake string, scheduled *core.ScheduledWake) (*Run, error) {
+func (s *RunService) startRun(ctx context.Context, threadID string, message *core.SessionMessageRecord, wake string, scheduled *domain.ScheduledWake) (*Run, error) {
 	req := core.ExecuteRequest{
 		RunID:          core.NewRunID(),
 		SessionID:      threadID,

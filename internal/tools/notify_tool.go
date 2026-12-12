@@ -10,11 +10,12 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Notifier sends or queues an owner notification.
 type Notifier interface {
-	Notify(ctx context.Context, n core.Notification) (core.Notification, error)
+	Notify(ctx context.Context, n domain.Notification) (domain.Notification, error)
 }
 
 // NotifyToolDeps configure notify_owner. Without a Notifier the tool is
@@ -47,7 +48,7 @@ func buildNotifyOwnerTool(deps NotifyToolDeps) (einotool.BaseTool, error) {
 			if title == "" || body == "" {
 				return NotifyOwnerOutput{}, errors.New("notify_owner: title and body are required")
 			}
-			n := core.Notification{
+			n := domain.Notification{
 				Title:    title,
 				Body:     body,
 				ThreadID: deps.Context.CurrentSessionID(ctx),
@@ -69,7 +70,7 @@ func buildNotifyOwnerTool(deps NotifyToolDeps) (einotool.BaseTool, error) {
 				return NotifyOwnerOutput{}, fmt.Errorf("notify_owner: %w", err)
 			}
 			out := NotifyOwnerOutput{Status: string(n.Status)}
-			if n.Status == core.NotificationQueued {
+			if n.Status == domain.NotificationQueued {
 				out.SendAfter = n.SendAfter.In(loc).Format(localTimeLayout)
 			}
 			return out, nil

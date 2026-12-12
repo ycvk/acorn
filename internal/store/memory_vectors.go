@@ -11,37 +11,38 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-func (s *Store) MemoryIndex(ctx context.Context) (core.MemoryIndex, error) {
+func (s *Store) MemoryIndex(ctx context.Context) (domain.MemoryIndex, error) {
 	return loadMemoryIndex(ctx, s.read)
 }
-func loadMemoryIndex(ctx context.Context, q memorySQL) (core.MemoryIndex, error) {
-	var index core.MemoryIndex
+func loadMemoryIndex(ctx context.Context, q memorySQL) (domain.MemoryIndex, error) {
+	var index domain.MemoryIndex
 	err := q.QueryRowContext(ctx, `SELECT generation,model,dimensions,state FROM memory_index_state WHERE id=1`).Scan(&index.Generation, &index.Model, &index.Dimensions, &index.State)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = core.ErrMemoryNotFound
+		err = domain.ErrMemoryNotFound
 	}
 	return index, err
 }
 
-func (s *Store) ConfigureMemoryIndex(ctx context.Context, want core.MemoryIndex, rebuild bool) (core.MemoryIndex, error) {
+func (s *Store) ConfigureMemoryIndex(ctx context.Context, want domain.MemoryIndex, rebuild bool) (domain.MemoryIndex, error) {
 	if want.Model == "" || want.Dimensions <= 0 {
 		return want, errors.New("memory index requires model and dimensions")
 	}
-	var result core.MemoryIndex
+	var result domain.MemoryIndex
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		index, err := loadMemoryIndex(ctx, tx)
 		if err == nil {
 			if index.Model == want.Model && index.Dimensions == want.Dimensions && (!rebuild || index.State == "rebuilding") {
 				result = index
 				if index.State != "ready" && !rebuild {
-					return fmt.Errorf("%w: index is %s", core.ErrMemoryIndexMismatch, index.State)
+					return fmt.Errorf("%w: index is %s", domain.ErrMemoryIndexMismatch, index.State)
 				}
 				return nil
 			}
 			if !rebuild {
-				return fmt.Errorf("%w: stored %s/%d requested %s/%d", core.ErrMemoryIndexMismatch, index.Model, index.Dimensions, want.Model, want.Dimensions)
+				return fmt.Errorf("%w: stored %s/%d requested %s/%d", domain.ErrMemoryIndexMismatch, index.Model, index.Dimensions, want.Model, want.Dimensions)
 			}
 			var active int
 			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE status IN ('running','interrupted')`).Scan(&active); err != nil {
@@ -52,7 +53,7 @@ func (s *Store) ConfigureMemoryIndex(ctx context.Context, want core.MemoryIndex,
 			}
 			want.Generation = index.Generation + 1
 			want.State = "rebuilding"
-		} else if errors.Is(err, core.ErrMemoryNotFound) {
+		} else if errors.Is(err, domain.ErrMemoryNotFound) {
 			want.Generation = 1
 			want.State = "ready"
 		} else {
@@ -72,7 +73,7 @@ func (s *Store) ConfigureMemoryIndex(ctx context.Context, want core.MemoryIndex,
 	return result, err
 }
 
-func (s *Store) SaveMemoryVectors(ctx context.Context, job core.MemoryJob, vectors []core.MemoryVector, now time.Time) error {
+func (s *Store) SaveMemoryVectors(ctx context.Context, job domain.MemoryJob, vectors []domain.MemoryVector, now time.Time) error {
 	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		if err := validateMemoryLease(ctx, tx, job, now); err != nil {
 			return err
@@ -97,7 +98,7 @@ func (s *Store) SaveMemoryVectors(ctx context.Context, job core.MemoryJob, vecto
 				return core.ErrMemoryExcluded
 			}
 			if vector.Generation != index.Generation || len(vector.Values) != index.Dimensions {
-				return core.ErrMemoryIndexMismatch
+				return domain.ErrMemoryIndexMismatch
 			}
 			data, err := encodeMemoryVector(vector.Values)
 			if err != nil {
@@ -152,7 +153,7 @@ const memoryVectorPageSQL = `SELECT e.record_id,e.revision,e.dimensions,e.scale,
 
 const memoryHistoricalVectorPageSQL = `SELECT e.record_id,e.revision,e.dimensions,e.scale,e.codes FROM memory_vector_sketches e JOIN memory_records r ON r.id=e.record_id JOIN memory_revisions v ON v.record_id=e.record_id AND v.revision=e.revision WHERE e.generation=? AND e.record_id>? AND r.excluded=0 AND e.revision=(SELECT revision FROM memory_revisions WHERE record_id=e.record_id AND at<=? ORDER BY at DESC,revision DESC LIMIT 1) AND ` + memoryRevisionVisibility + ` ORDER BY e.record_id LIMIT ?`
 
-func (s *Store) MemoryVectorSketches(ctx context.Context, generation int64, after string, limit int, knownAt time.Time) ([]core.MemoryVectorSketch, error) {
+func (s *Store) MemoryVectorSketches(ctx context.Context, generation int64, after string, limit int, knownAt time.Time) ([]domain.MemoryVectorSketch, error) {
 	if limit <= 0 || limit > 512 {
 		return nil, errors.New("vector batch limit must be between 1 and 512")
 	}
@@ -164,9 +165,9 @@ func (s *Store) MemoryVectorSketches(ctx context.Context, generation int64, afte
 	if err != nil {
 		return nil, err
 	}
-	out := make([]core.MemoryVectorSketch, 0, limit)
+	out := make([]domain.MemoryVectorSketch, 0, limit)
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var v core.MemoryVectorSketch
+		var v domain.MemoryVectorSketch
 		var dims int
 		var data sql.RawBytes
 		if err := scan(&v.ID, &v.Revision, &dims, &v.Scale, &data); err != nil {
@@ -182,7 +183,7 @@ func (s *Store) MemoryVectorSketches(ctx context.Context, generation int64, afte
 	return out, err
 }
 
-func (s *Store) MemoryVectorsByIDs(ctx context.Context, generation int64, ids []string, knownAt time.Time) ([]core.MemoryVector, error) {
+func (s *Store) MemoryVectorsByIDs(ctx context.Context, generation int64, ids []string, knownAt time.Time) ([]domain.MemoryVector, error) {
 	if len(ids) > 2048 {
 		return nil, errors.New("exact vector candidate limit is 2048")
 	}
@@ -200,9 +201,9 @@ func (s *Store) MemoryVectorsByIDs(ctx context.Context, generation int64, ids []
 	if err != nil {
 		return nil, err
 	}
-	out := make([]core.MemoryVector, 0, len(ids))
+	out := make([]domain.MemoryVector, 0, len(ids))
 	err = scanRows(rows, func(scan func(...any) error) error {
-		v := core.MemoryVector{Generation: generation}
+		v := domain.MemoryVector{Generation: generation}
 		var dims int
 		var raw sql.RawBytes
 		if err := scan(&v.ID, &v.Revision, &dims, &raw); err != nil {
@@ -228,7 +229,7 @@ func (s *Store) CompleteMemoryIndex(ctx context.Context, generation int64) error
 			return err
 		}
 		if index.Generation != generation {
-			return core.ErrMemoryIndexMismatch
+			return domain.ErrMemoryIndexMismatch
 		}
 		var missing int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_revisions v JOIN memory_records r ON r.id=v.record_id WHERE r.excluded=0 AND `+memoryRevisionVisibility+` AND NOT EXISTS(SELECT 1 FROM memory_embeddings e JOIN memory_vector_sketches c ON c.record_id=e.record_id AND c.generation=e.generation AND c.revision=e.revision WHERE e.record_id=v.record_id AND e.revision=v.revision AND e.generation=?)`, generation).Scan(&missing); err != nil {

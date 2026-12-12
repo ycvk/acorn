@@ -14,17 +14,18 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Compile-time assertions that *Store implements the core capability interfaces.
 var (
-	_ core.SessionStore    = (*Store)(nil)
-	_ core.ArtifactStore   = (*Store)(nil)
-	_ core.MemoryStore     = (*Store)(nil)
-	_ core.CommitmentStore = (*Store)(nil)
-	_ core.ActivityStore   = (*Store)(nil)
-	_ core.PersonaStore    = (*Store)(nil)
-	_ core.ThreadFiles     = (*Store)(nil)
+	_ core.SessionStore      = (*Store)(nil)
+	_ core.ArtifactStore     = (*Store)(nil)
+	_ domain.MemoryStore     = (*Store)(nil)
+	_ domain.CommitmentStore = (*Store)(nil)
+	_ domain.ActivityStore   = (*Store)(nil)
+	_ domain.PersonaStore    = (*Store)(nil)
+	_ core.ThreadFiles       = (*Store)(nil)
 )
 
 type Store struct {

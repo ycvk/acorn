@@ -14,7 +14,8 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -184,7 +185,7 @@ func TestFollowUpWaitsOnJobsAndFiles(t *testing.T) {
 
 	out, err = invoke(t, specs["follow_up"], `{"task":"下载完就整理","job_id":"`+running.JobID+`","output_contains":"100%"}`)
 	var waiting FollowUpOutput
-	if err != nil || json.Unmarshal([]byte(out), &waiting) != nil || waiting.State != core.FollowUpWaiting || waiting.Deadline != "2026-11-04 Wed 08:00" {
+	if err != nil || json.Unmarshal([]byte(out), &waiting) != nil || waiting.State != domain.FollowUpWaiting || waiting.Deadline != "2026-11-04 Wed 08:00" {
 		t.Fatalf("follow_up = %s err = %v", out, err)
 	}
 	out, err = invoke(t, specs["follow_up"], `{"task":"书到了就读","path":"books/book.epub","within":"3d"}`)

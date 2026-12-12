@@ -12,9 +12,10 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/watch"
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 
@@ -31,28 +32,28 @@ func (d *toolFeedDiscoverer) DiscoverFeeds(_ context.Context, page string) (weba
 
 // toolNewsSearcher returns fixed stories and records the queries.
 type toolNewsSearcher struct {
-	stories []core.NewsStory
-	queries []core.NewsQuery
+	stories []domain.NewsStory
+	queries []domain.NewsQuery
 }
 
-func (s *toolNewsSearcher) SearchNewsStories(_ context.Context, query core.NewsQuery) ([]core.NewsStory, error) {
+func (s *toolNewsSearcher) SearchNewsStories(_ context.Context, query domain.NewsQuery) ([]domain.NewsStory, error) {
 	s.queries = append(s.queries, query)
 	return s.stories, nil
 }
 
 // toolWatchStore keeps watches, pending items and news sections in memory.
 type toolWatchStore struct {
-	core.WatchStore
-	watches  []core.Watch
-	pending  []core.WatchItem
-	sections []core.NewsSection
+	domain.WatchStore
+	watches  []domain.Watch
+	pending  []domain.WatchItem
+	sections []domain.NewsSection
 }
 
-func (s *toolWatchStore) ListNewsSections(context.Context) ([]core.NewsSection, error) {
+func (s *toolWatchStore) ListNewsSections(context.Context) ([]domain.NewsSection, error) {
 	return slices.Clone(s.sections), nil
 }
 
-func (s *toolWatchStore) SaveNewsSection(_ context.Context, section core.NewsSection) (core.NewsSection, error) {
+func (s *toolWatchStore) SaveNewsSection(_ context.Context, section domain.NewsSection) (domain.NewsSection, error) {
 	for i := range s.sections {
 		if s.sections[i].Name == section.Name {
 			s.sections[i] = section
@@ -75,43 +76,43 @@ func (s *toolWatchStore) RenameNewsSection(_ context.Context, from, to string, _
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: %q", core.ErrNewsSectionNotFound, from)
+	return fmt.Errorf("%w: %q", domain.ErrNewsSectionNotFound, from)
 }
 
 func (s *toolWatchStore) DeleteNewsSection(_ context.Context, name string) error {
 	for _, w := range s.watches {
 		if w.Section == name {
-			return fmt.Errorf("%w: %q has %s", core.ErrNewsSectionInUse, name, w.Name)
+			return fmt.Errorf("%w: %q has %s", domain.ErrNewsSectionInUse, name, w.Name)
 		}
 	}
-	s.sections = slices.DeleteFunc(s.sections, func(section core.NewsSection) bool { return section.Name == name })
+	s.sections = slices.DeleteFunc(s.sections, func(section domain.NewsSection) bool { return section.Name == name })
 	return nil
 }
 
-func (s *toolWatchStore) AddWatch(_ context.Context, w core.Watch) (core.Watch, error) {
+func (s *toolWatchStore) AddWatch(_ context.Context, w domain.Watch) (domain.Watch, error) {
 	w.ID = int64(len(s.watches) + 1)
 	s.watches = append(s.watches, w)
 	return w, nil
 }
 
-func (s *toolWatchStore) LoadWatch(_ context.Context, id int64) (*core.Watch, error) {
+func (s *toolWatchStore) LoadWatch(_ context.Context, id int64) (*domain.Watch, error) {
 	if id < 1 || int(id) > len(s.watches) {
-		return nil, fmt.Errorf("%w: %d", core.ErrWatchNotFound, id)
+		return nil, fmt.Errorf("%w: %d", domain.ErrWatchNotFound, id)
 	}
 	w := s.watches[id-1]
 	return &w, nil
 }
 
-func (s *toolWatchStore) UpdateWatch(_ context.Context, w core.Watch) error {
+func (s *toolWatchStore) UpdateWatch(_ context.Context, w domain.Watch) error {
 	s.watches[w.ID-1] = w
 	return nil
 }
 
-func (s *toolWatchStore) ListWatches(context.Context) ([]core.Watch, error) {
+func (s *toolWatchStore) ListWatches(context.Context) ([]domain.Watch, error) {
 	return s.watches, nil
 }
 
-func (s *toolWatchStore) ListWatchItems(context.Context, core.WatchItemStatus, int) ([]core.WatchItem, error) {
+func (s *toolWatchStore) ListWatchItems(context.Context, domain.WatchItemStatus, int) ([]domain.WatchItem, error) {
 	return s.pending, nil
 }
 
@@ -119,29 +120,29 @@ func (s *toolWatchStore) ListWatchItems(context.Context, core.WatchItemStatus, i
 type fakeWatchChecker struct {
 	store    *toolWatchStore
 	fetchErr error
-	fetched  []core.Watch
+	fetched  []domain.Watch
 }
 
-func (c *fakeWatchChecker) Validate(kind core.WatchKind, target, _ string) error {
+func (c *fakeWatchChecker) Validate(kind domain.WatchKind, target, _ string) error {
 	if strings.Contains(target, "bad") || kind == "email" {
 		return errors.New("unavailable source")
 	}
 	return nil
 }
 
-func (c *fakeWatchChecker) Fetch(_ context.Context, w core.Watch) (watch.Fetched, error) {
+func (c *fakeWatchChecker) Fetch(_ context.Context, w domain.Watch) (watch.Fetched, error) {
 	c.fetched = append(c.fetched, w)
 	if c.fetchErr != nil {
 		return watch.Fetched{}, c.fetchErr
 	}
-	if w.Kind == core.WatchWeb {
+	if w.Kind == domain.WatchWeb {
 		return watch.Fetched{Snapshot: "¥2,999"}, nil
 	}
-	return watch.Fetched{Items: []core.WatchItem{{Title: "a"}, {Title: "b"}, {Title: "c"}, {Title: "d"}}}, nil
+	return watch.Fetched{Items: []domain.WatchItem{{Title: "a"}, {Title: "b"}, {Title: "c"}, {Title: "d"}}}, nil
 }
 
 // Apply writes only the check fields, as the real checker does.
-func (c *fakeWatchChecker) Apply(_ context.Context, w core.Watch, f watch.Fetched) (watch.Result, error) {
+func (c *fakeWatchChecker) Apply(_ context.Context, w domain.Watch, f watch.Fetched) (watch.Result, error) {
 	stored := &c.store.watches[w.ID-1]
 	stored.LastCheckedAt, stored.NextCheckAt = watchToolNow, watchToolNow.Add(w.Interval)
 	stored.Snapshot = f.Snapshot
@@ -181,7 +182,7 @@ func TestWatchCreateTakesABaseline(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	w := store.watches[0]
-	if w.Selector != "releases" || w.Mode != core.WatchModeDigest || w.Interval != time.Hour || w.SessionID != "thread_7" || w.Status != core.WatchActive {
+	if w.Selector != "releases" || w.Mode != domain.WatchModeDigest || w.Interval != time.Hour || w.SessionID != "thread_7" || w.Status != domain.WatchActive {
 		t.Fatalf("watch = %+v", w)
 	}
 	for _, want := range []string{`"baseline_items":4`, `"sample":["a","b","c"]`, `"next_check":"2026-10-03 Sat 10:00"`} {
@@ -190,7 +191,7 @@ func TestWatchCreateTakesABaseline(t *testing.T) {
 		}
 	}
 	out, err = runPresenceTool(t, tools["watch_create"], `{"name":"phone","kind":"web","target":"https://shop.test/p","selector":".price","mode":"immediate","every":"30m"}`)
-	if err != nil || !strings.Contains(out, `"sample":["¥2,999"]`) || store.watches[1].Mode != core.WatchModeImmediate || store.watches[1].Interval != 30*time.Minute {
+	if err != nil || !strings.Contains(out, `"sample":["¥2,999"]`) || store.watches[1].Mode != domain.WatchModeImmediate || store.watches[1].Interval != 30*time.Minute {
 		t.Fatalf("web create = %s, %v (%+v)", out, err, store.watches[1])
 	}
 }
@@ -225,14 +226,14 @@ func TestWatchUpdateAndList(t *testing.T) {
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"status":"paused","every":"2h","mode":"immediate"}`); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-	if w := store.watches[0]; w.Status != core.WatchPaused || w.Interval != 2*time.Hour || w.Mode != core.WatchModeImmediate {
+	if w := store.watches[0]; w.Status != domain.WatchPaused || w.Interval != 2*time.Hour || w.Mode != domain.WatchModeImmediate {
 		t.Fatalf("paused = %+v", w)
 	}
 	store.watches[0].Failures, store.watches[0].LastError = 3, "HTTP 500"
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"status":"active"}`); err != nil {
 		t.Fatal(err)
 	}
-	if w := store.watches[0]; w.Status != core.WatchActive || w.Failures != 0 || !w.NextCheckAt.Equal(watchToolNow) {
+	if w := store.watches[0]; w.Status != domain.WatchActive || w.Failures != 0 || !w.NextCheckAt.Equal(watchToolNow) {
 		t.Fatalf("resumed = %+v", w)
 	}
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"selector":".sale-price"}`); err != nil {
@@ -241,11 +242,11 @@ func TestWatchUpdateAndList(t *testing.T) {
 	if last := checker.fetched[len(checker.fetched)-1]; last.Selector != ".sale-price" || !store.watches[0].LastCheckedAt.Equal(watchToolNow) {
 		t.Fatalf("selector change must re-baseline: %+v", last)
 	}
-	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":9,"name":"x"}`); !errors.Is(err, core.ErrWatchNotFound) {
+	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":9,"name":"x"}`); !errors.Is(err, domain.ErrWatchNotFound) {
 		t.Fatalf("missing watch err = %v", err)
 	}
 
-	store.pending = []core.WatchItem{{WatchID: 1}, {WatchID: 1}}
+	store.pending = []domain.WatchItem{{WatchID: 1}, {WatchID: 1}}
 	out, err := runPresenceTool(t, tools["watch_list"], `{}`)
 	if err != nil || !strings.Contains(out, `"pending_for_briefing":2`) || !strings.Contains(out, `"selector":".sale-price"`) {
 		t.Fatalf("list = %s, %v", out, err)
@@ -269,7 +270,7 @@ func TestNewsSectionsAndNewsSources(t *testing.T) {
 	if _, err := runPresenceTool(t, tools["watch_create"], `{"name":"AI225","kind":"rss","target":"https://ai225.test/rss.xml","mode":"news","section":"AI","issue":true}`); err != nil {
 		t.Fatal(err)
 	}
-	if w := store.watches[0]; w.Mode != core.WatchModeNews || w.Section != "AI" || !w.Issue {
+	if w := store.watches[0]; w.Mode != domain.WatchModeNews || w.Section != "AI" || !w.Issue {
 		t.Fatalf("news source = %+v", w)
 	}
 	if _, err := runPresenceTool(t, tools["watch_create"], `{"name":"x","kind":"rss","target":"https://x.test","section":"AI"}`); err == nil {
@@ -288,17 +289,17 @@ func TestNewsSectionsAndNewsSources(t *testing.T) {
 	if store.watches[0].Section != "AI 与科技前沿" {
 		t.Fatalf("the source did not move with the rename: %+v", store.watches[0])
 	}
-	if _, err := runPresenceTool(t, tools["news_sections"], `{"action":"remove","name":"AI 与科技前沿"}`); !errors.Is(err, core.ErrNewsSectionInUse) {
+	if _, err := runPresenceTool(t, tools["news_sections"], `{"action":"remove","name":"AI 与科技前沿"}`); !errors.Is(err, domain.ErrNewsSectionInUse) {
 		t.Fatalf("remove in use err = %v", err)
 	}
-	if _, err := runPresenceTool(t, tools["news_sections"], `{"action":"set","name":"体育","rename":"运动"}`); !errors.Is(err, core.ErrNewsSectionNotFound) {
+	if _, err := runPresenceTool(t, tools["news_sections"], `{"action":"set","name":"体育","rename":"运动"}`); !errors.Is(err, domain.ErrNewsSectionNotFound) {
 		t.Fatalf("rename missing err = %v", err)
 	}
 
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"mode":"digest"}`); err != nil {
 		t.Fatal(err)
 	}
-	if w := store.watches[0]; w.Mode != core.WatchModeDigest || w.Section != "" || w.Issue {
+	if w := store.watches[0]; w.Mode != domain.WatchModeDigest || w.Section != "" || w.Issue {
 		t.Fatalf("a digest watch keeps no section: %+v", w)
 	}
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"section":"国内要闻"}`); err == nil {
@@ -307,7 +308,7 @@ func TestNewsSectionsAndNewsSources(t *testing.T) {
 	if _, err := runPresenceTool(t, tools["watch_update"], `{"id":1,"mode":"news","section":"国内要闻","issue":false}`); err != nil {
 		t.Fatal(err)
 	}
-	if w := store.watches[0]; w.Mode != core.WatchModeNews || w.Section != "国内要闻" || w.Issue {
+	if w := store.watches[0]; w.Mode != domain.WatchModeNews || w.Section != "国内要闻" || w.Issue {
 		t.Fatalf("back to news = %+v", w)
 	}
 	if _, err := runPresenceTool(t, tools["news_sections"], `{"action":"remove","name":"AI 与科技前沿"}`); err != nil {
@@ -323,14 +324,14 @@ func TestNewsSearchListsStoriesWithTheirItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	searcher := &toolNewsSearcher{stories: []core.NewsStory{{
+	searcher := &toolNewsSearcher{stories: []domain.NewsStory{{
 		Title: "停火谈判", Section: "国际", Score: 5, Summary: "双方在开罗谈判。", Development: "进入第二轮。",
 		FirstSeen: watchToolNow.Add(-48 * time.Hour), UpdatedAt: watchToolNow.Add(-time.Hour),
-		Items: []core.NewsStoryItem{
-			{WatchItem: core.WatchItem{Title: "停火谈判进入第二轮", URL: "https://bbc.test/1", SeenAt: watchToolNow.Add(-2 * time.Hour)}, Source: "BBC", Score: 5},
+		Items: []domain.NewsStoryItem{
+			{WatchItem: domain.WatchItem{Title: "停火谈判进入第二轮", URL: "https://bbc.test/1", SeenAt: watchToolNow.Add(-2 * time.Hour)}, Source: "BBC", Score: 5},
 		},
 	}}}
-	store := &toolWatchStore{sections: []core.NewsSection{{Name: "国际"}, {Name: "AI"}}}
+	store := &toolWatchStore{sections: []domain.NewsSection{{Name: "国际"}, {Name: "AI"}}}
 	tool, err := buildNewsSearchTool(WatchToolDeps{Store: store, News: searcher, Clock: func() time.Time { return watchToolNow }, Settings: settings.Fixed(core.Settings{Location: loc})})
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +414,7 @@ func TestFeedDiscoverListsTheFeedsFound(t *testing.T) {
 
 func TestWatchCreateFollowsATriggerWithoutFetching(t *testing.T) {
 	store, checker, tools := newWatchToolsForTest(t)
-	store.sections = []core.NewsSection{{Name: "热榜"}}
+	store.sections = []domain.NewsSection{{Name: "热榜"}}
 	out, err := runPresenceTool(t, tools["watch_create"], `{"name":"知乎热榜","kind":"trigger","target":"hot-lists/zhihu","mode":"news","section":"热榜"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +438,7 @@ func TestWatchCreateFollowsATriggerWithoutFetching(t *testing.T) {
 
 func TestNewsSourcesStartOnTrialAndStopOnlyThroughNewsSource(t *testing.T) {
 	store, _, tools := newWatchToolsForTest(t)
-	store.sections = []core.NewsSection{{Name: "国际"}}
+	store.sections = []domain.NewsSection{{Name: "国际"}}
 	run := func(tool, input string) (string, error) { return runPresenceTool(t, tools[tool], input) }
 	out, err := run("watch_create", `{"name":"BBC","kind":"rss","target":"https://bbc.test/feed","mode":"news","section":"国际"}`)
 	if err != nil || !strings.Contains(out, `"trial":true`) || !strings.Contains(out, "starts on trial") {
@@ -485,7 +486,7 @@ func TestNewsSourcesStartOnTrialAndStopOnlyThroughNewsSource(t *testing.T) {
 }
 
 func TestNewsSourceApprovalSaysWhatTheOwnerDecides(t *testing.T) {
-	store := &toolWatchStore{watches: []core.Watch{{ID: 1, Name: "知乎热榜", Kind: core.WatchRSS, Mode: core.WatchModeNews, Section: "热榜", Trial: true}}}
+	store := &toolWatchStore{watches: []domain.Watch{{ID: 1, Name: "知乎热榜", Kind: domain.WatchRSS, Mode: domain.WatchModeNews, Section: "热榜", Trial: true}}}
 	describe := ApprovalDescriber{News: store}
 	ctx := context.Background()
 	for args, want := range map[string]string{
@@ -504,7 +505,7 @@ func TestNewsSourceApprovalSaysWhatTheOwnerDecides(t *testing.T) {
 }
 
 func TestNewsSectionsApprovalShowsTheChange(t *testing.T) {
-	store := &toolWatchStore{sections: []core.NewsSection{
+	store := &toolWatchStore{sections: []domain.NewsSection{
 		{Name: "国际与财经", Position: 2, Preference: "1. 大国关系"},
 		{Name: "AI", Position: 3},
 	}}
@@ -534,7 +535,7 @@ func TestNewsSectionsApprovalShowsTheChange(t *testing.T) {
 // trial; it re-enters the briefing through news_source promote.
 func TestResumingAStoppedNewsSourceRestartsItsTrial(t *testing.T) {
 	store, _, tools := newWatchToolsForTest(t)
-	store.sections = []core.NewsSection{{Name: "国际"}}
+	store.sections = []domain.NewsSection{{Name: "国际"}}
 	run := func(tool, input string) (string, error) { return runPresenceTool(t, tools[tool], input) }
 	for _, call := range [][2]string{
 		{"watch_create", `{"name":"BBC","kind":"rss","target":"https://bbc.test/feed","mode":"news","section":"国际"}`},

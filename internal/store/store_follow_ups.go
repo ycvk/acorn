@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // followUpsTable is shared with the migration that adds it. path_size is
@@ -49,19 +49,19 @@ const followUpClaimTimeout = 5 * time.Minute
 
 const followUpColumns = `id,session_id,source_run_id,task,job_id,output_contains,path,deadline_at,state,scanned_offset,path_size,reason,run_id,created_at,updated_at`
 
-// AddFollowUp implements core.FollowUpStore.
-func (s *Store) AddFollowUp(ctx context.Context, f core.FollowUp) (core.FollowUp, error) {
+// AddFollowUp implements domain.FollowUpStore.
+func (s *Store) AddFollowUp(ctx context.Context, f domain.FollowUp) (domain.FollowUp, error) {
 	switch {
 	case strings.TrimSpace(f.SessionID) == "" || strings.TrimSpace(f.Task) == "":
-		return core.FollowUp{}, errors.New("follow-up requires session_id and task")
+		return domain.FollowUp{}, errors.New("follow-up requires session_id and task")
 	case f.CreatedAt.IsZero() || !f.DeadlineAt.After(f.CreatedAt):
-		return core.FollowUp{}, errors.New("follow-up requires created_at and a later deadline_at")
+		return domain.FollowUp{}, errors.New("follow-up requires created_at and a later deadline_at")
 	case (f.JobID == "") == (f.Path == ""):
-		return core.FollowUp{}, errors.New("follow-up requires either job_id or path")
+		return domain.FollowUp{}, errors.New("follow-up requires either job_id or path")
 	case f.OutputContains != "" && f.JobID == "":
-		return core.FollowUp{}, errors.New("follow-up output_contains requires job_id")
+		return domain.FollowUp{}, errors.New("follow-up output_contains requires job_id")
 	}
-	f.State, f.ScannedOffset, f.PathSize, f.Reason, f.RunID, f.UpdatedAt = core.FollowUpWaiting, 0, nil, "", "", f.CreatedAt
+	f.State, f.ScannedOffset, f.PathSize, f.Reason, f.RunID, f.UpdatedAt = domain.FollowUpWaiting, 0, nil, "", "", f.CreatedAt
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		if err := requireSession(ctx, tx, f.SessionID); err != nil {
 			return err
@@ -75,18 +75,18 @@ func (s *Store) AddFollowUp(ctx context.Context, f core.FollowUp) (core.FollowUp
 		return err
 	})
 	if err != nil {
-		return core.FollowUp{}, fmt.Errorf("add follow-up: %w", err)
+		return domain.FollowUp{}, fmt.Errorf("add follow-up: %w", err)
 	}
 	return f, nil
 }
 
-// WaitingFollowUps implements core.FollowUpStore.
-func (s *Store) WaitingFollowUps(ctx context.Context, sessionID string) ([]core.FollowUp, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+followUpColumns+` FROM follow_ups WHERE state = ? AND (? = '' OR session_id = ?) ORDER BY deadline_at, id`, core.FollowUpWaiting, sessionID, sessionID)
+// WaitingFollowUps implements domain.FollowUpStore.
+func (s *Store) WaitingFollowUps(ctx context.Context, sessionID string) ([]domain.FollowUp, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+followUpColumns+` FROM follow_ups WHERE state = ? AND (? = '' OR session_id = ?) ORDER BY deadline_at, id`, domain.FollowUpWaiting, sessionID, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("list follow-ups: %w", err)
 	}
-	out := []core.FollowUp{}
+	out := []domain.FollowUp{}
 	err = scanRows(rows, func(scan func(...any) error) error {
 		f, err := scanFollowUp(scannerFunc(scan))
 		if err == nil {
@@ -97,8 +97,8 @@ func (s *Store) WaitingFollowUps(ctx context.Context, sessionID string) ([]core.
 	return out, err
 }
 
-func scanFollowUp(row interface{ Scan(...any) error }) (core.FollowUp, error) {
-	var f core.FollowUp
+func scanFollowUp(row interface{ Scan(...any) error }) (domain.FollowUp, error) {
+	var f domain.FollowUp
 	var deadline, created, updated string
 	var size sql.NullInt64
 	if err := row.Scan(&f.ID, &f.SessionID, &f.SourceRunID, &f.Task, &f.JobID, &f.OutputContains, &f.Path, &deadline, &f.State, &f.ScannedOffset, &size, &f.Reason, &f.RunID, &created, &updated); err != nil {
@@ -118,64 +118,64 @@ func scanFollowUp(row interface{ Scan(...any) error }) (core.FollowUp, error) {
 	return f, err
 }
 
-// RecordFollowUpCheck implements core.FollowUpStore.
+// RecordFollowUpCheck implements domain.FollowUpStore.
 func (s *Store) RecordFollowUpCheck(ctx context.Context, id, scannedOffset int64, pathSize *int64, now time.Time) error {
 	var size any
 	if pathSize != nil {
 		size = *pathSize
 	}
 	return s.changeFollowUp(ctx, id, `UPDATE follow_ups SET scanned_offset = ?, path_size = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		scannedOffset, size, formatTimestamp(now), id, core.FollowUpWaiting)
+		scannedOffset, size, formatTimestamp(now), id, domain.FollowUpWaiting)
 }
 
-// ClaimFollowUp implements core.FollowUpStore.
+// ClaimFollowUp implements domain.FollowUpStore.
 func (s *Store) ClaimFollowUp(ctx context.Context, id int64, reason string, now time.Time) error {
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("claim follow-up requires a reason")
 	}
 	return s.changeFollowUp(ctx, id, `UPDATE follow_ups SET state = ?, reason = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		core.FollowUpClaimed, reason, formatTimestamp(now), id, core.FollowUpWaiting)
+		domain.FollowUpClaimed, reason, formatTimestamp(now), id, domain.FollowUpWaiting)
 }
 
-// StartFollowUp implements core.FollowUpStore.
+// StartFollowUp implements domain.FollowUpStore.
 func (s *Store) StartFollowUp(ctx context.Context, id int64, runID string, now time.Time) error {
 	if runID == "" {
 		return errors.New("start follow-up requires a run_id")
 	}
 	return s.changeFollowUp(ctx, id, `UPDATE follow_ups SET state = ?, run_id = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		core.FollowUpFired, runID, formatTimestamp(now), id, core.FollowUpClaimed)
+		domain.FollowUpFired, runID, formatTimestamp(now), id, domain.FollowUpClaimed)
 }
 
-// ReleaseFollowUp implements core.FollowUpStore.
+// ReleaseFollowUp implements domain.FollowUpStore.
 func (s *Store) ReleaseFollowUp(ctx context.Context, id int64, now time.Time) error {
 	return s.changeFollowUp(ctx, id, `UPDATE follow_ups SET state = ?, reason = '', updated_at = ? WHERE id = ? AND state = ?`,
-		core.FollowUpWaiting, formatTimestamp(now), id, core.FollowUpClaimed)
+		domain.FollowUpWaiting, formatTimestamp(now), id, domain.FollowUpClaimed)
 }
 
-// RecoverFollowUpClaims implements core.FollowUpStore.
+// RecoverFollowUpClaims implements domain.FollowUpStore.
 func (s *Store) RecoverFollowUpClaims(ctx context.Context, now time.Time) error {
 	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE follow_ups SET state = ?, reason = '', updated_at = ? WHERE state = ? AND updated_at <= ?`,
-			core.FollowUpWaiting, formatTimestamp(now), core.FollowUpClaimed, formatTimestamp(now.Add(-followUpClaimTimeout)))
+			domain.FollowUpWaiting, formatTimestamp(now), domain.FollowUpClaimed, formatTimestamp(now.Add(-followUpClaimTimeout)))
 		return err
 	})
 }
 
-// CancelFollowUp implements core.FollowUpStore.
+// CancelFollowUp implements domain.FollowUpStore.
 func (s *Store) CancelFollowUp(ctx context.Context, sessionID string, id int64, now time.Time) error {
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		var state string
 		err := tx.QueryRowContext(ctx, `SELECT state FROM follow_ups WHERE id = ? AND (? = '' OR session_id = ?)`, id, sessionID, sessionID).Scan(&state)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: #%d", core.ErrFollowUpNotFound, id)
+			return fmt.Errorf("%w: #%d", domain.ErrFollowUpNotFound, id)
 		}
 		if err != nil {
 			return err
 		}
-		if state != core.FollowUpWaiting {
-			return fmt.Errorf("%w: #%d is %s", core.ErrFollowUpNotWaiting, id, state)
+		if state != domain.FollowUpWaiting {
+			return fmt.Errorf("%w: #%d is %s", domain.ErrFollowUpNotWaiting, id, state)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE follow_ups SET state = ?, updated_at = ? WHERE id = ?`, core.FollowUpCancelled, formatTimestamp(now), id)
+		_, err = tx.ExecContext(ctx, `UPDATE follow_ups SET state = ?, updated_at = ? WHERE id = ?`, domain.FollowUpCancelled, formatTimestamp(now), id)
 		return err
 	})
 	if err != nil {
@@ -202,11 +202,11 @@ func (s *Store) changeFollowUp(ctx context.Context, id int64, query string, args
 		var state string
 		err = tx.QueryRowContext(ctx, `SELECT state FROM follow_ups WHERE id = ?`, id).Scan(&state)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: #%d", core.ErrFollowUpNotFound, id)
+			return fmt.Errorf("%w: #%d", domain.ErrFollowUpNotFound, id)
 		}
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: #%d is %s", core.ErrFollowUpNotWaiting, id, state)
+		return fmt.Errorf("%w: #%d is %s", domain.ErrFollowUpNotWaiting, id, state)
 	})
 }

@@ -8,7 +8,8 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/runtime"
 	"github.com/ycvk/acorn/internal/store"
 )
@@ -27,7 +28,7 @@ func buildMemory(ctx context.Context, cfg *config.Config, db *store.Store, owner
 	if err != nil {
 		return nil, err
 	}
-	index, err := db.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: embed.Model, Dimensions: embed.Dimensions}, rebuild)
+	index, err := db.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: embed.Model, Dimensions: embed.Dimensions}, rebuild)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +56,7 @@ func buildMemory(ctx context.Context, cfg *config.Config, db *store.Store, owner
 }
 
 func (c *Container) MemoryWorker() *memory.Engine { return c.memory }
-func (c *Container) MemoryStatus(ctx context.Context) (core.MemoryProcessingStatus, error) {
+func (c *Container) MemoryStatus(ctx context.Context) (domain.MemoryProcessingStatus, error) {
 	status, err := c.store.MemoryProcessingStatus(ctx)
 	if err != nil {
 		return status, err

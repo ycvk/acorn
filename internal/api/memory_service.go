@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 const (
@@ -18,16 +19,16 @@ const (
 
 // memoryReader is the part of the memory store the client API reads.
 type memoryReader interface {
-	ListMemoryRecords(ctx context.Context, q core.MemoryQuery) ([]core.MemoryRecord, error)
-	SearchMemoryText(ctx context.Context, q core.MemoryQuery) ([]core.MemoryRecord, error)
-	MemoryRecordsByIDs(ctx context.Context, ids []string, q core.MemoryQuery) ([]core.MemoryRecord, error)
-	ReadMemory(ctx context.Context, id string) (core.MemoryRead, error)
+	ListMemoryRecords(ctx context.Context, q domain.MemoryQuery) ([]domain.MemoryRecord, error)
+	SearchMemoryText(ctx context.Context, q domain.MemoryQuery) ([]domain.MemoryRecord, error)
+	MemoryRecordsByIDs(ctx context.Context, ids []string, q domain.MemoryQuery) ([]domain.MemoryRecord, error)
+	ReadMemory(ctx context.Context, id string) (domain.MemoryRead, error)
 }
 
 // memoryOwner applies the changes the owner makes in the app.
 type memoryOwner interface {
-	WithdrawForOwner(ctx context.Context, id string) (core.MemoryRecord, error)
-	CorrectForOwner(ctx context.Context, id string, revision int64, content string) (core.MemoryRecord, error)
+	WithdrawForOwner(ctx context.Context, id string) (domain.MemoryRecord, error)
+	CorrectForOwner(ctx context.Context, id string, revision int64, content string) (domain.MemoryRecord, error)
 }
 
 // MemoryService lets the owner see what Acorn remembers, trace it to its
@@ -111,9 +112,9 @@ func (s *MemoryService) List(ctx context.Context, kind, query string, limit int)
 	if kind != "" && kind != "fact" && kind != "insight" && kind != "thought" {
 		return MemoryListResponse{}, fmt.Errorf("%w: kind must be fact, insight or thought", ErrInvalidRequest)
 	}
-	q := core.MemoryQuery{Kind: kind, Query: strings.TrimSpace(query), Limit: limit + 1}
+	q := domain.MemoryQuery{Kind: kind, Query: strings.TrimSpace(query), Limit: limit + 1}
 	var (
-		records []core.MemoryRecord
+		records []domain.MemoryRecord
 		err     error
 	)
 	if q.Query != "" {
@@ -156,7 +157,7 @@ func (s *MemoryService) Get(ctx context.Context, id string) (MemoryDetailDTO, er
 		out.Evidence = append(out.Evidence, memoryEvidence(evidence, source))
 	}
 	if len(read.Record.Parents) > 0 {
-		parents, err := s.reader.MemoryRecordsByIDs(ctx, read.Record.Parents, core.MemoryQuery{Mode: "history", Limit: len(read.Record.Parents)})
+		parents, err := s.reader.MemoryRecordsByIDs(ctx, read.Record.Parents, domain.MemoryQuery{Mode: "history", Limit: len(read.Record.Parents)})
 		if err != nil {
 			return MemoryDetailDTO{}, err
 		}
@@ -176,7 +177,7 @@ func (s *MemoryService) Get(ctx context.Context, id string) (MemoryDetailDTO, er
 		}
 	}
 	if len(superseded) > 0 {
-		earlier, err := s.reader.MemoryRecordsByIDs(ctx, superseded, core.MemoryQuery{Mode: "history", Limit: len(superseded)})
+		earlier, err := s.reader.MemoryRecordsByIDs(ctx, superseded, domain.MemoryQuery{Mode: "history", Limit: len(superseded)})
 		if err != nil {
 			return MemoryDetailDTO{}, err
 		}
@@ -212,7 +213,7 @@ func (s *MemoryService) Correct(ctx context.Context, id string, req CorrectMemor
 	return memorySummary(record), nil
 }
 
-func memorySummary(record core.MemoryRecord) MemorySummaryDTO {
+func memorySummary(record domain.MemoryRecord) MemorySummaryDTO {
 	return MemorySummaryDTO{
 		ID:          record.ID,
 		Kind:        record.Kind,
@@ -228,7 +229,7 @@ func memorySummary(record core.MemoryRecord) MemorySummaryDTO {
 	}
 }
 
-func memoryEvidence(evidence core.MemoryEvidence, source core.MemorySource) MemoryEvidenceDTO {
+func memoryEvidence(evidence domain.MemoryEvidence, source core.MemorySource) MemoryEvidenceDTO {
 	out := MemoryEvidenceDTO{
 		Quote:      evidence.Quote,
 		Relation:   evidence.Relation,

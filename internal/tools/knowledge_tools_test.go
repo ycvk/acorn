@@ -11,8 +11,9 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/textedit"
 )
 
@@ -28,29 +29,29 @@ type fakeVault struct {
 
 var knowledgeTestTime = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC)
 
-func (v *fakeVault) Write(_ context.Context, n knowledge.WriteNote) (core.KnowledgeNote, error) {
+func (v *fakeVault) Write(_ context.Context, n knowledge.WriteNote) (domain.KnowledgeNote, error) {
 	v.written = n
-	return core.KnowledgeNote{Path: n.Path, Title: n.Title, UpdatedAt: knowledgeTestTime, Revision: 3}, v.err
+	return domain.KnowledgeNote{Path: n.Path, Title: n.Title, UpdatedAt: knowledgeTestTime, Revision: 3}, v.err
 }
 
-func (v *fakeVault) Edit(_ context.Context, path string, edits []textedit.Edit, runID string) (core.KnowledgeNote, error) {
+func (v *fakeVault) Edit(_ context.Context, path string, edits []textedit.Edit, runID string) (domain.KnowledgeNote, error) {
 	v.editArgs = []string{path, fmt.Sprint(edits), runID}
-	return core.KnowledgeNote{Path: path, Title: "T", UpdatedAt: knowledgeTestTime, Revision: 4}, v.err
+	return domain.KnowledgeNote{Path: path, Title: "T", UpdatedAt: knowledgeTestTime, Revision: 4}, v.err
 }
 
-func (v *fakeVault) Read(_ context.Context, path string) (core.KnowledgeNote, error) {
+func (v *fakeVault) Read(_ context.Context, path string) (domain.KnowledgeNote, error) {
 	if v.err != nil {
-		return core.KnowledgeNote{}, v.err
+		return domain.KnowledgeNote{}, v.err
 	}
-	return core.KnowledgeNote{Path: path, Title: "Tokio", Tags: []string{"rust"}, Source: "https://tokio.rs", CreatedAt: knowledgeTestTime, UpdatedAt: knowledgeTestTime, Body: "Async runtime."}, nil
+	return domain.KnowledgeNote{Path: path, Title: "Tokio", Tags: []string{"rust"}, Source: "https://tokio.rs", CreatedAt: knowledgeTestTime, UpdatedAt: knowledgeTestTime, Body: "Async runtime."}, nil
 }
 
-func (v *fakeVault) Search(_ context.Context, query string, limit int) ([]core.KnowledgeHit, error) {
+func (v *fakeVault) Search(_ context.Context, query string, limit int) ([]domain.KnowledgeHit, error) {
 	v.query, v.limit = query, limit
-	return []core.KnowledgeHit{{Path: "inbox/tokio.md", Title: "Tokio", Snippet: "…runtime…", UpdatedAt: knowledgeTestTime}}, v.err
+	return []domain.KnowledgeHit{{Path: "inbox/tokio.md", Title: "Tokio", Snippet: "…runtime…", UpdatedAt: knowledgeTestTime}}, v.err
 }
 
-func (v *fakeVault) Recent(_ context.Context, prefix string, limit int) ([]core.KnowledgeHit, error) {
+func (v *fakeVault) Recent(_ context.Context, prefix string, limit int) ([]domain.KnowledgeHit, error) {
 	v.prefix, v.limit = prefix, limit
 	return nil, v.err
 }
@@ -128,8 +129,8 @@ func TestKnowledgeToolErrors(t *testing.T) {
 	if _, err := runPresenceTool(t, tools["knowledge_write"], `{"path":"../x.md","title":"x","body":"y"}`); !errors.Is(err, knowledge.ErrInvalidPath) {
 		t.Fatalf("write err = %v", err)
 	}
-	vault.err = core.ErrKnowledgeNoteNotFound
-	if _, err := runPresenceTool(t, tools["knowledge_read"], `{"path":"missing.md"}`); !errors.Is(err, core.ErrKnowledgeNoteNotFound) {
+	vault.err = domain.ErrKnowledgeNoteNotFound
+	if _, err := runPresenceTool(t, tools["knowledge_read"], `{"path":"missing.md"}`); !errors.Is(err, domain.ErrKnowledgeNoteNotFound) {
 		t.Fatalf("read err = %v", err)
 	}
 }

@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 var watchTestNow = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC)
 
-func addTestWatch(t *testing.T, s *Store, name string, status core.WatchStatus, next time.Time) core.Watch {
+func addTestWatch(t *testing.T, s *Store, name string, status domain.WatchStatus, next time.Time) domain.Watch {
 	t.Helper()
-	w, err := s.AddWatch(context.Background(), core.Watch{
-		Name: name, Kind: core.WatchRSS, Target: "https://example.com/feed", Mode: core.WatchModeDigest,
+	w, err := s.AddWatch(context.Background(), domain.Watch{
+		Name: name, Kind: domain.WatchRSS, Target: "https://example.com/feed", Mode: domain.WatchModeDigest,
 		Interval: time.Hour, Status: status, SessionID: "thread_1", NextCheckAt: next, CreatedAt: watchTestNow,
 	})
 	if err != nil {
@@ -28,24 +28,24 @@ func addTestWatch(t *testing.T, s *Store, name string, status core.WatchStatus, 
 func TestWatchLifecycle(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	if _, err := s.AddWatch(ctx, core.Watch{Name: "x"}); err == nil {
+	if _, err := s.AddWatch(ctx, domain.Watch{Name: "x"}); err == nil {
 		t.Fatal("an incomplete watch must be rejected")
 	}
-	w := addTestWatch(t, s, "feed", core.WatchActive, watchTestNow)
+	w := addTestWatch(t, s, "feed", domain.WatchActive, watchTestNow)
 	loaded, err := s.LoadWatch(ctx, w.ID)
-	if err != nil || loaded.Interval != time.Hour || loaded.Mode != core.WatchModeDigest || !loaded.LastCheckedAt.IsZero() {
+	if err != nil || loaded.Interval != time.Hour || loaded.Mode != domain.WatchModeDigest || !loaded.LastCheckedAt.IsZero() {
 		t.Fatalf("loaded = %+v, %v", loaded, err)
 	}
-	loaded.Status, loaded.Failures, loaded.LastError, loaded.Snapshot = core.WatchFailing, 2, "boom", "¥2999"
+	loaded.Status, loaded.Failures, loaded.LastError, loaded.Snapshot = domain.WatchFailing, 2, "boom", "¥2999"
 	loaded.LastCheckedAt, loaded.UpdatedAt = watchTestNow, watchTestNow
 	if err := s.UpdateWatch(ctx, *loaded); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	all, err := s.ListWatches(ctx)
-	if err != nil || len(all) != 1 || all[0].Status != core.WatchFailing || all[0].Snapshot != "¥2999" || !all[0].LastCheckedAt.Equal(watchTestNow) {
+	if err != nil || len(all) != 1 || all[0].Status != domain.WatchFailing || all[0].Snapshot != "¥2999" || !all[0].LastCheckedAt.Equal(watchTestNow) {
 		t.Fatalf("list = %+v, %v", all, err)
 	}
-	if _, err := s.LoadWatch(ctx, 99); !errors.Is(err, core.ErrWatchNotFound) {
+	if _, err := s.LoadWatch(ctx, 99); !errors.Is(err, domain.ErrWatchNotFound) {
 		t.Fatalf("load missing err = %v", err)
 	}
 }
@@ -53,10 +53,10 @@ func TestWatchLifecycle(t *testing.T) {
 func TestDueWatchesAndClaim(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	due := addTestWatch(t, s, "due", core.WatchActive, watchTestNow.Add(-time.Minute))
-	addTestWatch(t, s, "later", core.WatchActive, watchTestNow.Add(time.Hour))
-	addTestWatch(t, s, "paused", core.WatchPaused, watchTestNow.Add(-time.Hour))
-	failing := addTestWatch(t, s, "failing", core.WatchFailing, watchTestNow.Add(-2*time.Minute))
+	due := addTestWatch(t, s, "due", domain.WatchActive, watchTestNow.Add(-time.Minute))
+	addTestWatch(t, s, "later", domain.WatchActive, watchTestNow.Add(time.Hour))
+	addTestWatch(t, s, "paused", domain.WatchPaused, watchTestNow.Add(-time.Hour))
+	failing := addTestWatch(t, s, "failing", domain.WatchFailing, watchTestNow.Add(-2*time.Minute))
 	list, err := s.ListDueWatches(ctx, watchTestNow, 10)
 	if err != nil || len(list) != 2 || list[0].ID != failing.ID || list[1].ID != due.ID {
 		t.Fatalf("due = %+v, %v", list, err)
@@ -78,7 +78,7 @@ func TestDueWatchesAndClaim(t *testing.T) {
 		switch {
 		case err == nil:
 			won++
-		case !errors.Is(err, core.ErrWatchNotDue):
+		case !errors.Is(err, domain.ErrWatchNotDue):
 			t.Fatalf("claim err = %v", err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestDueWatchesAndClaim(t *testing.T) {
 func TestWatchCheckKeepsEditsMadeDuringIt(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	w := addTestWatch(t, s, "feed", core.WatchActive, watchTestNow)
+	w := addTestWatch(t, s, "feed", domain.WatchActive, watchTestNow)
 	if err := s.ClaimDueWatch(ctx, w.ID, watchTestNow, 10*time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +102,8 @@ func TestWatchCheckKeepsEditsMadeDuringIt(t *testing.T) {
 	if err := s.UpdateWatch(ctx, edited); err != nil {
 		t.Fatal(err)
 	}
-	item := core.WatchItem{WatchID: w.ID, Key: "a", Title: "a", Status: core.WatchItemBaseline, SeenAt: watchTestNow}
-	checked := core.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: core.WatchActive, Snapshot: "¥1", Items: []core.WatchItem{item}}
+	item := domain.WatchItem{WatchID: w.ID, Key: "a", Title: "a", Status: domain.WatchItemBaseline, SeenAt: watchTestNow}
+	checked := domain.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: domain.WatchActive, Snapshot: "¥1", Items: []domain.WatchItem{item}}
 	if _, err := s.RecordWatchCheck(ctx, w, checked); err != nil {
 		t.Fatalf("a rename does not touch the check: %v", err)
 	}
@@ -116,28 +116,28 @@ func TestWatchCheckKeepsEditsMadeDuringIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	paused := *loaded
-	paused.Status, paused.UpdatedAt = core.WatchPaused, watchTestNow.Add(time.Hour)
+	paused.Status, paused.UpdatedAt = domain.WatchPaused, watchTestNow.Add(time.Hour)
 	if err := s.UpdateWatch(ctx, paused); err != nil {
 		t.Fatal(err)
 	}
-	item.Key, item.Status = "b", core.WatchItemPending
-	failed := core.WatchCheck{At: watchTestNow.Add(time.Hour), NextCheckAt: watchTestNow.Add(3 * time.Hour), Status: core.WatchActive, Failures: 1, LastError: "HTTP 500", Items: []core.WatchItem{item}}
-	if _, err := s.RecordWatchCheck(ctx, *loaded, failed); !errors.Is(err, core.ErrWatchChanged) {
+	item.Key, item.Status = "b", domain.WatchItemPending
+	failed := domain.WatchCheck{At: watchTestNow.Add(time.Hour), NextCheckAt: watchTestNow.Add(3 * time.Hour), Status: domain.WatchActive, Failures: 1, LastError: "HTTP 500", Items: []domain.WatchItem{item}}
+	if _, err := s.RecordWatchCheck(ctx, *loaded, failed); !errors.Is(err, domain.ErrWatchChanged) {
 		t.Fatalf("check after a pause err = %v", err)
 	}
 	after, err := s.LoadWatch(ctx, w.ID)
-	if err != nil || after.Status != core.WatchPaused || after.Failures != 0 || after.LastError != "" || !after.LastCheckedAt.Equal(watchTestNow) {
+	if err != nil || after.Status != domain.WatchPaused || after.Failures != 0 || after.LastError != "" || !after.LastCheckedAt.Equal(watchTestNow) {
 		t.Fatalf("paused during the check = %+v, %v", after, err)
 	}
 	if due, err := s.ListDueWatches(ctx, watchTestNow.Add(48*time.Hour), 10); err != nil || len(due) != 0 {
 		t.Fatalf("due = %+v, %v", due, err)
 	}
-	if pending, err := s.ListWatchItems(ctx, core.WatchItemPending, 10); err != nil || len(pending) != 0 {
+	if pending, err := s.ListWatchItems(ctx, domain.WatchItemPending, 10); err != nil || len(pending) != 0 {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
 	missing := w
 	missing.ID = 99
-	if _, err := s.RecordWatchCheck(ctx, missing, checked); !errors.Is(err, core.ErrWatchNotFound) {
+	if _, err := s.RecordWatchCheck(ctx, missing, checked); !errors.Is(err, domain.ErrWatchNotFound) {
 		t.Fatalf("missing watch err = %v", err)
 	}
 }
@@ -145,23 +145,23 @@ func TestWatchCheckKeepsEditsMadeDuringIt(t *testing.T) {
 func TestWatchItemsDedupeAndBriefings(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	w := addTestWatch(t, s, "feed", core.WatchActive, watchTestNow)
-	item := func(key string) core.WatchItem {
-		return core.WatchItem{WatchID: w.ID, Key: key, Title: "t " + key, Status: core.WatchItemPending, SeenAt: watchTestNow}
+	w := addTestWatch(t, s, "feed", domain.WatchActive, watchTestNow)
+	item := func(key string) domain.WatchItem {
+		return domain.WatchItem{WatchID: w.ID, Key: key, Title: "t " + key, Status: domain.WatchItemPending, SeenAt: watchTestNow}
 	}
-	added, err := s.RecordWatchCheck(ctx, w, core.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: core.WatchActive, Items: []core.WatchItem{item("a"), item("b")}})
+	added, err := s.RecordWatchCheck(ctx, w, domain.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: domain.WatchActive, Items: []domain.WatchItem{item("a"), item("b")}})
 	if err != nil || len(added) != 2 || added[0].ID == 0 {
 		t.Fatalf("added = %+v, %v", added, err)
 	}
 	w.LastCheckedAt = watchTestNow
-	added, err = s.RecordWatchCheck(ctx, w, core.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: core.WatchActive, Items: []core.WatchItem{item("b"), item("c")}})
+	added, err = s.RecordWatchCheck(ctx, w, domain.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: domain.WatchActive, Items: []domain.WatchItem{item("b"), item("c")}})
 	if err != nil || len(added) != 1 || added[0].Key != "c" {
 		t.Fatalf("second add = %+v, %v", added, err)
 	}
-	if err := s.MarkWatchItems(ctx, []int64{added[0].ID}, core.WatchItemBriefed, "run_9"); err != nil {
+	if err := s.MarkWatchItems(ctx, []int64{added[0].ID}, domain.WatchItemBriefed, "run_9"); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := s.ListWatchItems(ctx, core.WatchItemPending, 10)
+	pending, err := s.ListWatchItems(ctx, domain.WatchItemPending, 10)
 	if err != nil || len(pending) != 2 || pending[0].Key != "a" {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
@@ -172,7 +172,7 @@ func TestWatchItemsDedupeAndBriefings(t *testing.T) {
 	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-03", watchTestNow); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-03", watchTestNow); !errors.Is(err, core.ErrRoutineTaken) {
+	if err := s.ClaimRoutine(ctx, "briefing", "2026-10-03", watchTestNow); !errors.Is(err, domain.ErrRoutineTaken) {
 		t.Fatalf("second claim err = %v", err)
 	}
 	if err := s.ReleaseRoutine(ctx, "briefing", "2026-10-03"); err != nil {

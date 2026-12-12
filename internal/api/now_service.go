@@ -7,27 +7,28 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/wake"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/wake"
 )
 
 // nowStore is the part of the store the now page reads and changes.
 type nowStore interface {
-	ListCommitments(ctx context.Context, activeOnly bool) ([]core.Commitment, error)
+	ListCommitments(ctx context.Context, activeOnly bool) ([]domain.Commitment, error)
 	ListDueOccurrences(ctx context.Context) ([]core.CommitmentOccurrence, error)
-	SettleCommitment(ctx context.Context, change core.CommitmentSettlement) error
-	ListConcerns(ctx context.Context, activeOnly bool) ([]core.MemoryConcern, error)
-	ActiveGoals(ctx context.Context) ([]core.Goal, error)
-	EndGoal(ctx context.Context, id int64, state, result, endRunID string, now time.Time) (core.Goal, error)
-	WaitingFollowUps(ctx context.Context, sessionID string) ([]core.FollowUp, error)
+	SettleCommitment(ctx context.Context, change domain.CommitmentSettlement) error
+	ListConcerns(ctx context.Context, activeOnly bool) ([]domain.MemoryConcern, error)
+	ActiveGoals(ctx context.Context) ([]domain.Goal, error)
+	EndGoal(ctx context.Context, id int64, state, result, endRunID string, now time.Time) (domain.Goal, error)
+	WaitingFollowUps(ctx context.Context, sessionID string) ([]domain.FollowUp, error)
 	CancelFollowUp(ctx context.Context, sessionID string, id int64, now time.Time) error
 	LoadSession(ctx context.Context, sessionID string) (*core.SessionRecord, error)
-	ListWatches(ctx context.Context) ([]core.Watch, error)
-	LoadWatch(ctx context.Context, id int64) (*core.Watch, error)
-	UpdateWatch(ctx context.Context, w core.Watch) error
-	LatestRoutineOutput(ctx context.Context, routine string) (core.RoutineOutput, error)
-	Panels(ctx context.Context) ([]core.Panel, error)
-	BriefingStories(ctx context.Context, runID string) ([]core.BriefingStory, error)
-	ReactToNewsStory(ctx context.Context, storyID int64, reaction core.NewsReaction, deviceID string, at time.Time) error
+	ListWatches(ctx context.Context) ([]domain.Watch, error)
+	LoadWatch(ctx context.Context, id int64) (*domain.Watch, error)
+	UpdateWatch(ctx context.Context, w domain.Watch) error
+	LatestRoutineOutput(ctx context.Context, routine string) (domain.RoutineOutput, error)
+	Panels(ctx context.Context) ([]domain.Panel, error)
+	BriefingStories(ctx context.Context, runID string) ([]domain.BriefingStory, error)
+	ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, deviceID string, at time.Time) error
 	ClearNewsReaction(ctx context.Context, storyID int64) error
 }
 
@@ -104,10 +105,10 @@ type NowStoryPieceDTO struct {
 // NowPanelDTO is a view pinned to the now page, with its conversation and
 // when its content last changed.
 type NowPanelDTO struct {
-	ThreadID    string        `json:"thread_id"`
-	ThreadTitle string        `json:"thread_title"`
-	View        core.ViewData `json:"view"`
-	UpdatedAt   time.Time     `json:"updated_at"`
+	ThreadID    string          `json:"thread_id"`
+	ThreadTitle string          `json:"thread_title"`
+	View        domain.ViewData `json:"view"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // NowCommitmentDTO is a scheduled or due commitment with the occurrences that
@@ -248,7 +249,7 @@ func (s *NowService) Load(ctx context.Context) (NowResponse, error) {
 
 // threadTitles reads the title of each conversation a goal or follow-up
 // belongs to.
-func (s *NowService) threadTitles(ctx context.Context, goals []core.Goal, followUps []core.FollowUp) (map[string]string, error) {
+func (s *NowService) threadTitles(ctx context.Context, goals []domain.Goal, followUps []domain.FollowUp) (map[string]string, error) {
 	titles := map[string]string{}
 	ids := make([]string, 0, len(goals)+len(followUps))
 	for _, g := range goals {
@@ -273,7 +274,7 @@ func (s *NowService) threadTitles(ctx context.Context, goals []core.Goal, follow
 // CancelCommitment cancels a commitment and its unsettled occurrences, the
 // same way the agent's settle tool does.
 func (s *NowService) CancelCommitment(ctx context.Context, id int64) error {
-	return s.store.SettleCommitment(ctx, core.CommitmentSettlement{CommitmentID: id, Action: "cancel", Now: s.clock()})
+	return s.store.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: id, Action: "cancel", Now: s.clock()})
 }
 
 // ownerStoppedGoal is the result of a goal the owner stopped.
@@ -282,7 +283,7 @@ const ownerStoppedGoal = "the owner stopped it"
 // StopGoal ends an active goal as stopped: no further run starts for it and
 // nothing is pushed.
 func (s *NowService) StopGoal(ctx context.Context, id int64) error {
-	_, err := s.store.EndGoal(ctx, id, core.GoalStopped, ownerStoppedGoal, "", s.clock())
+	_, err := s.store.EndGoal(ctx, id, domain.GoalStopped, ownerStoppedGoal, "", s.clock())
 	return err
 }
 
@@ -293,15 +294,15 @@ func (s *NowService) CancelFollowUp(ctx context.Context, id int64) error {
 
 // PauseWatch stops checking a watch.
 func (s *NowService) PauseWatch(ctx context.Context, id int64) error {
-	return s.changeWatch(ctx, id, core.Watch.Pause)
+	return s.changeWatch(ctx, id, domain.Watch.Pause)
 }
 
 // ResumeWatch checks a watch right away and keeps checking it.
 func (s *NowService) ResumeWatch(ctx context.Context, id int64) error {
-	return s.changeWatch(ctx, id, core.Watch.Resume)
+	return s.changeWatch(ctx, id, domain.Watch.Resume)
 }
 
-func (s *NowService) changeWatch(ctx context.Context, id int64, change func(core.Watch, time.Time) core.Watch) error {
+func (s *NowService) changeWatch(ctx context.Context, id int64, change func(domain.Watch, time.Time) domain.Watch) error {
 	w, err := s.store.LoadWatch(ctx, id)
 	if err != nil {
 		return err
@@ -310,7 +311,7 @@ func (s *NowService) changeWatch(ctx context.Context, id int64, change func(core
 }
 
 // ReactToStory records the owner's reaction to a story a briefing picked.
-func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction core.NewsReaction) error {
+func (s *NowService) ReactToStory(ctx context.Context, storyID int64, reaction domain.NewsReaction) error {
 	if !reaction.Valid() {
 		return fmt.Errorf("%w: reaction must be more or less", ErrInvalidRequest)
 	}
@@ -322,7 +323,7 @@ func (s *NowService) ClearStoryReaction(ctx context.Context, storyID int64) erro
 	return s.store.ClearNewsReaction(ctx, storyID)
 }
 
-func nowBriefingStories(stories []core.BriefingStory) []NowBriefingStoryDTO {
+func nowBriefingStories(stories []domain.BriefingStory) []NowBriefingStoryDTO {
 	out := make([]NowBriefingStoryDTO, 0, len(stories))
 	for _, story := range stories {
 		dto := NowBriefingStoryDTO{
@@ -338,7 +339,7 @@ func nowBriefingStories(stories []core.BriefingStory) []NowBriefingStoryDTO {
 	return out
 }
 
-func nowBriefingParts(body string, stories []core.BriefingStory) []NowBriefingPartDTO {
+func nowBriefingParts(body string, stories []domain.BriefingStory) []NowBriefingPartDTO {
 	parts := wake.BriefingParts(body, stories)
 	out := make([]NowBriefingPartDTO, 0, len(parts))
 	for _, p := range parts {
@@ -347,7 +348,7 @@ func nowBriefingParts(body string, stories []core.BriefingStory) []NowBriefingPa
 	return out
 }
 
-func nowCommitments(commitments []core.Commitment, occurrences []core.CommitmentOccurrence) ([]NowCommitmentDTO, error) {
+func nowCommitments(commitments []domain.Commitment, occurrences []core.CommitmentOccurrence) ([]NowCommitmentDTO, error) {
 	out := make([]NowCommitmentDTO, 0, len(commitments))
 	index := make(map[int64]int, len(commitments))
 	for _, c := range commitments {
@@ -367,15 +368,15 @@ func nowCommitments(commitments []core.Commitment, occurrences []core.Commitment
 	return out, nil
 }
 
-func nowPanels(panels []core.Panel) []NowPanelDTO {
+func nowPanels(panels []domain.Panel) []NowPanelDTO {
 	out := make([]NowPanelDTO, 0, len(panels))
 	for _, p := range panels {
-		out = append(out, NowPanelDTO{ThreadID: p.View.SessionID, ThreadTitle: p.ThreadTitle, View: core.ViewDataOf(p.View), UpdatedAt: p.View.UpdatedAt.UTC()})
+		out = append(out, NowPanelDTO{ThreadID: p.View.SessionID, ThreadTitle: p.ThreadTitle, View: domain.ViewDataOf(p.View), UpdatedAt: p.View.UpdatedAt.UTC()})
 	}
 	return out
 }
 
-func nowConcerns(concerns []core.MemoryConcern) []NowConcernDTO {
+func nowConcerns(concerns []domain.MemoryConcern) []NowConcernDTO {
 	out := make([]NowConcernDTO, 0, len(concerns))
 	for _, c := range concerns {
 		out = append(out, NowConcernDTO{
@@ -386,7 +387,7 @@ func nowConcerns(concerns []core.MemoryConcern) []NowConcernDTO {
 	return out
 }
 
-func nowGoals(goals []core.Goal, titles map[string]string) []NowGoalDTO {
+func nowGoals(goals []domain.Goal, titles map[string]string) []NowGoalDTO {
 	out := make([]NowGoalDTO, 0, len(goals))
 	for _, g := range goals {
 		out = append(out, NowGoalDTO{
@@ -397,7 +398,7 @@ func nowGoals(goals []core.Goal, titles map[string]string) []NowGoalDTO {
 	return out
 }
 
-func nowFollowUps(followUps []core.FollowUp, titles map[string]string) []NowFollowUpDTO {
+func nowFollowUps(followUps []domain.FollowUp, titles map[string]string) []NowFollowUpDTO {
 	out := make([]NowFollowUpDTO, 0, len(followUps))
 	for _, f := range followUps {
 		waits := followUpWaitsForPath
@@ -416,11 +417,11 @@ func nowFollowUps(followUps []core.FollowUp, titles map[string]string) []NowFoll
 }
 
 // nowWatches lists failing watches first, then the rest in creation order.
-func nowWatches(watches []core.Watch) []NowWatchDTO {
+func nowWatches(watches []domain.Watch) []NowWatchDTO {
 	out := make([]NowWatchDTO, 0, len(watches))
 	for _, failing := range []bool{true, false} {
 		for _, w := range watches {
-			if (w.Status == core.WatchFailing) != failing {
+			if (w.Status == domain.WatchFailing) != failing {
 				continue
 			}
 			out = append(out, NowWatchDTO{

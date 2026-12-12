@@ -12,7 +12,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -132,13 +132,13 @@ func runDoctor(ctx context.Context, args []string) error {
 		if *jsonMode {
 			return printJSON(struct {
 				api.SystemCapabilities
-				Thinking        wire.ThinkingStatus         `json:"thinking"`
-				Memory          core.MemoryProcessingStatus `json:"memory"`
-				Workstation     wire.WorkstationStatus      `json:"workstation"`
-				PackageTools    []skills.ServerReport       `json:"package_tools"`
-				PackageTriggers []skills.TriggerReport      `json:"package_triggers"`
-				Review          wire.ReviewStatus           `json:"review"`
-				RetiredStorage  []wire.RetiredDir           `json:"retired_storage"`
+				Thinking        wire.ThinkingStatus           `json:"thinking"`
+				Memory          domain.MemoryProcessingStatus `json:"memory"`
+				Workstation     wire.WorkstationStatus        `json:"workstation"`
+				PackageTools    []skills.ServerReport         `json:"package_tools"`
+				PackageTriggers []skills.TriggerReport        `json:"package_triggers"`
+				Review          wire.ReviewStatus             `json:"review"`
+				RetiredStorage  []wire.RetiredDir             `json:"retired_storage"`
 			}{snapshot, thinking, memoryStatus, workstation, packageTools, packageTriggers, reviewStatus, retired})
 		}
 		fmt.Println(renderDoctorSummary(snapshot, container.Config().ConfigPath))

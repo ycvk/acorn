@@ -63,6 +63,9 @@ type EventRecord struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// EventModelUsage is the event of one model call's provider-reported usage.
+const EventModelUsage = "model.usage"
+
 type SessionRecord struct {
 	SessionID string    `json:"session_id"`
 	Title     string    `json:"title,omitempty"`
@@ -146,4 +149,19 @@ type ExecuteRequest struct {
 	Created bool
 	// Wake says what woke this run; empty means an owner message.
 	Wake string
+}
+
+type CommitmentWake struct {
+	Occurrence CommitmentOccurrence
+	Next       time.Time
+}
+
+type CommitmentOccurrence struct {
+	ID               int64     `json:"id"`
+	CommitmentID     int64     `json:"commitment_id"`
+	DueAt            time.Time `json:"due_at"`
+	State            string    `json:"state"`
+	RunID            string    `json:"run_id,omitempty"`
+	EvidenceSourceID string    `json:"evidence_source_id,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }

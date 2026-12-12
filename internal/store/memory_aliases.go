@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 const memoryAliasSchema = `
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS memory_entity_aliases (
 CREATE INDEX IF NOT EXISTS idx_memory_entity_aliases_name ON memory_entity_aliases(alias,scope,canonical);
 `
 
-func validateMemoryAliases(record *core.MemoryRecord, aliases []core.MemoryEntityAlias) error {
+func validateMemoryAliases(record *domain.MemoryRecord, aliases []domain.MemoryEntityAlias) error {
 	for _, a := range aliases {
 		a.Canonical, a.Alias, a.Scope = strings.TrimSpace(a.Canonical), strings.TrimSpace(a.Alias), strings.TrimSpace(a.Scope)
 		if record.Kind != "fact" || a.Canonical == "" || a.Alias == "" || strings.EqualFold(a.Canonical, a.Alias) {
@@ -31,7 +31,7 @@ func validateMemoryAliases(record *core.MemoryRecord, aliases []core.MemoryEntit
 		if !slices.Contains(record.Entities, a.Canonical) || !strings.Contains(a.Quote, a.Canonical) || !strings.Contains(a.Quote, a.Alias) || (a.Scope != "" && !strings.Contains(a.Quote, a.Scope)) {
 			return errors.New("entity alias canonical name, alias and scope must occur in its source quote; canonical name must be an entity")
 		}
-		if !slices.ContainsFunc(record.Evidence, func(e core.MemoryEvidence) bool {
+		if !slices.ContainsFunc(record.Evidence, func(e domain.MemoryEvidence) bool {
 			return e.SourceID == a.SourceID && e.Relation == "supports" && strings.Contains(e.Quote, a.Quote)
 		}) {
 			return fmt.Errorf("entity alias has no supporting quoted evidence: %s", a.Alias)
@@ -43,7 +43,7 @@ func validateMemoryAliases(record *core.MemoryRecord, aliases []core.MemoryEntit
 	return nil
 }
 
-func persistMemoryAliases(ctx context.Context, q memorySQL, record core.MemoryRecord) error {
+func persistMemoryAliases(ctx context.Context, q memorySQL, record domain.MemoryRecord) error {
 	for _, a := range record.Aliases {
 		if _, err := q.ExecContext(ctx, `INSERT INTO memory_entity_aliases(record_id,revision,canonical,alias,scope,source_id,quote) VALUES(?,?,?,?,?,?,?)`, record.ID, record.Revision, a.Canonical, a.Alias, a.Scope, a.SourceID, a.Quote); err != nil {
 			return err
@@ -58,7 +58,7 @@ const memoryAliasQuerySQL = `SELECT DISTINCT a.canonical,a.alias,a.scope,v.valid
 // Explicit identity assertions expand a name only when its identity is unique
 // or the query names a distinguishing scope. Ambiguous names keep their source
 // records available without choosing one person's identity for the caller.
-func (s *Store) expandMemoryAliases(ctx context.Context, q core.MemoryQuery) (core.MemoryQuery, error) {
+func (s *Store) expandMemoryAliases(ctx context.Context, q domain.MemoryQuery) (domain.MemoryQuery, error) {
 	text := q.Query + " " + strings.Join(q.Entities, " ")
 	if strings.TrimSpace(text) == "" {
 		return q, nil
@@ -76,14 +76,14 @@ func (s *Store) expandMemoryAliases(ctx context.Context, q core.MemoryQuery) (co
 	if err != nil {
 		return q, err
 	}
-	byAlias := map[string][]core.MemoryEntityAlias{}
+	byAlias := map[string][]domain.MemoryEntityAlias{}
 	if err := scanRows(rows, func(scan func(...any) error) error {
-		var a core.MemoryEntityAlias
+		var a domain.MemoryEntityAlias
 		var validFrom, validTo string
 		if err := scan(&a.Canonical, &a.Alias, &a.Scope, &validFrom, &validTo); err != nil {
 			return err
 		}
-		record := core.MemoryRecord{State: "current"}
+		record := domain.MemoryRecord{State: "current"}
 		var err error
 		if record.ValidFrom, err = parseOptionalTime(validFrom, "memory valid_from"); err != nil {
 			return err
@@ -91,7 +91,7 @@ func (s *Store) expandMemoryAliases(ctx context.Context, q core.MemoryQuery) (co
 		if record.ValidTo, err = parseOptionalTime(validTo, "memory valid_to"); err != nil {
 			return err
 		}
-		if !memoryRecordMatches(record, core.MemoryQuery{AsOf: q.AsOf}) {
+		if !memoryRecordMatches(record, domain.MemoryQuery{AsOf: q.AsOf}) {
 			return nil
 		}
 		if containsEntityName(text, a.Alias) {

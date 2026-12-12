@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/redact"
 )
 
@@ -38,7 +39,7 @@ func addPortrait(ctx context.Context, tx *sql.Tx) error {
 	}
 	now := formatTimestamp(time.Now())
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO memory_jobs(operation,object_id,version,available_at,created_at)
- SELECT ?,?,'bootstrap',?,? WHERE EXISTS(SELECT 1 FROM memory_sources WHERE speaker='owner' AND kind<>?)`, core.PortraitOperation, core.PortraitObject, now, now, core.MemoryRequestSource)
+ SELECT ?,?,'bootstrap',?,? WHERE EXISTS(SELECT 1 FROM memory_sources WHERE speaker='owner' AND kind<>?)`, domain.PortraitOperation, domain.PortraitObject, now, now, domain.MemoryRequestSource)
 	return err
 }
 
@@ -46,16 +47,16 @@ func addPortrait(ctx context.Context, tx *sql.Tx) error {
 // read its source without the fragment.
 const portraitLineVisible = `NOT EXISTS(SELECT 1 FROM portrait_line_sources s JOIN memory_exclusions x ON x.source_id=s.source_id WHERE s.line_id=l.id AND (x.quote='' OR x.epoch>l.epoch))`
 
-func (s *Store) Portrait(ctx context.Context) ([]core.PortraitLine, error) {
+func (s *Store) Portrait(ctx context.Context) ([]domain.PortraitLine, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT l.id,l.content,l.state,l.created_at,l.removed_at,
  (SELECT json_group_array(s.source_id) FROM (SELECT source_id FROM portrait_line_sources WHERE line_id=l.id ORDER BY rowid) s)
  FROM portrait_lines l WHERE `+portraitLineVisible+` ORDER BY l.state='removed',l.position,l.id`)
 	if err != nil {
 		return nil, err
 	}
-	var lines []core.PortraitLine
+	var lines []domain.PortraitLine
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var line core.PortraitLine
+		var line domain.PortraitLine
 		var created, removed, sources string
 		if err := scan(&line.ID, &line.Content, &line.State, &created, &removed, &sources); err != nil {
 			return err
@@ -77,12 +78,12 @@ func (s *Store) Portrait(ctx context.Context) ([]core.PortraitLine, error) {
 }
 
 func (s *Store) QueuePortrait(ctx context.Context, version string, now time.Time) error {
-	return enqueueMemoryJob(ctx, s.db, core.PortraitOperation, core.PortraitObject, version, now)
+	return enqueueMemoryJob(ctx, s.db, domain.PortraitOperation, domain.PortraitObject, version, now)
 }
 
 func (s *Store) PortraitRefreshedAt(ctx context.Context) (time.Time, error) {
 	var at string
-	if err := s.read.QueryRowContext(ctx, `SELECT COALESCE(MAX(completed_at),'') FROM memory_jobs WHERE operation=? AND state='done'`, core.PortraitOperation).Scan(&at); err != nil {
+	if err := s.read.QueryRowContext(ctx, `SELECT COALESCE(MAX(completed_at),'') FROM memory_jobs WHERE operation=? AND state='done'`, domain.PortraitOperation).Scan(&at); err != nil {
 		return time.Time{}, err
 	}
 	return parseOptionalTime(at, "memory_jobs.completed_at")
@@ -93,11 +94,11 @@ func (s *Store) PortraitRefreshedAt(ctx context.Context) (time.Time, error) {
 // queued after this one, as by the owner withdrawing a memory while this one
 // ran, means it read what has since changed: it finishes without writing,
 // and the later refresh writes the portrait.
-func (s *Store) CommitPortrait(ctx context.Context, m core.PortraitMutation) error {
+func (s *Store) CommitPortrait(ctx context.Context, m domain.PortraitMutation) error {
 	if m.Now.IsZero() {
 		return errors.New("portrait mutation requires now")
 	}
-	if m.Lease.Operation != core.PortraitOperation {
+	if m.Lease.Operation != domain.PortraitOperation {
 		return fmt.Errorf("portrait mutation lease is a %q job", m.Lease.Operation)
 	}
 	return s.memoryTransaction(ctx, func(tx *sql.Tx) error {
@@ -105,7 +106,7 @@ func (s *Store) CommitPortrait(ctx context.Context, m core.PortraitMutation) err
 			return err
 		}
 		var later int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_jobs WHERE operation=? AND state='pending' AND id>?`, core.PortraitOperation, m.Lease.ID).Scan(&later); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_jobs WHERE operation=? AND state='pending' AND id>?`, domain.PortraitOperation, m.Lease.ID).Scan(&later); err != nil {
 			return err
 		}
 		if later > 0 {
@@ -123,7 +124,7 @@ func (s *Store) CommitPortrait(ctx context.Context, m core.PortraitMutation) err
 				return fmt.Errorf("portrait line %d is empty", i+1)
 			}
 			if spans := redact.Find(content); len(spans) > 0 {
-				return fmt.Errorf("%w: %s in portrait line %d", core.ErrMemoryCredential, spans[0].Kind, i+1)
+				return fmt.Errorf("%w: %s in portrait line %d", domain.ErrMemoryCredential, spans[0].Kind, i+1)
 			}
 			if len(line.SourceIDs) == 0 {
 				return fmt.Errorf("portrait line %d cites no source", i+1)
@@ -161,7 +162,7 @@ func (s *Store) RemovePortraitLine(ctx context.Context, id int64, now time.Time)
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: %d", core.ErrPortraitLineNotFound, id)
+		return fmt.Errorf("%w: %d", domain.ErrPortraitLineNotFound, id)
 	}
 	return nil
 }
@@ -171,7 +172,7 @@ func (s *Store) OwnerMemorySources(ctx context.Context, since time.Time, limit i
 		return nil, fmt.Errorf("owner memory sources limit %d must be positive", limit)
 	}
 	rows, err := s.read.QueryContext(ctx, `SELECT m.id FROM memory_sources m WHERE m.speaker='owner' AND m.kind<>? AND m.recorded_at>=?
- AND NOT EXISTS(SELECT 1 FROM memory_exclusions x WHERE x.source_id=m.id AND x.quote='') ORDER BY m.recorded_at DESC,m.id LIMIT ?`, core.MemoryRequestSource, formatTimestamp(since), limit)
+ AND NOT EXISTS(SELECT 1 FROM memory_exclusions x WHERE x.source_id=m.id AND x.quote='') ORDER BY m.recorded_at DESC,m.id LIMIT ?`, domain.MemoryRequestSource, formatTimestamp(since), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +187,7 @@ func (s *Store) OwnerMemorySources(ctx context.Context, since time.Time, limit i
 // withdrawn memory r and queues a refresh without them, or, with no such
 // line, one that overtakes a refresh running now. Lines the owner removed
 // stay removed.
-func withdrawPortraitLines(ctx context.Context, tx *sql.Tx, r core.MemoryRecord, now time.Time) error {
+func withdrawPortraitLines(ctx context.Context, tx *sql.Tx, r domain.MemoryRecord, now time.Time) error {
 	sources, err := json.Marshal(r.SourceIDs)
 	if err != nil {
 		return err
@@ -212,10 +213,10 @@ func withdrawPortraitLines(ctx context.Context, tx *sql.Tx, r core.MemoryRecord,
 		// A refresh running now may have read the memory; the one queued
 		// here overtakes it.
 		var running int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_jobs WHERE operation=? AND state='running'`, core.PortraitOperation).Scan(&running); err != nil || running == 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_jobs WHERE operation=? AND state='running'`, domain.PortraitOperation).Scan(&running); err != nil || running == 0 {
 			return err
 		}
-		return enqueueMemoryJob(ctx, tx, core.PortraitOperation, core.PortraitObject, version, now)
+		return enqueueMemoryJob(ctx, tx, domain.PortraitOperation, domain.PortraitObject, version, now)
 	}
 	ids, err := json.Marshal(lines)
 	if err != nil {
@@ -227,7 +228,7 @@ func withdrawPortraitLines(ctx context.Context, tx *sql.Tx, r core.MemoryRecord,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM portrait_lines WHERE id IN(SELECT value FROM json_each(?))`, string(ids)); err != nil {
 		return err
 	}
-	return enqueueMemoryJob(ctx, tx, core.PortraitOperation, core.PortraitObject, version, now)
+	return enqueueMemoryJob(ctx, tx, domain.PortraitOperation, domain.PortraitObject, version, now)
 }
 
 // forgetPortrait deletes the lines, removed ones included, that cite a source
@@ -247,5 +248,5 @@ func forgetPortrait(ctx context.Context, tx *sql.Tx, epoch int64, now time.Time)
 	if shown == 0 {
 		return nil
 	}
-	return enqueueMemoryJob(ctx, tx, core.PortraitOperation, core.PortraitObject, fmt.Sprintf("forget:%d", epoch), now)
+	return enqueueMemoryJob(ctx, tx, domain.PortraitOperation, domain.PortraitObject, fmt.Sprintf("forget:%d", epoch), now)
 }

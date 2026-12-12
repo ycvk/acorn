@@ -8,18 +8,19 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // storyMessagesFake has story 41, which the newest briefing listed under
 // briefed, and records the messages sent from it in thread_story.
 type storyMessagesFake struct {
 	briefed string
-	writes  []core.StoryMessageWrite
-	pieces  []core.StoryPieceWrite
+	writes  []domain.StoryMessageWrite
+	pieces  []domain.StoryPieceWrite
 	busy    bool
 }
 
-func (f *storyMessagesFake) WriteStoryPiece(_ context.Context, in core.StoryPieceWrite) (core.SessionMessageRecord, error) {
+func (f *storyMessagesFake) WriteStoryPiece(_ context.Context, in domain.StoryPieceWrite) (core.SessionMessageRecord, error) {
 	if f.busy {
 		return core.SessionMessageRecord{}, fmt.Errorf("%w: thread_story", core.ErrThreadBusy)
 	}
@@ -39,7 +40,7 @@ func TestAStoryPieceStartsAWokenRunInTheStorysConversation(t *testing.T) {
 	if err != nil || run.ThreadID != "thread_story" {
 		t.Fatalf("piece run = %+v, %v", run, err)
 	}
-	want := core.StoryPieceWrite{Text: "[piece 2026-10-11] 菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: core.SnapshotOf(storyFixture)}
+	want := domain.StoryPieceWrite{Text: "[piece 2026-10-11] 菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: domain.SnapshotOf(storyFixture)}
 	if got := stories.pieces[0]; got.NewThreadID == "" || got.Text != want.Text || got.Title != want.Title || !reflect.DeepEqual(got.Story, want.Story) {
 		t.Fatalf("piece write = %+v", got)
 	}
@@ -47,7 +48,7 @@ func TestAStoryPieceStartsAWokenRunInTheStorysConversation(t *testing.T) {
 		t.Fatalf("piece run request = %+v", req)
 	}
 
-	if _, err := runs.StartStoryPiece(context.Background(), 7, "2026-10-11"); !errors.Is(err, core.ErrNewsStoryNotFound) {
+	if _, err := runs.StartStoryPiece(context.Background(), 7, "2026-10-11"); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("a piece about a pruned story err = %v", err)
 	}
 	stories.busy = true
@@ -59,13 +60,13 @@ func TestAStoryPieceStartsAWokenRunInTheStorysConversation(t *testing.T) {
 	}
 }
 
-var storyFixture = core.NewsStory{ID: 41, Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点", Items: []core.NewsStoryItem{
-	{WatchItem: core.WatchItem{Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", SeenAt: nowTestTime}, Source: "BBC 中文"},
+var storyFixture = domain.NewsStory{ID: 41, Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点", Items: []domain.NewsStoryItem{
+	{WatchItem: domain.WatchItem{Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", SeenAt: nowTestTime}, Source: "BBC 中文"},
 }}
 
-func (f *storyMessagesFake) NewsStory(_ context.Context, id int64) (core.NewsStory, error) {
+func (f *storyMessagesFake) NewsStory(_ context.Context, id int64) (domain.NewsStory, error) {
 	if id != storyFixture.ID {
-		return core.NewsStory{}, fmt.Errorf("%w: %d", core.ErrNewsStoryNotFound, id)
+		return domain.NewsStory{}, fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, id)
 	}
 	return storyFixture, nil
 }
@@ -74,7 +75,7 @@ func (f *storyMessagesFake) BriefingStoryTitle(context.Context, int64) (string, 
 	return f.briefed, nil
 }
 
-func (f *storyMessagesFake) SendStoryMessage(_ context.Context, in core.StoryMessageWrite) (core.SessionMessageRecord, error) {
+func (f *storyMessagesFake) SendStoryMessage(_ context.Context, in domain.StoryMessageWrite) (core.SessionMessageRecord, error) {
 	if f.busy {
 		return core.SessionMessageRecord{}, fmt.Errorf("%w: thread_story", core.ErrThreadBusy)
 	}
@@ -93,13 +94,13 @@ func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
 	// card, else the story's own.
 	for _, tc := range []struct {
 		briefed string
-		intent  core.StoryIntent
+		intent  domain.StoryIntent
 		title   string
 		text    string
 	}{
-		{"菲律宾央行意外加息", core.StoryDiscuss, "菲律宾央行意外加息", "展开讲讲：菲律宾央行意外加息"},
-		{"菲律宾央行意外加息", core.StoryFollow, "菲律宾央行意外加息", "持续跟进：菲律宾央行意外加息"},
-		{"", core.StoryDiscuss, "菲律宾央行加息", "展开讲讲：菲律宾央行加息"},
+		{"菲律宾央行意外加息", domain.StoryDiscuss, "菲律宾央行意外加息", "展开讲讲：菲律宾央行意外加息"},
+		{"菲律宾央行意外加息", domain.StoryFollow, "菲律宾央行意外加息", "持续跟进：菲律宾央行意外加息"},
+		{"", domain.StoryDiscuss, "菲律宾央行加息", "展开讲讲：菲律宾央行加息"},
 	} {
 		stub.run = Run{}
 		stories.briefed = tc.briefed
@@ -114,7 +115,7 @@ func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
 			t.Fatalf("%s started a run in %q", tc.intent, stub.createRunThreadID)
 		}
 		write := stories.writes[len(stories.writes)-1]
-		if write.Intent != tc.intent || write.Text != tc.text || write.Title != tc.title || write.NewThreadID == "" || write.ClientID != "ask-1" || !reflect.DeepEqual(write.Story, core.SnapshotOf(storyFixture)) {
+		if write.Intent != tc.intent || write.Text != tc.text || write.Title != tc.title || write.NewThreadID == "" || write.ClientID != "ask-1" || !reflect.DeepEqual(write.Story, domain.SnapshotOf(storyFixture)) {
 			t.Fatalf("%s wrote %+v", tc.intent, write)
 		}
 	}
@@ -122,13 +123,13 @@ func TestStoryMessagesStartARunInTheStorysConversation(t *testing.T) {
 	stories.busy = true
 	for _, tc := range []struct {
 		story    int64
-		intent   core.StoryIntent
+		intent   domain.StoryIntent
 		clientID string
 		want     error
 	}{
-		{41, core.StoryFollow, "ask-2", core.ErrThreadBusy},
-		{7, core.StoryDiscuss, "ask-2", core.ErrNewsStoryNotFound},
-		{41, core.StoryDiscuss, "", ErrInvalidRequest},
+		{41, domain.StoryFollow, "ask-2", core.ErrThreadBusy},
+		{7, domain.StoryDiscuss, "ask-2", domain.ErrNewsStoryNotFound},
+		{41, domain.StoryDiscuss, "", ErrInvalidRequest},
 	} {
 		if _, err := runs.SendStoryMessage(ctx, tc.story, tc.intent, tc.clientID); !errors.Is(err, tc.want) {
 			t.Errorf("%s story %d under %q: err = %v, want %v", tc.intent, tc.story, tc.clientID, err, tc.want)

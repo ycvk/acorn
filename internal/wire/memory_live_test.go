@@ -10,7 +10,8 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // TestMemoryLiveRuntime uses the real primary model against an isolated store,
@@ -99,7 +100,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 		t.Fatal("forget acknowledgement repeated excluded text")
 	}
 	drain()
-	visible, err := c.store.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "history", Limit: 1000})
+	visible, err := c.store.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "history", Limit: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 	}
 	wait(night.RunID)
 	now := time.Now().UTC()
-	commitment, err := c.store.AddCommitment(ctx, core.Commitment{Content: "隔离验收任务：调用 knowledge_list 检查知识库，调用成功即完成本任务；随后用 settle done 完成本次 occurrence，引用该成功工具结果。不要推送。", SessionID: thread, WakeAt: now, CreatedAt: now})
+	commitment, err := c.store.AddCommitment(ctx, domain.Commitment{Content: "隔离验收任务：调用 knowledge_list 检查知识库，调用成功即完成本任务；随后用 settle done 完成本次 occurrence，引用该成功工具结果。不要推送。", SessionID: thread, WakeAt: now, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}

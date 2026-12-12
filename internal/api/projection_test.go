@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Every pending action kind reaches the interface as <kind>.pending and
@@ -52,7 +53,7 @@ func TestProjectViewShownEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("project view.shown: %v", err)
 	}
-	got := shown.Data.(core.ViewShownData).View
+	got := shown.Data.(domain.ViewShownData).View
 	if got.ID != "view_1" || got.Catalog != "acorn.views.v1" || string(got.Components) != `[{"component":"Text","id":"root","text":"五个版本"}]` || string(got.Data) != `{}` || got.CreatedAt.IsZero() {
 		t.Fatalf("view = %+v (components %s)", got, got.Components)
 	}

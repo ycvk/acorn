@@ -1,7 +1,7 @@
 package api
 
 import (
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // Services is the set of services an interface calls to work with threads,

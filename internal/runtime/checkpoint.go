@@ -6,13 +6,14 @@ import (
 	"fmt"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // Checkpoints carry the visibility version of their model input. A changed
 // exclusion version requires a fresh run from filtered persisted history.
 type storeCheckpointStore struct {
 	store      core.SessionStore
-	memory     core.MemoryStore
+	memory     domain.MemoryStore
 	visibility *runMemory
 }
 type memoryCheckpoint struct {

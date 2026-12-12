@@ -10,26 +10,27 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // briefedNewsStory sorts one BBC item into a story and records a succeeded
 // briefing in the Briefings thread that picked it. The source is not
 // checked again within the test.
-func briefedNewsStory(t *testing.T, c *Container, at time.Time) core.NewsStory {
+func briefedNewsStory(t *testing.T, c *Container, at time.Time) domain.NewsStory {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := c.store.SaveNewsSection(ctx, core.NewsSection{Name: "国际", UpdatedAt: at}); err != nil {
+	if _, err := c.store.SaveNewsSection(ctx, domain.NewsSection{Name: "国际", UpdatedAt: at}); err != nil {
 		t.Fatal(err)
 	}
 	later := at.Add(30 * 24 * time.Hour)
-	bbc, err := c.store.AddWatch(ctx, core.Watch{Name: "BBC 中文", Kind: core.WatchRSS, Target: "https://bbc.test/rss", Mode: core.WatchModeNews, Section: "国际",
-		Interval: time.Hour, Status: core.WatchActive, NextCheckAt: later, CreatedAt: at})
+	bbc, err := c.store.AddWatch(ctx, domain.Watch{Name: "BBC 中文", Kind: domain.WatchRSS, Target: "https://bbc.test/rss", Mode: domain.WatchModeNews, Section: "国际",
+		Interval: time.Hour, Status: domain.WatchActive, NextCheckAt: later, CreatedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, err := c.store.RecordWatchCheck(ctx, bbc, core.WatchCheck{At: at, NextCheckAt: later, Status: core.WatchActive, Items: []core.WatchItem{
-		{WatchID: bbc.ID, Key: "b1", Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", Status: core.WatchItemPending, SeenAt: at, PublishedAt: at},
+	items, err := c.store.RecordWatchCheck(ctx, bbc, domain.WatchCheck{At: at, NextCheckAt: later, Status: domain.WatchActive, Items: []domain.WatchItem{
+		{WatchID: bbc.ID, Key: "b1", Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", Status: domain.WatchItemPending, SeenAt: at, PublishedAt: at},
 	}})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("record items = %+v, %v", items, err)
@@ -38,13 +39,13 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) core.NewsStory {
 	if err != nil || len(batch.Items) != 1 {
 		t.Fatalf("claim = %+v, %v", batch, err)
 	}
-	if err := c.store.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{At: at,
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点"}},
-		Scores:  []core.NewsItemScore{{ItemID: items[0].ID, Score: 4, Story: "n1"}},
+	if err := c.store.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{At: at,
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点"}},
+		Scores:  []domain.NewsItemScore{{ItemID: items[0].ID, Score: 4, Story: "n1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	stories, err := c.store.SearchNewsStories(ctx, core.NewsQuery{Since: at.Add(-time.Hour), Limit: 5})
+	stories, err := c.store.SearchNewsStories(ctx, domain.NewsQuery{Since: at.Add(-time.Hour), Limit: 5})
 	if err != nil || len(stories) != 1 {
 		t.Fatalf("stories = %+v, %v", stories, err)
 	}
@@ -67,7 +68,7 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) core.NewsStory {
 	if err := c.store.SetRoutineRun(ctx, "briefing", slot, briefings.ID, "run_briefing"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.store.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_briefing", BriefedAt: at, Stories: []core.BriefingStory{
+	if err := c.store.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_briefing", BriefedAt: at, Stories: []domain.BriefingStory{
 		{StoryID: story.ID, Section: "国际", Title: "菲律宾央行意外加息", Summary: "加息 25 个基点。", URL: "https://bbc.test/b1", Sources: []int64{bbc.ID}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func briefedNewsStory(t *testing.T, c *Container, at time.Time) core.NewsStory {
 }
 
 // sendStoryMessage sends the owner's first ask about a story under clientID.
-func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent core.StoryIntent, clientID string) *api.StoryMessageResult {
+func sendStoryMessage(t *testing.T, c *Container, storyID int64, intent domain.StoryIntent, clientID string) *api.StoryMessageResult {
 	t.Helper()
 	sent, err := c.Services().Runs.SendStoryMessage(context.Background(), storyID, intent, clientID)
 	if err != nil {
@@ -120,7 +121,7 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 
 	provider.add(textReply("菲律宾央行意外加息 25 个基点，为压住通胀。[BBC](https://bbc.test/b1)"))
 	before := provider.requestCount()
-	discussed := sendStoryMessage(t, c, story.ID, core.StoryDiscuss, "ask-discuss")
+	discussed := sendStoryMessage(t, c, story.ID, domain.StoryDiscuss, "ask-discuss")
 	run := waitNewRun(t, c, discussed.ThreadID, "")
 	text := requestText(provider.request(before))
 	for _, part := range []string{"展开讲讲：菲律宾央行意外加息", "[Sent from a story on the briefing card: the owner asks you to explain it", snapshot, "https://bbc.test/b1"} {
@@ -140,7 +141,7 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 		textReply("好的，之后每天看有没有新进展。"),
 	)
 	before = provider.requestCount()
-	followed := sendStoryMessage(t, c, story.ID, core.StoryFollow, "ask-follow")
+	followed := sendStoryMessage(t, c, story.ID, domain.StoryFollow, "ask-follow")
 	if followed.ThreadID != discussed.ThreadID || followed.Text != "持续跟进：菲律宾央行意外加息" {
 		t.Fatalf("follow response = %+v", followed)
 	}

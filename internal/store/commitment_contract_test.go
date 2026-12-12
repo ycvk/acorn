@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestCommitmentClaimOnceAndRetainOccurrence(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	now := memoryTestNow
-	rule, err := s.AddCommitment(ctx, core.Commitment{Content: "看论文", State: "scheduled", WakeAt: now, CreatedAt: now, Recurrence: "0 9 * * *"})
+	rule, err := s.AddCommitment(ctx, domain.Commitment{Content: "看论文", State: "scheduled", WakeAt: now, CreatedAt: now, Recurrence: "0 9 * * *"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestCommitmentClaimOnceAndRetainOccurrence(t *testing.T) {
 			defer mu.Unlock()
 			if err == nil {
 				claims = append(claims, occ)
-			} else if !errors.Is(err, core.ErrCommitmentNotDue) {
+			} else if !errors.Is(err, domain.ErrCommitmentNotDue) {
 				t.Errorf("claim: %v", err)
 			}
 		})
@@ -49,7 +50,7 @@ func TestCommitmentClaimOnceAndRetainOccurrence(t *testing.T) {
 		t.Fatalf("occurrences=%+v %v", due, err)
 	}
 	evidence := seedMemorySource(t, s, "owner:done", "owner", "论文已读完")
-	if err := s.SettleCommitment(ctx, core.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: claims[0].ID, Action: "done", SourceID: evidence.ID, Now: now}); err != nil {
+	if err := s.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: claims[0].ID, Action: "done", SourceID: evidence.ID, Now: now}); err != nil {
 		t.Fatal(err)
 	}
 	due, err = s.ListDueOccurrences(ctx)
@@ -66,7 +67,7 @@ func TestCommitmentRetryAndCompletionEvidence(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	now := memoryTestNow
-	rule, err := s.AddCommitment(ctx, core.Commitment{Content: "看论文", State: "scheduled", WakeAt: now, CreatedAt: now})
+	rule, err := s.AddCommitment(ctx, domain.Commitment{Content: "看论文", State: "scheduled", WakeAt: now, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestCommitmentRetryAndCompletionEvidence(t *testing.T) {
 	if err := s.RetryCommitment(ctx, first, now.Add(5*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClaimCommitment(ctx, rule.ID, now); !errors.Is(err, core.ErrCommitmentNotDue) {
+	if _, err := s.ClaimCommitment(ctx, rule.ID, now); !errors.Is(err, domain.ErrCommitmentNotDue) {
 		t.Fatalf("early claim: %v", err)
 	}
 	second, err := s.ClaimCommitment(ctx, rule.ID, now.Add(5*time.Minute))
@@ -87,11 +88,11 @@ func TestCommitmentRetryAndCompletionEvidence(t *testing.T) {
 	if err := s.StartCommitmentOccurrence(ctx, second, "wake_run", time.Time{}, now.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SettleCommitment(ctx, core.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: second.ID, Action: "done", Now: now}); err == nil {
+	if err := s.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: second.ID, Action: "done", Now: now}); err == nil {
 		t.Fatal("completion without evidence accepted")
 	}
 	guessed := seedMemorySource(t, s, "assistant:done", "assistant", "应该完成了")
-	if err := s.SettleCommitment(ctx, core.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: second.ID, Action: "done", SourceID: guessed.ID, Now: now}); err == nil {
+	if err := s.SettleCommitment(ctx, domain.CommitmentSettlement{CommitmentID: rule.ID, OccurrenceID: second.ID, Action: "done", SourceID: guessed.ID, Now: now}); err == nil {
 		t.Fatal("assistant guess accepted as outcome")
 	}
 }
@@ -99,7 +100,7 @@ func TestCommitmentRetryAndCompletionEvidence(t *testing.T) {
 func TestCommitmentClaimRecoveryFencesLateStarter(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	c, err := s.AddCommitment(ctx, core.Commitment{Content: "提醒", WakeAt: memoryTestNow, CreatedAt: memoryTestNow})
+	c, err := s.AddCommitment(ctx, domain.Commitment{Content: "提醒", WakeAt: memoryTestNow, CreatedAt: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestCommitmentClaimRecoveryFencesLateStarter(t *testing.T) {
 	if err := s.RecoverCommitmentClaims(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StartCommitmentOccurrence(ctx, old, "late-run", time.Time{}, now); !errors.Is(err, core.ErrCommitmentNotDue) {
+	if err := s.StartCommitmentOccurrence(ctx, old, "late-run", time.Time{}, now); !errors.Is(err, domain.ErrCommitmentNotDue) {
 		t.Fatalf("late starter: %v", err)
 	}
 	next, err := s.ClaimCommitment(ctx, c.ID, now)

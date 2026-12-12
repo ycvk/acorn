@@ -9,7 +9,7 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -50,7 +50,7 @@ func TestGoalStartsAndEndsTheConversationsGoal(t *testing.T) {
 		}
 	}
 	started, err := call(`{"action":"start","objective":"把这本书下完并整理进知识库"}`)
-	if err != nil || started.State != core.GoalActive || started.MaxRuns != 10 || started.Runs != 0 {
+	if err != nil || started.State != domain.GoalActive || started.MaxRuns != 10 || started.Runs != 0 {
 		t.Fatalf("start = %+v, %v", started, err)
 	}
 	if _, err := call(`{"action":"start","objective":"另一个"}`); err == nil || !strings.Contains(err.Error(), "already has goal #1 (把这本书下完并整理进知识库)") {
@@ -64,7 +64,7 @@ func TestGoalStartsAndEndsTheConversationsGoal(t *testing.T) {
 		t.Fatalf("blocked without a result err = %v", err)
 	}
 	ended, err := call(`{"action":"blocked","result":"需要你登录图书馆账号"}`)
-	if err != nil || ended.State != core.GoalBlocked {
+	if err != nil || ended.State != domain.GoalBlocked {
 		t.Fatalf("blocked = %+v, %v", ended, err)
 	}
 	pending, err := db.UnannouncedGoals(context.Background())

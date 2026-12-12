@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -34,11 +35,11 @@ func TestTheOwnerSeesThePortraitWithItsEvidenceAndRemovesALine(t *testing.T) {
 	if err := db.QueuePortrait(ctx, "day:2026-11-05", now); err != nil {
 		t.Fatal(err)
 	}
-	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, core.PortraitOperation)
+	job, err := db.ClaimMemoryJob(ctx, now, time.Minute, domain.PortraitOperation)
 	if err != nil || job == nil {
 		t.Fatalf("claim = %+v, %v", job, err)
 	}
-	if err := db.CommitPortrait(ctx, core.PortraitMutation{Lease: *job, Now: now, Lines: []core.PortraitDraft{
+	if err := db.CommitPortrait(ctx, domain.PortraitMutation{Lease: *job, Now: now, Lines: []domain.PortraitDraft{
 		{Content: "在用 Go 写个人 agent Acorn", SourceIDs: []string{"owner:a"}},
 		{Content: "关注 AI 公司动态", SourceIDs: []string{"owner:b", "owner:a"}},
 	}}); err != nil {
@@ -67,7 +68,7 @@ func TestTheOwnerSeesThePortraitWithItsEvidenceAndRemovesALine(t *testing.T) {
 	if err := portrait.Remove(ctx, got.Lines[0].ID); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	if err := portrait.Remove(ctx, got.Lines[0].ID); !errors.Is(err, core.ErrPortraitLineNotFound) {
+	if err := portrait.Remove(ctx, got.Lines[0].ID); !errors.Is(err, domain.ErrPortraitLineNotFound) {
 		t.Fatalf("second remove err = %v", err)
 	}
 	if got, err = portrait.Get(ctx); err != nil || len(got.Lines) != 1 || got.Lines[0].Content != "关注 AI 公司动态" {

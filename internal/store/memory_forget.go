@@ -12,9 +12,10 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-func (s *Store) ForgetMemory(ctx context.Context, request core.MemoryForget) (core.MemoryForgotten, error) {
+func (s *Store) ForgetMemory(ctx context.Context, request domain.MemoryForget) (core.MemoryForgotten, error) {
 	var forgotten core.MemoryForgotten
 	if err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -41,7 +42,7 @@ func (s *Store) ForgetMemory(ctx context.Context, request core.MemoryForget) (co
 // forgetMemory excludes the requested records and sources and everything
 // derived from them in one transaction, and reports the records and sources
 // this request excluded.
-func forgetMemory(ctx context.Context, tx *sql.Tx, request core.MemoryForget) (core.MemoryForgotten, error) {
+func forgetMemory(ctx context.Context, tx *sql.Tx, request domain.MemoryForget) (core.MemoryForgotten, error) {
 	var forgotten core.MemoryForgotten
 	if request.Now.IsZero() || request.Reason == "" || request.RequestSourceID == "" || (len(request.RecordIDs) == 0 && len(request.SourceIDs) == 0) {
 		return forgotten, errors.New("forget requires owner source, reason, now and targets")
@@ -68,7 +69,7 @@ func forgetMemory(ctx context.Context, tx *sql.Tx, request core.MemoryForget) (c
 			return forgotten, err
 		}
 		if known == 0 {
-			return forgotten, fmt.Errorf("%w: source %s", core.ErrMemoryNotFound, id)
+			return forgotten, fmt.Errorf("%w: source %s", domain.ErrMemoryNotFound, id)
 		}
 		fragments = append(fragments, core.MemoryExcludedFragment{SourceID: id})
 	}
@@ -122,7 +123,7 @@ func forgetMemory(ctx context.Context, tx *sql.Tx, request core.MemoryForget) (c
 		return forgotten, err
 	}
 	wholly := append([]string{}, request.RecordIDs...)
-	retained := map[string][]core.MemoryEvidence{}
+	retained := map[string][]domain.MemoryEvidence{}
 	for _, id := range cited {
 		if slices.Contains(request.RecordIDs, id) {
 			continue
@@ -131,7 +132,7 @@ func forgetMemory(ctx context.Context, tx *sql.Tx, request core.MemoryForget) (c
 		if err != nil {
 			return forgotten, err
 		}
-		if slices.ContainsFunc(kept, func(e core.MemoryEvidence) bool { return e.Relation == "supports" }) {
+		if slices.ContainsFunc(kept, func(e domain.MemoryEvidence) bool { return e.Relation == "supports" }) {
 			retained[id] = kept
 		} else {
 			wholly = append(wholly, id)
@@ -215,7 +216,7 @@ func forgetMemory(ctx context.Context, tx *sql.Tx, request core.MemoryForget) (c
 	return forgotten, err
 }
 
-func insertMemoryExclusion(ctx context.Context, q memorySQL, f core.MemoryExcludedFragment, r core.MemoryForget, epoch int64) error {
+func insertMemoryExclusion(ctx context.Context, q memorySQL, f core.MemoryExcludedFragment, r domain.MemoryForget, epoch int64) error {
 	_, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO memory_exclusions(epoch,source_id,quote,request_source_id,reason,created_at) VALUES(?,?,?,?,?,?)`, epoch, f.SourceID, f.Quote, r.RequestSourceID, r.Reason, formatTimestamp(r.Now))
 	return err
 }
@@ -295,15 +296,15 @@ func (s *Store) SaveMemorySnapshotRefs(ctx context.Context, hash, runID string, 
 // retainedMemoryEvidence is the evidence of record id's current revision whose
 // source is not excluded, under the fragment rule memoryRevisionVisibility
 // applies.
-func retainedMemoryEvidence(ctx context.Context, q memorySQL, id string) ([]core.MemoryEvidence, error) {
+func retainedMemoryEvidence(ctx context.Context, q memorySQL, id string) ([]domain.MemoryEvidence, error) {
 	rows, err := q.QueryContext(ctx, `SELECT e.source_id,e.quote,e.relation FROM memory_revision_evidence e JOIN memory_records r ON r.id=e.record_id AND r.revision=e.revision
 	 WHERE e.record_id=? AND NOT EXISTS(SELECT 1 FROM memory_exclusions x WHERE x.source_id=e.source_id AND (x.quote='' OR instr(e.quote,x.quote)>0 OR instr(x.quote,e.quote)>0)) ORDER BY e.rowid`, id)
 	if err != nil {
 		return nil, err
 	}
-	kept := []core.MemoryEvidence{}
+	kept := []domain.MemoryEvidence{}
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var e core.MemoryEvidence
+		var e domain.MemoryEvidence
 		if err := scan(&e.SourceID, &e.Quote, &e.Relation); err != nil {
 			return err
 		}
@@ -317,7 +318,7 @@ func retainedMemoryEvidence(ctx context.Context, q memorySQL, id string) ([]core
 // its excluded evidence removed, and marks the insights derived from them for
 // review. A parent is rewritten before its children, so a child's root sources
 // come from the parent's new revision.
-func stripExcludedEvidence(ctx context.Context, q memorySQL, retained map[string][]core.MemoryEvidence, now time.Time) error {
+func stripExcludedEvidence(ctx context.Context, q memorySQL, retained map[string][]domain.MemoryEvidence, now time.Time) error {
 	if len(retained) == 0 {
 		return nil
 	}
@@ -345,7 +346,7 @@ func stripExcludedEvidence(ctx context.Context, q memorySQL, retained map[string
 		}
 		reason := "supporting evidence excluded"
 		if kept, ok := retained[id]; ok {
-			dropped := slices.DeleteFunc(slices.Clone(r.Evidence), func(e core.MemoryEvidence) bool { return slices.Contains(kept, e) })
+			dropped := slices.DeleteFunc(slices.Clone(r.Evidence), func(e domain.MemoryEvidence) bool { return slices.Contains(kept, e) })
 			r.Entities = retainedMemoryEntities(r, kept, dropped)
 			r.Aliases = retainedMemoryAliases(r.Aliases, kept)
 			r.Evidence = kept
@@ -417,9 +418,9 @@ func memoryDerivationOrder(ctx context.Context, q memorySQL, ids []string) ([]st
 
 // retainedMemoryEntities drops the entities that only the dropped evidence
 // names; the content or the kept evidence vouches for the rest.
-func retainedMemoryEntities(r core.MemoryRecord, kept, dropped []core.MemoryEvidence) []string {
-	named := func(entity string, evidence []core.MemoryEvidence) bool {
-		return slices.ContainsFunc(evidence, func(e core.MemoryEvidence) bool { return strings.Contains(e.Quote, entity) })
+func retainedMemoryEntities(r domain.MemoryRecord, kept, dropped []domain.MemoryEvidence) []string {
+	named := func(entity string, evidence []domain.MemoryEvidence) bool {
+		return slices.ContainsFunc(evidence, func(e domain.MemoryEvidence) bool { return strings.Contains(e.Quote, entity) })
 	}
 	return slices.DeleteFunc(slices.Clone(r.Entities), func(entity string) bool {
 		return named(entity, dropped) && !named(entity, kept) && !strings.Contains(r.Content, entity)
@@ -428,9 +429,9 @@ func retainedMemoryEntities(r core.MemoryRecord, kept, dropped []core.MemoryEvid
 
 // retainedMemoryAliases keeps the aliases the kept evidence still quotes, the
 // same support validateMemoryAliases demands on write.
-func retainedMemoryAliases(aliases []core.MemoryEntityAlias, kept []core.MemoryEvidence) []core.MemoryEntityAlias {
-	return slices.DeleteFunc(slices.Clone(aliases), func(a core.MemoryEntityAlias) bool {
-		return !slices.ContainsFunc(kept, func(e core.MemoryEvidence) bool {
+func retainedMemoryAliases(aliases []domain.MemoryEntityAlias, kept []domain.MemoryEvidence) []domain.MemoryEntityAlias {
+	return slices.DeleteFunc(slices.Clone(aliases), func(a domain.MemoryEntityAlias) bool {
+		return !slices.ContainsFunc(kept, func(e domain.MemoryEvidence) bool {
 			return e.SourceID == a.SourceID && e.Relation == "supports" && strings.Contains(e.Quote, a.Quote)
 		})
 	})
@@ -438,7 +439,7 @@ func retainedMemoryAliases(aliases []core.MemoryEntityAlias, kept []core.MemoryE
 
 // memoryRecordSources resolves a record's root sources: its evidence sources
 // and the current root sources of its parents.
-func memoryRecordSources(ctx context.Context, q memorySQL, r core.MemoryRecord) ([]string, error) {
+func memoryRecordSources(ctx context.Context, q memorySQL, r domain.MemoryRecord) ([]string, error) {
 	var ids []string
 	for _, e := range r.Evidence {
 		ids = append(ids, e.SourceID)

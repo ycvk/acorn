@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -130,7 +130,7 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	if wakes, err := c.store.CountWakesSince(ctx, time.Time{}); err != nil || wakes != 2 {
 		t.Fatalf("wakes = %d, %v; want the follow-up and the goal run", wakes, err)
 	}
-	if _, err := c.store.ActiveGoal(ctx, thread.ID); err != core.ErrGoalNotFound {
+	if _, err := c.store.ActiveGoal(ctx, thread.ID); err != domain.ErrGoalNotFound {
 		t.Fatalf("active goal after done: %v", err)
 	}
 	if pending, err := c.store.UnannouncedGoals(ctx); err != nil || len(pending) != 0 {

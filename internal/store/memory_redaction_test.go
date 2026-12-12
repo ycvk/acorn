@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/redact"
 )
 
@@ -30,16 +31,16 @@ func TestMemorySourcesAreRedactedOnlyForMemory(t *testing.T) {
 	if err != nil || thread.Content != message.Content {
 		t.Fatalf("thread source=%q %v", thread.Content, err)
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: "owner 的验证码是 482913",
-		Evidence: []core.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 [REDACTED:otp]"}}}, Reason: "owner statement"}}, Now: memoryTestNow}); !errors.Is(err, core.ErrMemoryCredential) {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: "owner 的验证码是 482913",
+		Evidence: []domain.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 [REDACTED:otp]"}}}, Reason: "owner statement"}}, Now: memoryTestNow}); !errors.Is(err, domain.ErrMemoryCredential) {
 		t.Fatalf("credential in content: %v", err)
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: "owner 收到一个验证码",
-		Evidence: []core.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 482913"}}}, Reason: "owner statement"}}, Now: memoryTestNow}); err == nil {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: "owner 收到一个验证码",
+		Evidence: []domain.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 482913"}}}, Reason: "owner statement"}}, Now: memoryTestNow}); err == nil {
 		t.Fatal("evidence quoted the raw code")
 	}
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: "owner 收到一个验证码",
-		Evidence: []core.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 [REDACTED:otp]"}}}, Reason: "owner statement"}}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: "owner 收到一个验证码",
+		Evidence: []domain.MemoryEvidence{{SourceID: id, Quote: "我的验证码是 [REDACTED:otp]"}}}, Reason: "owner statement"}}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestMemorySourcesAreRedactedOnlyForMemory(t *testing.T) {
 	// Forgetting a quote of the redacted text hides the same words, code
 	// included, in the thread.
 	request := seedMemorySource(t, s, "owner:forget-code", "owner", "忘掉验证码")
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(time.Second)}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	want := redact.ExcludedPlaceholder + "，另外我住在杭州"

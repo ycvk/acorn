@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 var _ core.SettingsStore = (*Store)(nil)
@@ -72,13 +73,13 @@ func (s *Store) SaveSettings(ctx context.Context, change core.SettingsChange) (e
 	at := formatTimestamp(change.At)
 	if change.ReleaseMemory {
 		if _, err := tx.ExecContext(ctx, `UPDATE memory_jobs SET available_at = ? WHERE state = 'pending' AND available_at > ? AND error LIKE ?`,
-			at, at, "%"+core.ErrMemoryBudget.Error()+"%"); err != nil {
+			at, at, "%"+domain.ErrMemoryBudget.Error()+"%"); err != nil {
 			return fmt.Errorf("release deferred memory jobs: %w", err)
 		}
 	}
 	if change.ReleaseNews {
 		if _, err := tx.ExecContext(ctx, `UPDATE news_claims SET lease_until = ?, error = '' WHERE error = ? AND lease_until > ?`,
-			at, core.ErrMemoryBudget.Error(), at); err != nil {
+			at, domain.ErrMemoryBudget.Error(), at); err != nil {
 			return fmt.Errorf("release deferred news batches: %w", err)
 		}
 	}

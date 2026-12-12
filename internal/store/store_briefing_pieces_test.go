@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // A briefing's pieces are started and its push is sent once each. A piece
@@ -44,18 +45,18 @@ func TestABriefingPieceIsWrittenInTheStorysConversation(t *testing.T) {
 	if card := storyOnCard(t, s); card.Piece != nil || !reflect.DeepEqual(card.SourceNames, []string{bbc.Name, ft.Name}) {
 		t.Fatalf("a story without a piece = %+v", card)
 	}
-	piece, err := s.WriteStoryPiece(ctx, core.StoryPieceWrite{Text: "[piece 2026-10-03] 菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: core.SnapshotOf(story), NewThreadID: "thread_p"})
+	piece, err := s.WriteStoryPiece(ctx, domain.StoryPieceWrite{Text: "[piece 2026-10-03] 菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: domain.SnapshotOf(story), NewThreadID: "thread_p"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if piece.SessionID != "thread_p" || piece.Role != core.MessageRoleWake || piece.TurnIndex != 1 {
 		t.Fatalf("piece message = %+v", piece)
 	}
-	if messages, err := s.StoryMessages(ctx, "thread_p"); err != nil || len(messages) != 1 || messages[0].Intent != core.StoryPiece || messages[0].Story.ID != story.ID {
+	if messages, err := s.StoryMessages(ctx, "thread_p"); err != nil || len(messages) != 1 || messages[0].Intent != domain.StoryPiece || messages[0].Story.ID != story.ID {
 		t.Fatalf("story messages = %+v, %v", messages, err)
 	}
 	// Before its run starts the piece has nothing to show.
-	if card := storyOnCard(t, s); card.ThreadID != "thread_p" || card.Piece == nil || card.Piece.Status != core.BriefingPieceFailed || card.Piece.RunID != "" {
+	if card := storyOnCard(t, s); card.ThreadID != "thread_p" || card.Piece == nil || card.Piece.Status != domain.BriefingPieceFailed || card.Piece.RunID != "" {
 		t.Fatalf("a piece without a run = %+v, piece %+v", card, card.Piece)
 	}
 	if err := s.CreateRun(ctx, core.RunCreateParams{RunID: "run_p", SessionID: "thread_p", Input: piece.Content}); err != nil {
@@ -64,17 +65,17 @@ func TestABriefingPieceIsWrittenInTheStorysConversation(t *testing.T) {
 	if err := s.BindUserMessageRunIDByID(ctx, piece.ID, "run_p"); err != nil {
 		t.Fatal(err)
 	}
-	if got := storyOnCard(t, s).Piece; got == nil || got.Status != core.BriefingPieceWriting || got.RunID != "run_p" || got.Body != "" {
+	if got := storyOnCard(t, s).Piece; got == nil || got.Status != domain.BriefingPieceWriting || got.RunID != "run_p" || got.Body != "" {
 		t.Fatalf("a piece being written = %+v", got)
 	}
 	// Another piece cannot start while this one is being written.
-	if _, err := s.WriteStoryPiece(ctx, core.StoryPieceWrite{Text: "[piece 2026-10-03] 再写一篇", Title: "菲律宾央行意外加息", Story: core.SnapshotOf(story), NewThreadID: "thread_other"}); !errors.Is(err, core.ErrThreadBusy) {
+	if _, err := s.WriteStoryPiece(ctx, domain.StoryPieceWrite{Text: "[piece 2026-10-03] 再写一篇", Title: "菲律宾央行意外加息", Story: domain.SnapshotOf(story), NewThreadID: "thread_other"}); !errors.Is(err, core.ErrThreadBusy) {
 		t.Fatalf("a piece in a busy conversation err = %v", err)
 	}
 	if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: "run_p", Status: core.RunStatusSucceeded, Output: "## 发生了什么\n加息 25 个基点。\n", Event: "run.completed"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := storyOnCard(t, s).Piece; got == nil || got.Status != core.BriefingPieceReady || got.Body != "## 发生了什么\n加息 25 个基点。" || got.FinishedAt.IsZero() {
+	if got := storyOnCard(t, s).Piece; got == nil || got.Status != domain.BriefingPieceReady || got.Body != "## 发生了什么\n加息 25 个基点。" || got.FinishedAt.IsZero() {
 		t.Fatalf("a finished piece = %+v", got)
 	}
 
@@ -93,7 +94,7 @@ func TestABriefingPieceIsWrittenInTheStorysConversation(t *testing.T) {
 	if got := listed(); !reflect.DeepEqual(got, []string{"thread_b"}) {
 		t.Fatalf("conversations with only a piece are listed: %v", got)
 	}
-	discuss, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: core.SnapshotOf(story), NewThreadID: "thread_unused", ClientID: core.NewActionID()})
+	discuss, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: domain.SnapshotOf(story), NewThreadID: "thread_unused", ClientID: core.NewActionID()})
 	if err != nil || discuss.SessionID != "thread_p" || discuss.Role != "user" {
 		t.Fatalf("the owner's ask after a piece = %+v, %v", discuss, err)
 	}
@@ -101,7 +102,7 @@ func TestABriefingPieceIsWrittenInTheStorysConversation(t *testing.T) {
 		t.Fatalf("conversations after the owner wrote in the story's = %v", got)
 	}
 	// The owner's ask leaves the piece as the briefing's.
-	if got := storyOnCard(t, s).Piece; got == nil || got.Status != core.BriefingPieceReady || got.RunID != "run_p" {
+	if got := storyOnCard(t, s).Piece; got == nil || got.Status != domain.BriefingPieceReady || got.RunID != "run_p" {
 		t.Fatalf("the piece after the owner's ask = %+v", got)
 	}
 
@@ -114,7 +115,7 @@ func TestABriefingPieceIsWrittenInTheStorysConversation(t *testing.T) {
 		if _, err := s.db.ExecContext(ctx, `UPDATE runs SET status = ?, output_text = ? WHERE run_id = 'run_p'`, string(end.status), end.output); err != nil {
 			t.Fatal(err)
 		}
-		if got := storyOnCard(t, s).Piece; got == nil || got.Status != core.BriefingPieceFailed || got.Body != "" {
+		if got := storyOnCard(t, s).Piece; got == nil || got.Status != domain.BriefingPieceFailed || got.Body != "" {
 			t.Fatalf("a piece whose run ended %s with %q = %+v", end.status, end.output, got)
 		}
 	}
@@ -126,7 +127,7 @@ func TestUpgradeTo38MarksRecordedBriefingsDone(t *testing.T) {
 	s, bbc, ft, _ := newsStoryFixture(t)
 	ctx := context.Background()
 	story := pickedStory(t, s, bbc, ft)
-	if _, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: core.SnapshotOf(story), NewThreadID: "thread_s", ClientID: core.NewActionID()}); err != nil {
+	if _, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: domain.SnapshotOf(story), NewThreadID: "thread_s", ClientID: core.NewActionID()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
@@ -144,7 +145,7 @@ func TestUpgradeTo38MarksRecordedBriefingsDone(t *testing.T) {
 	if card := storyOnCard(t, s); card.ThreadID != "thread_s" || card.Title != "菲律宾央行意外加息" {
 		t.Fatalf("the story after the upgrade = %+v", card)
 	}
-	if messages, err := s.StoryMessages(ctx, "thread_s"); err != nil || len(messages) != 1 || messages[0].Intent != core.StoryFollow {
+	if messages, err := s.StoryMessages(ctx, "thread_s"); err != nil || len(messages) != 1 || messages[0].Intent != domain.StoryFollow {
 		t.Fatalf("story messages after the upgrade = %+v, %v", messages, err)
 	}
 }

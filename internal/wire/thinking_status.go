@@ -4,12 +4,13 @@ import (
 	"context"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // ThinkingStatus is an operator diagnostic; it is independent of the mobile API.
 type ThinkingStatus struct {
-	Usage core.UsageReport `json:"usage"`
-	Wakes int              `json:"wakes"`
+	Usage domain.UsageReport `json:"usage"`
+	Wakes int                `json:"wakes"`
 }
 
 func (c *Container) ThinkingStatus(ctx context.Context) (ThinkingStatus, error) {

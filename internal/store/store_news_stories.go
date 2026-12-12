@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // newsStoriesTables are shared with the migration that adds them. A news
@@ -53,13 +53,13 @@ func addNewsStories(ctx context.Context, tx *sql.Tx) error {
 // newsFailedAttempts is how many failed sortings an item gets.
 const newsFailedAttempts = 3
 
-func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Duration, limit int, issues bool) (batch core.NewsBatch, err error) {
+func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Duration, limit int, issues bool) (batch domain.NewsBatch, err error) {
 	if limit <= 0 || lease <= 0 {
-		return core.NewsBatch{}, errors.New("claim news batch: limit and lease must be positive")
+		return domain.NewsBatch{}, errors.New("claim news batch: limit and lease must be positive")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return core.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
 	}
 	defer rollbackOnErr(tx, &err, "claim news batch")
 	rows, err := tx.QueryContext(ctx,
@@ -70,14 +70,14 @@ func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Du
 		 WHERE w.mode = ? AND w.status <> ? AND i.status = ? AND i.seen_at >= ? AND s.item_id IS NULL AND w.issue = ?
 		   AND (c.item_id IS NULL OR c.lease_until <= ?)
 		 ORDER BY i.id LIMIT ?`,
-		string(core.WatchModeNews), string(core.WatchPaused), string(core.WatchItemPending), formatTimestamp(now.Add(-core.NewsRetention)), issues, formatTimestamp(now), limit)
+		string(domain.WatchModeNews), string(domain.WatchPaused), string(domain.WatchItemPending), formatTimestamp(now.Add(-domain.NewsRetention)), issues, formatTimestamp(now), limit)
 	if err != nil {
-		return core.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
 	}
-	var items []core.NewsBatchItem
+	var items []domain.NewsBatchItem
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			it      core.NewsBatchItem
+			it      domain.NewsBatchItem
 			section sql.NullString
 		)
 		err := scanWatchItem(scan, &it.Item, &it.Source, &section, &it.Issue)
@@ -85,10 +85,10 @@ func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Du
 		items = append(items, it)
 		return err
 	}); err != nil {
-		return core.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
 	}
 	if len(items) == 0 {
-		return core.NewsBatch{}, tx.Commit()
+		return domain.NewsBatch{}, tx.Commit()
 	}
 	token := rand.Text()
 	for _, it := range items {
@@ -96,16 +96,16 @@ func (s *Store) ClaimNewsBatch(ctx context.Context, now time.Time, lease time.Du
 			`INSERT INTO news_claims (item_id, token, lease_until, attempts) VALUES (?, ?, ?, 1)
 			 ON CONFLICT(item_id) DO UPDATE SET token = excluded.token, lease_until = excluded.lease_until, attempts = news_claims.attempts + 1, error = ''`,
 			it.Item.ID, token, formatTimestamp(now.Add(lease))); err != nil {
-			return core.NewsBatch{}, fmt.Errorf("claim news item %d: %w", it.Item.ID, err)
+			return domain.NewsBatch{}, fmt.Errorf("claim news item %d: %w", it.Item.ID, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return core.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
+		return domain.NewsBatch{}, fmt.Errorf("claim news batch: %w", err)
 	}
-	return core.NewsBatch{Token: token, Items: items}, nil
+	return domain.NewsBatch{Token: token, Items: items}, nil
 }
 
-func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit core.NewsCommit) (err error) {
+func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit domain.NewsCommit) (err error) {
 	if token == "" || commit.At.IsZero() {
 		return errors.New("commit news batch: token and at are required")
 	}
@@ -119,7 +119,7 @@ func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit core.N
 		return err
 	}
 	if len(claimed) == 0 {
-		return core.ErrNewsLeaseLost
+		return domain.ErrNewsLeaseLost
 	}
 	scored := map[int64]bool{}
 	for _, score := range commit.Scores {
@@ -128,7 +128,7 @@ func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit core.N
 		}
 		if !claimed[score.ItemID] {
 			// The item's lease ran out and another batch claimed it.
-			return fmt.Errorf("%w: item %d is no longer claimed by the batch", core.ErrNewsLeaseLost, score.ItemID)
+			return fmt.Errorf("%w: item %d is no longer claimed by the batch", domain.ErrNewsLeaseLost, score.ItemID)
 		}
 		scored[score.ItemID] = true
 	}
@@ -217,7 +217,7 @@ func (s *Store) CommitNewsBatch(ctx context.Context, token string, commit core.N
 		}
 		result, err := tx.ExecContext(ctx,
 			`INSERT INTO watch_items (watch_id, item_key, title, url, summary, published_at, status, run_id, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?)`,
-			watchID, fmt.Sprintf("%s#%d", key, entries[entry.IssueID]), entry.Title, entry.URL, entry.Summary, published, string(core.WatchItemPending), at)
+			watchID, fmt.Sprintf("%s#%d", key, entries[entry.IssueID]), entry.Title, entry.URL, entry.Summary, published, string(domain.WatchItemPending), at)
 		if err != nil {
 			return fmt.Errorf("commit news batch: add entry of issue %d: %w", entry.IssueID, err)
 		}
@@ -264,7 +264,7 @@ func claimedNewsItems(ctx context.Context, tx *sql.Tx, token string) (map[int64]
 // DeferNewsBatch puts a batch the news budget ran out on back until until.
 // Its claims keep the budget error, so raising the budget releases them.
 func (s *Store) DeferNewsBatch(ctx context.Context, token string, until time.Time) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE news_claims SET lease_until = ?, attempts = attempts - 1, error = ? WHERE token = ?`, formatTimestamp(until), core.ErrMemoryBudget.Error(), token)
+	result, err := s.db.ExecContext(ctx, `UPDATE news_claims SET lease_until = ?, attempts = attempts - 1, error = ? WHERE token = ?`, formatTimestamp(until), domain.ErrMemoryBudget.Error(), token)
 	if err != nil {
 		return fmt.Errorf("defer news batch: %w", err)
 	}
@@ -273,7 +273,7 @@ func (s *Store) DeferNewsBatch(ctx context.Context, token string, until time.Tim
 		return fmt.Errorf("defer news batch: %w", err)
 	}
 	if n == 0 {
-		return core.ErrNewsLeaseLost
+		return domain.ErrNewsLeaseLost
 	}
 	return nil
 }
@@ -304,7 +304,7 @@ const newsStoryColumns = `st.id, st.section, st.title, st.summary, st.developmen
 // source neither on trial nor paused.
 const briefingSource = `w.trial = 0 AND w.status <> 'paused'`
 
-func (s *Store) RecentNewsStories(ctx context.Context, sections []string, since time.Time, limit int) ([]core.NewsStory, error) {
+func (s *Store) RecentNewsStories(ctx context.Context, sections []string, since time.Time, limit int) ([]domain.NewsStory, error) {
 	if len(sections) == 0 {
 		return nil, nil
 	}
@@ -319,9 +319,9 @@ func (s *Store) RecentNewsStories(ctx context.Context, sections []string, since 
 	return scanNewsStories(rows)
 }
 
-func (s *Store) BriefingNewsStories(ctx context.Context, perSection int) (core.BriefingNews, error) {
+func (s *Store) BriefingNewsStories(ctx context.Context, perSection int) (domain.BriefingNews, error) {
 	if perSection <= 0 {
-		return core.BriefingNews{}, errors.New("briefing news stories: perSection must be positive")
+		return domain.BriefingNews{}, errors.New("briefing news stories: perSection must be positive")
 	}
 	// A story shows in its own section when a source the briefing takes is
 	// in that section, else in the section of its best offered item's
@@ -341,23 +341,23 @@ func (s *Store) BriefingNewsStories(ctx context.Context, perSection int) (core.B
 		 SELECT id, section, title, summary, development, score, first_seen, updated_at FROM (
 		   SELECT shown.*, ROW_NUMBER() OVER (PARTITION BY section ORDER BY score DESC, updated_at DESC, id DESC) AS rank FROM shown)
 		 WHERE rank <= ? ORDER BY section, rank`,
-		string(core.WatchItemPending), string(core.WatchModeNews), perSection)
+		string(domain.WatchItemPending), string(domain.WatchModeNews), perSection)
 	if err != nil {
-		return core.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
 	}
 	stories, err := scanNewsStories(rows)
 	if err != nil {
-		return core.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
 	}
 	if err := s.attachStoryItems(ctx, stories, true, 0); err != nil {
-		return core.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
 	}
 	idRows, err := s.db.QueryContext(ctx,
 		`SELECT i.id FROM watch_items i JOIN watches w ON w.id = i.watch_id LEFT JOIN news_scores s ON s.item_id = i.id
 		 WHERE i.status = ? AND w.mode = ? AND (s.item_id IS NOT NULL OR w.status = ?) ORDER BY i.id`,
-		string(core.WatchItemPending), string(core.WatchModeNews), string(core.WatchPaused))
+		string(domain.WatchItemPending), string(domain.WatchModeNews), string(domain.WatchPaused))
 	if err != nil {
-		return core.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
 	}
 	var ids []int64
 	if err := scanRows(idRows, func(scan func(...any) error) error {
@@ -368,9 +368,9 @@ func (s *Store) BriefingNewsStories(ctx context.Context, perSection int) (core.B
 		ids = append(ids, id)
 		return nil
 	}); err != nil {
-		return core.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
+		return domain.BriefingNews{}, fmt.Errorf("briefing news stories: %w", err)
 	}
-	return core.BriefingNews{Stories: stories, IDs: ids}, nil
+	return domain.BriefingNews{Stories: stories, IDs: ids}, nil
 }
 
 // newsItemsPerStory bounds the items a search lists under each story.
@@ -379,7 +379,7 @@ const newsItemsPerStory = 5
 // SearchNewsStories lists the stories changed since query.Since, highest
 // score first, whose title, summary, development or items contain every word
 // of query.Text.
-func (s *Store) SearchNewsStories(ctx context.Context, query core.NewsQuery) ([]core.NewsStory, error) {
+func (s *Store) SearchNewsStories(ctx context.Context, query domain.NewsQuery) ([]domain.NewsStory, error) {
 	if query.Limit <= 0 {
 		return nil, errors.New("search news stories: limit must be positive")
 	}
@@ -411,7 +411,7 @@ func (s *Store) SearchNewsStories(ctx context.Context, query core.NewsQuery) ([]
 // attachStoryItems adds each story's items, newest first and at most limit
 // of them when limit is positive: for a briefing the pending items of the
 // sources it takes, otherwise all of them.
-func (s *Store) attachStoryItems(ctx context.Context, stories []core.NewsStory, briefing bool, limit int) error {
+func (s *Store) attachStoryItems(ctx context.Context, stories []domain.NewsStory, briefing bool, limit int) error {
 	rowLimit := limit
 	if rowLimit <= 0 {
 		rowLimit = -1 // SQLite reads a negative LIMIT as no limit.
@@ -422,12 +422,12 @@ func (s *Store) attachStoryItems(ctx context.Context, stories []core.NewsStory, 
 			 FROM news_scores s JOIN watch_items i ON i.id = s.item_id JOIN watches w ON w.id = i.watch_id
 			 WHERE s.story_id = ? AND (NOT ? OR (i.status = ? AND `+briefingSource+`))
 			 ORDER BY COALESCE(NULLIF(i.published_at, ''), i.seen_at) DESC, i.id DESC LIMIT ?`,
-			stories[i].ID, briefing, string(core.WatchItemPending), rowLimit)
+			stories[i].ID, briefing, string(domain.WatchItemPending), rowLimit)
 		if err != nil {
 			return err
 		}
 		if err := scanRows(rows, func(scan func(...any) error) error {
-			var item core.NewsStoryItem
+			var item domain.NewsStoryItem
 			err := scanWatchItem(scan, &item.WatchItem, &item.Source, &item.Score)
 			stories[i].Items = append(stories[i].Items, item)
 			return err
@@ -438,7 +438,7 @@ func (s *Store) attachStoryItems(ctx context.Context, stories []core.NewsStory, 
 	return nil
 }
 
-func (s *Store) FailingNewsSources(ctx context.Context) ([]core.FailingWork, error) {
+func (s *Store) FailingNewsSources(ctx context.Context) ([]domain.FailingWork, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`WITH sorted AS (
 		   SELECT i.watch_id, MAX(s.sorted_at) AS at FROM news_scores s JOIN watch_items i ON i.id = s.item_id
@@ -450,13 +450,13 @@ func (s *Store) FailingNewsSources(ctx context.Context) ([]core.FailingWork, err
 		 LEFT JOIN sorted ON sorted.watch_id = w.id
 		 WHERE s.error <> '' AND w.mode = ? AND w.status <> ? AND s.sorted_at > COALESCE(sorted.at, '')
 		 GROUP BY w.id ORDER BY w.id`,
-		string(core.WatchModeNews), string(core.WatchPaused))
+		string(domain.WatchModeNews), string(domain.WatchPaused))
 	if err != nil {
 		return nil, fmt.Errorf("failing news sources: %w", err)
 	}
-	var failing []core.FailingWork
+	var failing []domain.FailingWork
 	if err := scanRows(rows, func(scan func(...any) error) error {
-		var work core.FailingWork
+		var work domain.FailingWork
 		var since string
 		if err := scan(&work.Kind, &work.Failed, &since, &work.LastError); err != nil {
 			return err
@@ -471,7 +471,7 @@ func (s *Store) FailingNewsSources(ctx context.Context) ([]core.FailingWork, err
 	return failing, nil
 }
 
-func (s *Store) NewsSourceStats(ctx context.Context, since time.Time) ([]core.NewsSourceStats, error) {
+func (s *Store) NewsSourceStats(ctx context.Context, since time.Time) ([]domain.NewsSourceStats, error) {
 	at := formatTimestamp(since)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT w.id, COUNT(i.id), COALESCE(SUM(s.score > 0), 0), COALESCE(SUM(s.score), 0), COALESCE(SUM(s.score >= 4), 0),
@@ -488,13 +488,13 @@ func (s *Store) NewsSourceStats(ctx context.Context, since time.Time) ([]core.Ne
 		 LEFT JOIN news_scores s ON s.item_id = i.id
 		 WHERE w.mode = ? AND w.status <> ?
 		 GROUP BY w.id ORDER BY w.id`,
-		at, at, at, at, at, string(core.WatchItemBaseline), string(core.WatchModeNews), string(core.WatchPaused))
+		at, at, at, at, at, string(domain.WatchItemBaseline), string(domain.WatchModeNews), string(domain.WatchPaused))
 	if err != nil {
 		return nil, fmt.Errorf("news source stats: %w", err)
 	}
-	var stats []core.NewsSourceStats
+	var stats []domain.NewsSourceStats
 	if err := scanRows(rows, func(scan func(...any) error) error {
-		var st core.NewsSourceStats
+		var st domain.NewsSourceStats
 		if err := scan(&st.Watch.ID, &st.Items, &st.Scored, &st.ScoreSum, &st.High, &st.Shared, &st.Picked, &st.Focus, &st.More, &st.Less); err != nil {
 			return err
 		}
@@ -521,7 +521,7 @@ func (s *Store) PruneNews(ctx context.Context, before time.Time) (pruned int, er
 	defer rollbackOnErr(tx, &err, "prune news")
 	const expired = `SELECT i.id FROM watch_items i JOIN watches w ON w.id = i.watch_id
 		WHERE w.mode = ? AND i.seen_at < ? AND NOT EXISTS (SELECT 1 FROM memory_sources m WHERE m.id = 'watch:' || i.id)`
-	args := []any{string(core.WatchModeNews), formatTimestamp(before)}
+	args := []any{string(domain.WatchModeNews), formatTimestamp(before)}
 	if _, err := tx.ExecContext(ctx, `UPDATE news_scores SET story_id = NULL WHERE story_id IS NOT NULL AND item_id IN (`+expired+`)`, args...); err != nil {
 		return 0, fmt.Errorf("prune news scores: %w", err)
 	}
@@ -544,11 +544,11 @@ func (s *Store) PruneNews(ctx context.Context, before time.Time) (pruned int, er
 }
 
 // placeholders is n comma-separated SQL parameters.
-func scanNewsStories(rows *sql.Rows) ([]core.NewsStory, error) {
-	var stories []core.NewsStory
+func scanNewsStories(rows *sql.Rows) ([]domain.NewsStory, error) {
+	var stories []domain.NewsStory
 	err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			story          core.NewsStory
+			story          domain.NewsStory
 			first, updated string
 		)
 		if err := scan(&story.ID, &story.Section, &story.Title, &story.Summary, &story.Development, &story.Score, &first, &updated); err != nil {

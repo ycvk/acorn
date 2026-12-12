@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/presence"
 )
 
 // PersonaService lets the owner read, edit and restore the persona.
 type PersonaService struct {
-	store core.PersonaStore
+	store domain.PersonaStore
 	clock func() time.Time
 }
 
-func NewPersonaService(store core.PersonaStore, clock func() time.Time) (*PersonaService, error) {
+func NewPersonaService(store domain.PersonaStore, clock func() time.Time) (*PersonaService, error) {
 	if store == nil || clock == nil {
 		return nil, errors.New("persona service: store and clock are required")
 	}
@@ -65,9 +65,9 @@ func (s *PersonaService) Current(ctx context.Context) (PersonaDTO, error) {
 // empty when the owner saves from the server.
 func (s *PersonaService) Save(ctx context.Context, content string, base int64) (PersonaDTO, error) {
 	if base < 1 {
-		return PersonaDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrPersonaInvalid)
+		return PersonaDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", domain.ErrPersonaInvalid)
 	}
-	saved, err := presence.SavePersona(ctx, s.store, core.PersonaWrite{Content: content, Author: core.PersonaAuthorOwner, At: s.clock(), BaseRevision: base})
+	saved, err := presence.SavePersona(ctx, s.store, domain.PersonaWrite{Content: content, Author: domain.PersonaAuthorOwner, At: s.clock(), BaseRevision: base})
 	if err != nil {
 		return PersonaDTO{}, err
 	}
@@ -94,6 +94,6 @@ func (s *PersonaService) Revision(ctx context.Context, revision int64) (PersonaD
 	return personaDTO(r), nil
 }
 
-func personaDTO(r core.PersonaRevision) PersonaDTO {
+func personaDTO(r domain.PersonaRevision) PersonaDTO {
 	return PersonaDTO{Revision: r.Revision, Content: r.Content, SHA256: r.SHA256, Author: string(r.Author), DeviceID: r.DeviceID, SavedAt: r.At}
 }

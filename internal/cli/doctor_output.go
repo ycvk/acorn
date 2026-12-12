@@ -7,9 +7,9 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -323,8 +323,8 @@ func renderDoctorBrowser(b wire.BrowserStatus) string {
 	}
 }
 
-func renderDoctorWatches(cfg *config.Config, owner settings.Values, watches []core.Watch) string {
-	counts := map[core.WatchStatus]int{}
+func renderDoctorWatches(cfg *config.Config, owner settings.Values, watches []domain.Watch) string {
+	counts := map[domain.WatchStatus]int{}
 	for _, w := range watches {
 		counts[w.Status]++
 	}
@@ -341,12 +341,12 @@ func renderDoctorWatches(cfg *config.Config, owner settings.Values, watches []co
 	lines := []string{
 		"",
 		"Watches",
-		fmt.Sprintf("  Summary: %d total, %d active, %d failing, %d paused", len(watches), counts[core.WatchActive], counts[core.WatchFailing], counts[core.WatchPaused]),
+		fmt.Sprintf("  Summary: %d total, %d active, %d failing, %d paused", len(watches), counts[domain.WatchActive], counts[domain.WatchFailing], counts[domain.WatchPaused]),
 		fmt.Sprintf("  RSSHub: %s", rsshub),
 		fmt.Sprintf("  Morning briefing: %s", briefing),
 	}
 	for _, w := range watches {
-		if w.Status == core.WatchFailing {
+		if w.Status == domain.WatchFailing {
 			lines = append(lines, fmt.Sprintf("  - #%d %s failing: %s", w.ID, w.Name, w.LastError))
 		}
 	}

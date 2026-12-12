@@ -10,24 +10,25 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/watch"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/watch"
 )
 
 // WatchChecker validates and fetches watches for the watch tools.
 type WatchChecker interface {
-	Validate(kind core.WatchKind, target, selector string) error
-	Fetch(ctx context.Context, w core.Watch) (watch.Fetched, error)
-	Apply(ctx context.Context, w core.Watch, fetched watch.Fetched) (watch.Result, error)
+	Validate(kind domain.WatchKind, target, selector string) error
+	Fetch(ctx context.Context, w domain.Watch) (watch.Fetched, error)
+	Apply(ctx context.Context, w domain.Watch, fetched watch.Fetched) (watch.Result, error)
 }
 
 // NewsSearcher finds the stories news items were sorted into.
 type NewsSearcher interface {
-	SearchNewsStories(ctx context.Context, query core.NewsQuery) ([]core.NewsStory, error)
+	SearchNewsStories(ctx context.Context, query domain.NewsQuery) ([]domain.NewsStory, error)
 }
 
 // WatchToolDeps are what the watch tools need.
 type WatchToolDeps struct {
-	Store core.WatchStore
+	Store domain.WatchStore
 	News  NewsSearcher
 	Feeds FeedDiscoverer
 	// RSSHub is the owner's RSSHub base URL, empty when none is set.
@@ -105,12 +106,12 @@ func buildWatchCreateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			if name == "" || target == "" {
 				return WatchCreateOutput{}, errors.New("watch_create: name and target are required")
 			}
-			kind := core.WatchKind(strings.TrimSpace(input.Kind))
+			kind := domain.WatchKind(strings.TrimSpace(input.Kind))
 			selector := strings.TrimSpace(input.Selector)
-			if kind == core.WatchGitHub && selector == "" {
+			if kind == domain.WatchGitHub && selector == "" {
 				selector = "releases"
 			}
-			mode, err := watchMode(input.Mode, core.WatchModeDigest)
+			mode, err := watchMode(input.Mode, domain.WatchModeDigest)
 			if err != nil {
 				return WatchCreateOutput{}, fmt.Errorf("watch_create: %w", err)
 			}
@@ -130,11 +131,11 @@ func buildWatchCreateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				return WatchCreateOutput{}, fmt.Errorf("watch_create: %w", err)
 			}
 			now := deps.Clock()
-			w := core.Watch{
-				Name: name, Kind: kind, Target: target, Selector: selector, Mode: mode, Section: section, Issue: input.Issue, Trial: mode == core.WatchModeNews, Interval: every,
-				Status: core.WatchActive, SessionID: deps.Context.CurrentSessionID(ctx), NextCheckAt: now, CreatedAt: now,
+			w := domain.Watch{
+				Name: name, Kind: kind, Target: target, Selector: selector, Mode: mode, Section: section, Issue: input.Issue, Trial: mode == domain.WatchModeNews, Interval: every,
+				Status: domain.WatchActive, SessionID: deps.Context.CurrentSessionID(ctx), NextCheckAt: now, CreatedAt: now,
 			}
-			if kind == core.WatchTrigger {
+			if kind == domain.WatchTrigger {
 				return createTriggerSource(ctx, deps, w, loc)
 			}
 			fetched, err := deps.Checker.Fetch(ctx, w)
@@ -159,8 +160,8 @@ func buildWatchCreateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 
 // createTriggerSource adds a news source that follows a trigger of a skill in
 // use. The trigger's next output is its baseline.
-func createTriggerSource(ctx context.Context, deps WatchToolDeps, w core.Watch, loc *time.Location) (WatchCreateOutput, error) {
-	if w.Mode != core.WatchModeNews || w.Issue {
+func createTriggerSource(ctx context.Context, deps WatchToolDeps, w domain.Watch, loc *time.Location) (WatchCreateOutput, error) {
+	if w.Mode != domain.WatchModeNews || w.Issue {
 		return WatchCreateOutput{}, errors.New("watch_create: a trigger source is a news source: mode news with a section, and not an issue source")
 	}
 	if err := checkTrigger(ctx, deps.Triggers, w.Target); err != nil {
@@ -177,7 +178,7 @@ func createTriggerSource(ctx context.Context, deps WatchToolDeps, w core.Watch, 
 }
 
 // trialNote says what a new news source on trial does.
-func trialNote(w core.Watch) string {
+func trialNote(w domain.Watch) string {
 	if !w.Trial {
 		return ""
 	}
@@ -217,21 +218,21 @@ func buildWatchUpdateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 // applyWatchUpdate patches w with the fields input sets, at now. A news source
 // the briefing takes is not paused or moved out of news here, and one that
 // news_source stopped comes back on trial, out of the briefing.
-func applyWatchUpdate(w core.Watch, input WatchUpdateInput, now time.Time) (core.Watch, error) {
+func applyWatchUpdate(w domain.Watch, input WatchUpdateInput, now time.Time) (domain.Watch, error) {
 	from := w.Mode
 	var err error
-	inBriefing := w.Mode == core.WatchModeNews && !w.Trial
-	if inBriefing && (input.Status == string(core.WatchPaused) || (input.Mode != "" && input.Mode != string(core.WatchModeNews))) {
-		return core.Watch{}, errors.New("watch_update: this news source is in the briefing; stopping it needs the owner, so use news_source stop")
+	inBriefing := w.Mode == domain.WatchModeNews && !w.Trial
+	if inBriefing && (input.Status == string(domain.WatchPaused) || (input.Mode != "" && input.Mode != string(domain.WatchModeNews))) {
+		return domain.Watch{}, errors.New("watch_update: this news source is in the briefing; stopping it needs the owner, so use news_source stop")
 	}
 	if name := strings.TrimSpace(input.Name); name != "" {
 		w.Name = name
 	}
 	if input.Mode != "" {
 		if w.Mode, err = watchMode(input.Mode, w.Mode); err != nil {
-			return core.Watch{}, fmt.Errorf("watch_update: %w", err)
+			return domain.Watch{}, fmt.Errorf("watch_update: %w", err)
 		}
-		if w.Mode == core.WatchModeNews && from != core.WatchModeNews {
+		if w.Mode == domain.WatchModeNews && from != domain.WatchModeNews {
 			w.Trial = true
 		}
 	}
@@ -241,28 +242,28 @@ func applyWatchUpdate(w core.Watch, input WatchUpdateInput, now time.Time) (core
 	if input.Issue != nil {
 		w.Issue = *input.Issue
 	}
-	if w.Mode != core.WatchModeNews && input.Section == "" && input.Issue == nil {
+	if w.Mode != domain.WatchModeNews && input.Section == "" && input.Issue == nil {
 		w.Section, w.Issue, w.Trial = "", false, false
 	}
 	if err := newsFields(w.Mode, w.Section, w.Issue); err != nil {
-		return core.Watch{}, fmt.Errorf("watch_update: %w", err)
+		return domain.Watch{}, fmt.Errorf("watch_update: %w", err)
 	}
 	if input.Every != "" {
 		if w.Interval, err = watchEvery(input.Every, w.Interval); err != nil {
-			return core.Watch{}, fmt.Errorf("watch_update: %w", err)
+			return domain.Watch{}, fmt.Errorf("watch_update: %w", err)
 		}
 	}
 	switch input.Status {
 	case "":
-	case string(core.WatchPaused):
+	case string(domain.WatchPaused):
 		w = w.Pause(now)
-	case string(core.WatchActive):
-		if inBriefing && w.Status == core.WatchPaused {
+	case string(domain.WatchActive):
+		if inBriefing && w.Status == domain.WatchPaused {
 			w.Trial = true
 		}
 		w = w.Resume(now)
 	default:
-		return core.Watch{}, fmt.Errorf("watch_update: status %q must be active or paused", input.Status)
+		return domain.Watch{}, fmt.Errorf("watch_update: status %q must be active or paused", input.Status)
 	}
 	w.UpdatedAt = now
 	return w, nil
@@ -270,7 +271,7 @@ func applyWatchUpdate(w core.Watch, input WatchUpdateInput, now time.Time) (core
 
 // rebaseline fetches a watch whose selector changed and records the result as
 // a fresh baseline.
-func rebaseline(ctx context.Context, deps WatchToolDeps, w core.Watch, loc *time.Location) (WatchOutput, error) {
+func rebaseline(ctx context.Context, deps WatchToolDeps, w domain.Watch, loc *time.Location) (WatchOutput, error) {
 	fetched, err := deps.Checker.Fetch(ctx, w)
 	if err != nil {
 		return WatchOutput{}, fmt.Errorf("watch_update: the check with the new selector failed, nothing changed: %w", err)
@@ -293,7 +294,7 @@ func buildWatchListTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return WatchListOutput{}, fmt.Errorf("watch_list: %w", err)
 			}
-			pending, err := deps.Store.ListWatchItems(ctx, core.WatchItemPending, 1000)
+			pending, err := deps.Store.ListWatchItems(ctx, domain.WatchItemPending, 1000)
 			if err != nil {
 				return WatchListOutput{}, fmt.Errorf("watch_list: %w", err)
 			}
@@ -313,16 +314,16 @@ func buildWatchListTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 		})
 }
 
-func watchMode(value string, fallback core.WatchMode) (core.WatchMode, error) {
-	switch core.WatchMode(strings.TrimSpace(value)) {
+func watchMode(value string, fallback domain.WatchMode) (domain.WatchMode, error) {
+	switch domain.WatchMode(strings.TrimSpace(value)) {
 	case "":
 		return fallback, nil
-	case core.WatchModeDigest:
-		return core.WatchModeDigest, nil
-	case core.WatchModeImmediate:
-		return core.WatchModeImmediate, nil
-	case core.WatchModeNews:
-		return core.WatchModeNews, nil
+	case domain.WatchModeDigest:
+		return domain.WatchModeDigest, nil
+	case domain.WatchModeImmediate:
+		return domain.WatchModeImmediate, nil
+	case domain.WatchModeNews:
+		return domain.WatchModeNews, nil
 	default:
 		return "", fmt.Errorf("mode %q must be digest, immediate or news", value)
 	}
@@ -330,11 +331,11 @@ func watchMode(value string, fallback core.WatchMode) (core.WatchMode, error) {
 
 // newsFields checks that a news watch has a section and that only news
 // watches have a section or issues.
-func newsFields(mode core.WatchMode, section string, issue bool) error {
+func newsFields(mode domain.WatchMode, section string, issue bool) error {
 	switch {
-	case mode == core.WatchModeNews && section == "":
+	case mode == domain.WatchModeNews && section == "":
 		return errors.New("a news source needs a section; list or add one with news_sections")
-	case mode != core.WatchModeNews && (section != "" || issue):
+	case mode != domain.WatchModeNews && (section != "" || issue):
 		return fmt.Errorf("section and issue apply to news sources, not mode %s", mode)
 	}
 	return nil
@@ -355,7 +356,7 @@ func watchEvery(value string, fallback time.Duration) (time.Duration, error) {
 	return every, nil
 }
 
-func watchOutput(w core.Watch, pending int, loc *time.Location) WatchOutput {
+func watchOutput(w domain.Watch, pending int, loc *time.Location) WatchOutput {
 	out := WatchOutput{
 		ID: w.ID, Name: w.Name, Kind: string(w.Kind), Target: w.Target, Selector: w.Selector,
 		Mode: string(w.Mode), Section: w.Section, Issue: w.Issue, Trial: w.Trial, Every: w.Interval.String(), Status: string(w.Status),

@@ -12,33 +12,34 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/views"
 	"github.com/ycvk/acorn/internal/webaccess"
 )
 
 type viewStoreFake struct {
-	saved   []core.ThreadViewWrite
-	updated []core.ThreadViewUpdate
-	stored  map[string]core.ThreadView
+	saved   []domain.ThreadViewWrite
+	updated []domain.ThreadViewUpdate
+	stored  map[string]domain.ThreadView
 	events  []string
-	shown   []core.ViewShownData
+	shown   []domain.ViewShownData
 }
 
-func (f *viewStoreFake) SaveThreadView(_ context.Context, in core.ThreadViewWrite) (core.ThreadView, error) {
+func (f *viewStoreFake) SaveThreadView(_ context.Context, in domain.ThreadViewWrite) (domain.ThreadView, error) {
 	f.saved = append(f.saved, in)
-	return core.ThreadView{ID: "view_1", SessionID: in.SessionID, RunID: in.RunID, Title: in.Title, Catalog: in.Catalog, Components: in.Components, Data: in.Data, CreatedAt: time.Unix(1, 0).UTC()}, nil
+	return domain.ThreadView{ID: "view_1", SessionID: in.SessionID, RunID: in.RunID, Title: in.Title, Catalog: in.Catalog, Components: in.Components, Data: in.Data, CreatedAt: time.Unix(1, 0).UTC()}, nil
 }
 
-func (f *viewStoreFake) ThreadView(_ context.Context, sessionID, viewID string) (core.ThreadView, error) {
+func (f *viewStoreFake) ThreadView(_ context.Context, sessionID, viewID string) (domain.ThreadView, error) {
 	view, ok := f.stored[viewID]
 	if !ok || view.SessionID != sessionID {
-		return core.ThreadView{}, core.ErrThreadViewNotFound
+		return domain.ThreadView{}, domain.ErrThreadViewNotFound
 	}
 	return view, nil
 }
 
-func (f *viewStoreFake) UpdateThreadView(_ context.Context, in core.ThreadViewUpdate) (core.ThreadView, error) {
+func (f *viewStoreFake) UpdateThreadView(_ context.Context, in domain.ThreadViewUpdate) (domain.ThreadView, error) {
 	f.updated = append(f.updated, in)
 	view := f.stored[in.ViewID]
 	view.Title, view.Components, view.Data = in.Title, in.Components, in.Data
@@ -48,7 +49,7 @@ func (f *viewStoreFake) UpdateThreadView(_ context.Context, in core.ThreadViewUp
 
 func (f *viewStoreFake) AppendEvent(_ context.Context, runID, kind string, payload any) (core.EventRecord, error) {
 	f.events = append(f.events, runID+" "+kind)
-	if data, ok := payload.(core.ViewShownData); ok {
+	if data, ok := payload.(domain.ViewShownData); ok {
 		f.shown = append(f.shown, data)
 	}
 	return core.EventRecord{}, nil
@@ -146,11 +147,11 @@ func TestShowViewRejectsWhatItCannotDraw(t *testing.T) {
 }
 
 func TestUpdateViewReplacesWhatItIsGivenAndChecksTheWhole(t *testing.T) {
-	store := &viewStoreFake{stored: map[string]core.ThreadView{"view_7": {
+	store := &viewStoreFake{stored: map[string]domain.ThreadView{"view_7": {
 		ID: "view_7", SessionID: "thread_eino", Title: "eino",
 		Components: json.RawMessage(`[{"id":"root","component":"Table","columns":["版本"],"rows":{"path":"/releases"}}]`),
 		Data:       json.RawMessage(`{"releases":[["v0.9.21"]]}`),
-		Actions:    []core.ViewAction{{Key: "save", ComponentID: "save"}},
+		Actions:    []domain.ViewAction{{Key: "save", ComponentID: "save"}},
 	}}}
 	tool, err := buildUpdateViewTool(ViewToolDeps{Store: store, Sources: views.Sources{Files: viewFilesFake{}, Links: linkPolicyFake{}}, Triggers: triggersFake{}, Context: fixedArtifactContext{runID: "run_2", sessionID: "thread_eino"}})
 	if err != nil {
@@ -171,7 +172,7 @@ func TestUpdateViewReplacesWhatItIsGivenAndChecksTheWhole(t *testing.T) {
 	if _, err := update.InvokableRun(context.Background(), `{"view_id": "view_7", "data": {"releases": "gone"}}`); !errors.Is(err, views.ErrInvalidView) || !strings.Contains(err.Error(), "rows must be an array") {
 		t.Fatalf("an update the view cannot draw err = %v", err)
 	}
-	if _, err := update.InvokableRun(context.Background(), `{"view_id": "view_8", "title": "t"}`); !errors.Is(err, core.ErrThreadViewNotFound) {
+	if _, err := update.InvokableRun(context.Background(), `{"view_id": "view_8", "title": "t"}`); !errors.Is(err, domain.ErrThreadViewNotFound) {
 		t.Fatalf("a view not in this conversation err = %v", err)
 	}
 	if len(store.updated) != 1 || len(store.events) != 1 {

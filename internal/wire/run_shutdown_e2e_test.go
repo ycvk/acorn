@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -34,7 +35,7 @@ func TestCloseFailsActiveRuns(t *testing.T) {
 		}},
 		{name: "routine", start: func(ctx context.Context, c *Container) (string, error) {
 			starter := &wakeRunStarter{runs: c.runs, store: c.store}
-			_, runID, err := starter.StartRoutineRun(ctx, "", "Night", "reflect", core.ScheduledWake{Reason: "night reflection", Autonomous: true})
+			_, runID, err := starter.StartRoutineRun(ctx, "", "Night", "reflect", domain.ScheduledWake{Reason: "night reflection", Autonomous: true})
 			return runID, err
 		}},
 	} {

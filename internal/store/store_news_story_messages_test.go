@@ -8,16 +8,17 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // pickedStory records a briefing in thread_b that picked one story under a
 // title of its own, 菲律宾央行意外加息, and returns the story with its items.
-func pickedStory(t *testing.T, s *Store, bbc, ft core.Watch) core.NewsStory {
+func pickedStory(t *testing.T, s *Store, bbc, ft domain.Watch) domain.NewsStory {
 	t.Helper()
 	ctx := context.Background()
 	id := briefedStory(t, s, bbc, ft, "run_b")
 	briefingRun(t, s, "2026-10-03", "thread_b", "run_b", core.RunStatusSucceeded, "## 国际\n1. **菲律宾央行意外加息**")
-	if err := s.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_b", BriefedAt: watchTestNow, Stories: []core.BriefingStory{{StoryID: id, Section: "国际", Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", Sources: []int64{bbc.ID, ft.ID}}}}); err != nil {
+	if err := s.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_b", BriefedAt: watchTestNow, Stories: []domain.BriefingStory{{StoryID: id, Section: "国际", Title: "菲律宾央行意外加息", URL: "https://bbc.test/b1", Sources: []int64{bbc.ID, ft.ID}}}}); err != nil {
 		t.Fatal(err)
 	}
 	story, err := s.NewsStory(ctx, id)
@@ -27,7 +28,7 @@ func pickedStory(t *testing.T, s *Store, bbc, ft core.Watch) core.NewsStory {
 	return story
 }
 
-func storyOnCard(t *testing.T, s *Store) core.BriefingStory {
+func storyOnCard(t *testing.T, s *Store) domain.BriefingStory {
 	t.Helper()
 	stories, err := s.BriefingStories(context.Background(), "run_b")
 	if err != nil || len(stories) != 1 {
@@ -46,7 +47,7 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 	if story.Title != "菲律宾央行加息" || len(story.Items) != 2 {
 		t.Fatalf("story = %+v", story)
 	}
-	if _, err := s.NewsStory(ctx, story.ID+100); !errors.Is(err, core.ErrNewsStoryNotFound) {
+	if _, err := s.NewsStory(ctx, story.ID+100); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("loading a missing story err = %v", err)
 	}
 	if title, err := s.BriefingStoryTitle(ctx, story.ID); err != nil || title != "菲律宾央行意外加息" {
@@ -59,8 +60,8 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 		t.Fatalf("a story nobody asked about = %+v", card)
 	}
 
-	snapshot := core.SnapshotOf(story)
-	discuss, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: core.NewActionID()})
+	snapshot := domain.SnapshotOf(story)
+	discuss, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: core.NewActionID()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,23 +87,23 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: core.NewActionID()}); !errors.Is(err, core.ErrThreadBusy) {
+		if _, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: core.NewActionID()}); !errors.Is(err, core.ErrThreadBusy) {
 			t.Fatalf("a message while the latest run is %s: %v", status, err)
 		}
 		if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: runID, Status: core.RunStatusSucceeded, Output: "说明", Error: "", Event: "run.completed"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	follow, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: core.NewActionID()})
+	follow, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: core.NewActionID()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if follow.SessionID != "thread_s" || follow.TurnIndex != 2 {
 		t.Fatalf("a second message from the story = %+v", follow)
 	}
-	want := []core.StoryMessage{
-		{MessageID: discuss.ID, SessionID: "thread_s", Intent: core.StoryDiscuss, Story: snapshot},
-		{MessageID: follow.ID, SessionID: "thread_s", Intent: core.StoryFollow, Story: snapshot},
+	want := []domain.StoryMessage{
+		{MessageID: discuss.ID, SessionID: "thread_s", Intent: domain.StoryDiscuss, Story: snapshot},
+		{MessageID: follow.ID, SessionID: "thread_s", Intent: domain.StoryFollow, Story: snapshot},
 	}
 	if got := storyMessages(t, s, "thread_s"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("story messages = %+v, want %+v", got, want)
@@ -112,7 +113,7 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	concern, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进菲律宾央行加息", State: "active", Reason: "owner 从早安卡要求跟进", SourceID: source.ID, ThreadID: "thread_s", UpdatedAt: watchTestNow}, 0)
+	concern, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进菲律宾央行加息", State: "active", Reason: "owner 从早安卡要求跟进", SourceID: source.ID, ThreadID: "thread_s", UpdatedAt: watchTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 	if card := storyOnCard(t, s); card.ThreadID != "" {
 		t.Fatalf("a story whose conversation was deleted = %+v", card)
 	}
-	again, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_new", ClientID: core.NewActionID()})
+	again, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_new", ClientID: core.NewActionID()})
 	if err != nil || again.SessionID != "thread_new" {
 		t.Fatalf("a story opened after its conversation was deleted = %+v, %v", again, err)
 	}
@@ -144,7 +145,7 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 	if _, err := s.PruneNews(ctx, watchTestNow.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.NewsStory(ctx, story.ID); !errors.Is(err, core.ErrNewsStoryNotFound) {
+	if _, err := s.NewsStory(ctx, story.ID); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("a pruned story err = %v", err)
 	}
 	if got := storyMessages(t, s, "thread_new"); len(got) != 1 || !reflect.DeepEqual(got[0].Story, snapshot) {
@@ -153,7 +154,7 @@ func TestStoryMessagesKeepAStoryInItsConversation(t *testing.T) {
 }
 
 // storyMessages lists a conversation's story messages without their times.
-func storyMessages(t *testing.T, s *Store, sessionID string) []core.StoryMessage {
+func storyMessages(t *testing.T, s *Store, sessionID string) []domain.StoryMessage {
 	t.Helper()
 	messages, err := s.StoryMessages(context.Background(), sessionID)
 	if err != nil {
@@ -170,14 +171,14 @@ func storyMessages(t *testing.T, s *Store, sessionID string) []core.StoryMessage
 
 func TestStoryMessagesNeedAnIntentTextTitleAndStory(t *testing.T) {
 	s := openTestStore(t)
-	story := core.StorySnapshot{ID: 1, Title: "菲律宾央行加息"}
-	for name, in := range map[string]core.StoryMessageWrite{
+	story := domain.StorySnapshot{ID: 1, Title: "菲律宾央行加息"}
+	for name, in := range map[string]domain.StoryMessageWrite{
 		"intent":    {Intent: "share", Text: "看看", Title: "加息", Story: story, NewThreadID: "thread_s", ClientID: "c1"},
-		"text":      {Intent: core.StoryDiscuss, Text: " ", Title: "加息", Story: story, NewThreadID: "thread_s", ClientID: "c1"},
-		"title":     {Intent: core.StoryDiscuss, Text: "看看", Story: story, NewThreadID: "thread_s", ClientID: "c1"},
-		"story":     {Intent: core.StoryDiscuss, Text: "看看", Title: "加息", Story: core.StorySnapshot{Title: "菲律宾央行加息"}, NewThreadID: "thread_s", ClientID: "c1"},
-		"thread id": {Intent: core.StoryDiscuss, Text: "看看", Title: "加息", Story: story, ClientID: "c1"},
-		"client id": {Intent: core.StoryDiscuss, Text: "看看", Title: "加息", Story: story, NewThreadID: "thread_s"},
+		"text":      {Intent: domain.StoryDiscuss, Text: " ", Title: "加息", Story: story, NewThreadID: "thread_s", ClientID: "c1"},
+		"title":     {Intent: domain.StoryDiscuss, Text: "看看", Story: story, NewThreadID: "thread_s", ClientID: "c1"},
+		"story":     {Intent: domain.StoryDiscuss, Text: "看看", Title: "加息", Story: domain.StorySnapshot{Title: "菲律宾央行加息"}, NewThreadID: "thread_s", ClientID: "c1"},
+		"thread id": {Intent: domain.StoryDiscuss, Text: "看看", Title: "加息", Story: story, ClientID: "c1"},
+		"client id": {Intent: domain.StoryDiscuss, Text: "看看", Title: "加息", Story: story, NewThreadID: "thread_s"},
 	} {
 		if _, err := s.SendStoryMessage(context.Background(), in); err == nil {
 			t.Errorf("a story message without its %s was recorded", name)
@@ -191,8 +192,8 @@ func TestStoryMessagesNeedAnIntentTextTitleAndStory(t *testing.T) {
 func TestAStoryAskMadeAgainIsWrittenOnce(t *testing.T) {
 	s, bbc, ft, _ := newsStoryFixture(t)
 	ctx := context.Background()
-	snapshot := core.SnapshotOf(pickedStory(t, s, bbc, ft))
-	ask := core.StoryMessageWrite{Intent: core.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: "ask-1"}
+	snapshot := domain.SnapshotOf(pickedStory(t, s, bbc, ft))
+	ask := domain.StoryMessageWrite{Intent: domain.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: "ask-1"}
 	first, err := s.SendStoryMessage(ctx, ask)
 	if err != nil {
 		t.Fatal(err)
@@ -223,8 +224,8 @@ func TestAStoryAskMadeAgainIsWrittenOnce(t *testing.T) {
 func TestAStoryConversationWithAWaitingRunIsBusy(t *testing.T) {
 	s, bbc, ft, _ := newsStoryFixture(t)
 	ctx := context.Background()
-	snapshot := core.SnapshotOf(pickedStory(t, s, bbc, ft))
-	first, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: "ask-1"})
+	snapshot := domain.SnapshotOf(pickedStory(t, s, bbc, ft))
+	first, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryDiscuss, Text: "展开讲讲：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_s", ClientID: "ask-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestAStoryConversationWithAWaitingRunIsBusy(t *testing.T) {
 	if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: "run_later", Status: core.RunStatusSucceeded, Output: "好", Event: "run.completed", Payload: map[string]any{"message": "好"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SendStoryMessage(ctx, core.StoryMessageWrite{Intent: core.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: "ask-2"}); !errors.Is(err, core.ErrThreadBusy) {
+	if _, err := s.SendStoryMessage(ctx, domain.StoryMessageWrite{Intent: domain.StoryFollow, Text: "持续跟进：菲律宾央行意外加息", Title: "菲律宾央行意外加息", Story: snapshot, NewThreadID: "thread_x", ClientID: "ask-2"}); !errors.Is(err, core.ErrThreadBusy) {
 		t.Fatalf("ask while an earlier run waits err = %v", err)
 	}
 }

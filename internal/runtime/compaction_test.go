@@ -10,7 +10,7 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
 // compactionReply is a compaction summary with every section, critical holding

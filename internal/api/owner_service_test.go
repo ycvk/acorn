@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -38,7 +38,7 @@ func TestTheOwnerSetsWhatAcornCallsThem(t *testing.T) {
 		t.Fatalf("current = %+v, %v", current, err)
 	}
 	for _, name := range []string{"温\n遥", strings.Repeat("遥", 41)} {
-		if _, err := owners.SetName(ctx, name); !errors.Is(err, core.ErrOwnerNameInvalid) {
+		if _, err := owners.SetName(ctx, name); !errors.Is(err, domain.ErrOwnerNameInvalid) {
 			t.Fatalf("invalid name %q err = %v", name, err)
 		}
 	}

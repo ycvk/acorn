@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/runtime"
 )
 
@@ -72,37 +73,39 @@ func (noThreadFiles) OwnerThreadFileIDs(context.Context) ([]string, error) { ret
 // noThreadViews is a thread view store holding no views.
 type noThreadViews struct{}
 
-func (noThreadViews) ThreadViews(context.Context, string) ([]core.ThreadView, error) { return nil, nil }
-
-func (noThreadViews) ThreadView(_ context.Context, _, viewID string) (core.ThreadView, error) {
-	return core.ThreadView{}, fmt.Errorf("%w: %s", core.ErrThreadViewNotFound, viewID)
+func (noThreadViews) ThreadViews(context.Context, string) ([]domain.ThreadView, error) {
+	return nil, nil
 }
 
-func (noThreadViews) SendViewAction(context.Context, core.ViewActionWrite) (core.SessionMessageRecord, core.ViewAction, error) {
-	return core.SessionMessageRecord{}, core.ViewAction{}, errors.New("no thread views in this test")
+func (noThreadViews) ThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
+	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
 }
 
-func (noThreadViews) PinThreadView(_ context.Context, _, viewID string) (core.ThreadView, error) {
-	return core.ThreadView{}, fmt.Errorf("%w: %s", core.ErrThreadViewNotFound, viewID)
+func (noThreadViews) SendViewAction(context.Context, domain.ViewActionWrite) (core.SessionMessageRecord, domain.ViewAction, error) {
+	return core.SessionMessageRecord{}, domain.ViewAction{}, errors.New("no thread views in this test")
 }
 
-func (noThreadViews) UnpinThreadView(_ context.Context, _, viewID string) (core.ThreadView, error) {
-	return core.ThreadView{}, fmt.Errorf("%w: %s", core.ErrThreadViewNotFound, viewID)
+func (noThreadViews) PinThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
+	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
+}
+
+func (noThreadViews) UnpinThreadView(_ context.Context, _, viewID string) (domain.ThreadView, error) {
+	return domain.ThreadView{}, fmt.Errorf("%w: %s", domain.ErrThreadViewNotFound, viewID)
 }
 
 type noStories struct{}
 
-func (noStories) NewsStory(_ context.Context, id int64) (core.NewsStory, error) {
-	return core.NewsStory{}, fmt.Errorf("%w: %d", core.ErrNewsStoryNotFound, id)
+func (noStories) NewsStory(_ context.Context, id int64) (domain.NewsStory, error) {
+	return domain.NewsStory{}, fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, id)
 }
 
 func (noStories) BriefingStoryTitle(context.Context, int64) (string, error) { return "", nil }
 
-func (noStories) SendStoryMessage(context.Context, core.StoryMessageWrite) (core.SessionMessageRecord, error) {
+func (noStories) SendStoryMessage(context.Context, domain.StoryMessageWrite) (core.SessionMessageRecord, error) {
 	return core.SessionMessageRecord{}, errors.New("no stories in this test")
 }
 
-func (noStories) WriteStoryPiece(context.Context, core.StoryPieceWrite) (core.SessionMessageRecord, error) {
+func (noStories) WriteStoryPiece(context.Context, domain.StoryPieceWrite) (core.SessionMessageRecord, error) {
 	return core.SessionMessageRecord{}, errors.New("no stories in this test")
 }
 

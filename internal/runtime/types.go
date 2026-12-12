@@ -9,6 +9,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/tools"
 )
@@ -41,12 +42,12 @@ type RuntimeStore interface {
 
 // PersonaReader reads the owner's current persona.
 type PersonaReader interface {
-	Persona(ctx context.Context) (core.PersonaRevision, error)
+	Persona(ctx context.Context) (domain.PersonaRevision, error)
 }
 
 // OwnerReader reads what Acorn calls the owner.
 type OwnerReader interface {
-	OwnerName(ctx context.Context) (core.OwnerName, error)
+	OwnerName(ctx context.Context) (domain.OwnerName, error)
 }
 
 // SkillLibrary reads the skills in use, puts their files where the agent
@@ -74,15 +75,14 @@ type RuntimeDeps struct {
 	SkillServers    SkillServerHost
 	ArtifactService core.ArtifactService
 	ToolRegistry    core.ToolRegistry
-	Activity        core.ActivityStore
-	MemoryStore     core.MemoryStore
+	MemoryStore     domain.MemoryStore
 	Memory          MemoryContextService
-	Commitments     core.CommitmentStore
-	FollowUps       core.FollowUpStore
-	Goals           core.GoalStore
+	Commitments     domain.CommitmentStore
+	FollowUps       domain.FollowUpStore
+	Goals           domain.GoalStore
 	Files           core.ThreadFiles
 	Views           ThreadViewLister
-	Stories         core.StoryMessageLister
+	Stories         domain.StoryMessageLister
 	// Uploads, Work and SkillServers are nil when no workstation is
 	// configured.
 	Uploads     UploadHost

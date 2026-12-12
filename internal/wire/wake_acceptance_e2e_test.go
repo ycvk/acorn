@@ -12,8 +12,9 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/notify"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/notify"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 type testClock struct {
@@ -313,7 +314,7 @@ func TestCommitmentOfDeletedThreadWakesInReminders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
-	if _, err := c.store.AddCommitment(ctx, core.Commitment{
+	if _, err := c.store.AddCommitment(ctx, domain.Commitment{
 		State: "scheduled", Content: "看 X",
 		SessionID: thread.ID, WakeAt: start.Add(-time.Minute), CreatedAt: start.Add(-time.Hour),
 	}); err != nil {

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // ThreadViewLister lists a thread's views with the actions the owner sent
 // from them.
 type ThreadViewLister interface {
-	ThreadViews(ctx context.Context, sessionID string) ([]core.ThreadView, error)
+	ThreadViews(ctx context.Context, sessionID string) ([]domain.ThreadView, error)
 }
 
 // loadViewActionNotes tells the model, for each owner message a view sent,
@@ -32,7 +32,7 @@ func loadViewActionNotes(ctx context.Context, views ThreadViewLister, sessionID 
 	return notes, nil
 }
 
-func viewActionNote(view core.ThreadView, action core.ViewAction) string {
+func viewActionNote(view domain.ThreadView, action domain.ViewAction) string {
 	lines := []string{fmt.Sprintf("[Sent from your view %q (%s) through %s: action %s]", view.Title, view.ID, action.ComponentID, action.Name)}
 	if len(action.Scope) > 0 {
 		lines = append(lines, fmt.Sprintf("List items: %v", action.Scope))

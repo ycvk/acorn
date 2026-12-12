@@ -10,6 +10,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/tools"
 	"github.com/ycvk/acorn/internal/webaccess"
 	"github.com/ycvk/acorn/internal/workstation"
@@ -19,7 +20,7 @@ import (
 // files send_file sends and the follow-ups follow_up sets.
 type workstationStore interface {
 	core.ThreadFiles
-	core.FollowUpStore
+	domain.FollowUpStore
 }
 
 // buildWorkstationTools connects the shell, job, follow_up, files and

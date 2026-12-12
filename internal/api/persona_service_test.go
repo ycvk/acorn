@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/presence"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -40,14 +40,14 @@ func TestPersonaEditsAreRevisionsFromTheOwner(t *testing.T) {
 	if err != nil || saved.Revision != 2 || saved.Content != "你是 Acorn，说话随意点。" || saved.Author != "owner" || saved.DeviceID != "" || !saved.SavedAt.Equal(now) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
-	if _, err := personas.Save(ctx, "stale", 1); !errors.Is(err, core.ErrPersonaConflict) {
+	if _, err := personas.Save(ctx, "stale", 1); !errors.Is(err, domain.ErrPersonaConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
 	for _, invalid := range []struct {
 		content string
 		base    int64
 	}{{"  ", 2}, {strings.Repeat("x", presence.MaxPersonaBytes+1), 2}, {"x", 0}} {
-		if _, err := personas.Save(ctx, invalid.content, invalid.base); !errors.Is(err, core.ErrPersonaInvalid) {
+		if _, err := personas.Save(ctx, invalid.content, invalid.base); !errors.Is(err, domain.ErrPersonaInvalid) {
 			t.Fatalf("invalid save of %d bytes on %d err = %v", len(invalid.content), invalid.base, err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestPersonaEditsAreRevisionsFromTheOwner(t *testing.T) {
 	if err != nil || first.Content != current.Content {
 		t.Fatalf("revision 1 = %+v, %v", first, err)
 	}
-	if _, err := personas.Revision(ctx, 9); !errors.Is(err, core.ErrPersonaNotFound) {
+	if _, err := personas.Revision(ctx, 9); !errors.Is(err, domain.ErrPersonaNotFound) {
 		t.Fatalf("missing revision err = %v", err)
 	}
 }

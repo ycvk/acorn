@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // The owner asks whether something is out yet. The agent answers, watches the
@@ -39,7 +39,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := waitNewRun(t, c, thread.ID, "")
-	watched := func() core.MemoryConcern {
+	watched := func() domain.MemoryConcern {
 		t.Helper()
 		concerns, err := c.store.ListConcerns(ctx, false)
 		if err != nil || len(concerns) != 1 {

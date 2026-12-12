@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // addConcernThreads (15 to 16) records the conversation each concern was
@@ -92,15 +93,15 @@ func addWatchedQuestions(ctx context.Context, tx *sql.Tx) error {
 // only the owner's confirmation for a concern with an outcome. A watched
 // question is opened under checkNewQuestion, and resolving one schedules
 // telling the owner in the same transaction.
-func (s *Store) SaveConcern(ctx context.Context, concern core.MemoryConcern, expected int64) (core.MemoryConcern, error) {
+func (s *Store) SaveConcern(ctx context.Context, concern domain.MemoryConcern, expected int64) (domain.MemoryConcern, error) {
 	if strings.TrimSpace(concern.Reason) == "" || concern.SourceID == "" || concern.UpdatedAt.IsZero() {
-		return core.MemoryConcern{}, errors.New("concern requires reason, source_id and updated_at")
+		return domain.MemoryConcern{}, errors.New("concern requires reason, source_id and updated_at")
 	}
 	if concern.ID == "" && strings.TrimSpace(concern.Title) == "" {
-		return core.MemoryConcern{}, errors.New("new concern requires title")
+		return domain.MemoryConcern{}, errors.New("new concern requires title")
 	}
 	if !slices.Contains([]string{"active", "waiting", "resolved", "released"}, concern.State) {
-		return core.MemoryConcern{}, errors.New("concern state must be active, waiting, resolved or released")
+		return domain.MemoryConcern{}, errors.New("concern state must be active, waiting, resolved or released")
 	}
 	concern.RecordIDs = uniqueMemoryStrings(concern.RecordIDs)
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
@@ -130,7 +131,7 @@ func (s *Store) SaveConcern(ctx context.Context, concern core.MemoryConcern, exp
 		return nil
 	})
 	if err != nil {
-		return core.MemoryConcern{}, fmt.Errorf("save concern: %w", err)
+		return domain.MemoryConcern{}, fmt.Errorf("save concern: %w", err)
 	}
 	return concern, nil
 }
@@ -138,7 +139,7 @@ func (s *Store) SaveConcern(ctx context.Context, concern core.MemoryConcern, exp
 // nextConcernRevision makes concern the next revision of the stored one,
 // carrying over what it leaves out, or checks it as a new concern; it
 // returns the stored state, "" for a new concern.
-func nextConcernRevision(ctx context.Context, tx *sql.Tx, concern *core.MemoryConcern, expected int64, source core.MemorySource) (string, error) {
+func nextConcernRevision(ctx context.Context, tx *sql.Tx, concern *domain.MemoryConcern, expected int64, source core.MemorySource) (string, error) {
 	var revision int64
 	var title, created, thread, outcome, state string
 	var question bool
@@ -195,7 +196,7 @@ func nextConcernRevision(ctx context.Context, tx *sql.Tx, concern *core.MemoryCo
 
 // requireConcernThread refuses a concern whose conversation is gone: a new
 // one names a conversation that does not exist, an old one's was deleted.
-func requireConcernThread(ctx context.Context, tx *sql.Tx, concern core.MemoryConcern) error {
+func requireConcernThread(ctx context.Context, tx *sql.Tx, concern domain.MemoryConcern) error {
 	var open int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE session_id=?`, concern.ThreadID).Scan(&open); err != nil {
 		return err
@@ -211,7 +212,7 @@ func requireConcernThread(ctx context.Context, tx *sql.Tx, concern core.MemoryCo
 
 // checkConcernResolution checks who may resolve a concern: the owner when it
 // has an outcome, else the owner or what a tool did.
-func checkConcernResolution(concern core.MemoryConcern, source core.MemorySource) error {
+func checkConcernResolution(concern domain.MemoryConcern, source core.MemorySource) error {
 	if concern.State != "resolved" {
 		return nil
 	}
@@ -226,7 +227,7 @@ func checkConcernResolution(concern core.MemoryConcern, source core.MemorySource
 
 // writeConcernRevision stores concern as its current row, its revision and
 // the records the revision links, each of which must exist.
-func writeConcernRevision(ctx context.Context, tx *sql.Tx, concern core.MemoryConcern) error {
+func writeConcernRevision(ctx context.Context, tx *sql.Tx, concern domain.MemoryConcern) error {
 	for _, id := range concern.RecordIDs {
 		if _, err := loadMemoryRecord(ctx, tx, id); err != nil {
 			return err
@@ -249,8 +250,8 @@ func writeConcernRevision(ctx context.Context, tx *sql.Tx, concern core.MemoryCo
 
 // checkNewQuestion refuses a watched question that is not opened from the
 // owner's own message, that also has an outcome, or that would be one more
-// than core.MaxWatchedQuestions.
-func checkNewQuestion(ctx context.Context, tx *sql.Tx, concern core.MemoryConcern, source core.MemorySource) error {
+// than domain.MaxWatchedQuestions.
+func checkNewQuestion(ctx context.Context, tx *sql.Tx, concern domain.MemoryConcern, source core.MemorySource) error {
 	switch {
 	case source.Kind != "message" || source.Speaker != "owner":
 		return errors.New("a watched question is opened from the owner's own message; cite that message as source_id")
@@ -261,7 +262,7 @@ func checkNewQuestion(ctx context.Context, tx *sql.Tx, concern core.MemoryConcer
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_concerns c WHERE c.question=1 AND c.state='active' AND `+visibleConcern).Scan(&watched); err != nil {
 		return err
 	}
-	if watched >= core.MaxWatchedQuestions {
+	if watched >= domain.MaxWatchedQuestions {
 		return fmt.Errorf("%d questions are already watched, the most at once; this one is not watched, so do not tell the owner it is", watched)
 	}
 	return nil
@@ -270,7 +271,7 @@ func checkNewQuestion(ctx context.Context, tx *sql.Tx, concern core.MemoryConcer
 // scheduleQuestionAnswer makes the commitment that tells the owner a watched
 // question has a new answer, in the conversation they asked in. A run in
 // that conversation is telling them already and needs none.
-func scheduleQuestionAnswer(ctx context.Context, tx *sql.Tx, concern core.MemoryConcern, source core.MemorySource) error {
+func scheduleQuestionAnswer(ctx context.Context, tx *sql.Tx, concern domain.MemoryConcern, source core.MemorySource) error {
 	session := source.SessionID
 	if session == "" {
 		if err := tx.QueryRowContext(ctx, `SELECT session_id FROM runs WHERE run_id=?`, source.RunID).Scan(&session); err != nil {
@@ -290,18 +291,18 @@ func scheduleQuestionAnswer(ctx context.Context, tx *sql.Tx, concern core.Memory
 // its source and a reason dated on the owner's calendar in loc, and returns
 // those it released. A question that fails to release does not hold back the
 // others; the failures come back joined with the ones released.
-func (s *Store) ReleaseStaleQuestions(ctx context.Context, askedBefore, now time.Time, loc *time.Location) ([]core.MemoryConcern, error) {
+func (s *Store) ReleaseStaleQuestions(ctx context.Context, askedBefore, now time.Time, loc *time.Location) ([]domain.MemoryConcern, error) {
 	concerns, err := s.ListConcerns(ctx, true)
 	if err != nil {
 		return nil, err
 	}
-	released := []core.MemoryConcern{}
+	released := []domain.MemoryConcern{}
 	var errs []error
 	for _, c := range concerns {
 		if !c.Question || c.State != "active" || !c.CreatedAt.Before(askedBefore) {
 			continue
 		}
-		next := core.MemoryConcern{ID: c.ID, State: "released", Reason: fmt.Sprintf("watched since %s without a new answer", c.CreatedAt.In(loc).Format("2006-01-02")), SourceID: c.SourceID, UpdatedAt: now}
+		next := domain.MemoryConcern{ID: c.ID, State: "released", Reason: fmt.Sprintf("watched since %s without a new answer", c.CreatedAt.In(loc).Format("2006-01-02")), SourceID: c.SourceID, UpdatedAt: now}
 		saved, err := s.SaveConcern(ctx, next, c.Revision)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("release watched question %s: %w", c.ID, err))
@@ -320,7 +321,7 @@ const visibleConcern = `EXISTS(SELECT 1 FROM sessions t WHERE t.session_id=c.thr
 
 // ListConcerns leaves out concerns whose source or linked records were
 // forgotten and those created in a conversation the owner deleted.
-func (s *Store) ListConcerns(ctx context.Context, activeOnly bool) ([]core.MemoryConcern, error) {
+func (s *Store) ListConcerns(ctx context.Context, activeOnly bool) ([]domain.MemoryConcern, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.title,c.state,c.reason,c.source_id,c.revision,c.review_at,c.created_at,c.updated_at,c.thread_id,c.outcome,c.question,
  (SELECT json_group_array(l.record_id) FROM (SELECT record_id FROM memory_concern_records WHERE concern_id=c.id AND revision=c.revision ORDER BY rowid) l)
  FROM memory_concerns c WHERE (?=0 OR c.state IN ('active','waiting')) AND `+visibleConcern+`
@@ -328,9 +329,9 @@ func (s *Store) ListConcerns(ctx context.Context, activeOnly bool) ([]core.Memor
 	if err != nil {
 		return nil, err
 	}
-	out := []core.MemoryConcern{}
+	out := []domain.MemoryConcern{}
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var c core.MemoryConcern
+		var c domain.MemoryConcern
 		var reviewAt, created, updated, records string
 		if err := scan(&c.ID, &c.Title, &c.State, &c.Reason, &c.SourceID, &c.Revision, &reviewAt, &created, &updated, &c.ThreadID, &c.Outcome, &c.Question, &records); err != nil {
 			return err

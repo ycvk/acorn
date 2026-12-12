@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestMemoryUnchangedRevisionDoesNotScheduleAnotherPass(t *testing.T) {
@@ -17,7 +18,7 @@ func TestMemoryUnchangedRevisionDoesNotScheduleAnotherPass(t *testing.T) {
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "owner:stable", "owner", "我喜欢清淡的食物")
 	change := memoryFact(source, "owner 喜欢清淡的食物")
-	first, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow})
+	first, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +30,7 @@ func TestMemoryUnchangedRevisionDoesNotScheduleAnotherPass(t *testing.T) {
 	change.ExpectedRevision = first[0].Revision
 	change.Reason = "review found the same supported state"
 	for i := range 3 {
-		again, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow.Add(time.Duration(i+1) * time.Hour)})
+		again, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow.Add(time.Duration(i+1) * time.Hour)})
 		if err != nil || len(again) != 1 || again[0].Revision != first[0].Revision || !again[0].UpdatedAt.Equal(first[0].UpdatedAt) {
 			t.Fatalf("unchanged review advanced revision: %+v %v", again, err)
 		}
@@ -46,17 +47,17 @@ func TestMemoryPartialExclusionKeepsUnrelatedSourceText(t *testing.T) {
 	source := seedMemorySource(t, s, "owner:two", "owner", "我不吃香菜。我喜欢游泳。")
 	fact := memoryFact(source, "owner 不吃香菜")
 	fact.Draft.Evidence[0].Quote = "我不吃香菜"
-	records, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{fact}, Now: memoryTestNow})
+	records, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{fact}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget1", "owner", "忘记香菜偏好")
-	if _, err = s.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err = s.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	other := seedMemorySource(t, s, "owner:other", "owner", "我喜欢红色")
 	request2 := seedMemorySource(t, s, "owner:forget2", "owner", "忘记颜色偏好")
-	if _, err = s.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{other.ID}, RequestSourceID: request2.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err = s.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{other.ID}, RequestSourceID: request2.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.LoadMemorySource(ctx, source.ID)
@@ -69,17 +70,17 @@ func TestMemoryNewOwnerSourceCanReintroduceForgottenFact(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "owner:first", "owner", "我喜欢红色")
-	records, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 喜欢红色")}, Now: memoryTestNow})
+	records, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 喜欢红色")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget", "owner", "忘记颜色偏好")
-	forgotten, err := s.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow})
+	forgotten, err := s.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{records[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fresh := seedMemorySource(t, s, "owner:fresh", "owner", "我喜欢红色")
-	next, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(fresh, "owner 喜欢红色")}, Now: memoryTestNow.Add(time.Hour), Epoch: forgotten.Exclusion.Epoch})
+	next, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(fresh, "owner 喜欢红色")}, Now: memoryTestNow.Add(time.Hour), Epoch: forgotten.Exclusion.Epoch})
 	if err != nil || len(next) != 1 || next[0].ID == records[0].ID {
 		t.Fatalf("fresh=%+v err=%v", next, err)
 	}
@@ -94,7 +95,7 @@ func TestMemoryThreadSummaryCannotCrossExclusionEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget", "owner", "忘记颜色偏好")
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.LoadThreadSummary(ctx, "thread"); err != nil || got != nil {
@@ -131,7 +132,7 @@ func TestMemoryThreadSummaryKeepsItsSourcesAndForgetDropsOnlyCoveringSummaries(t
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget-tea", "owner", "忘记喝茶")
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{tea.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{tea.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.LoadThreadSummary(ctx, "a"); err != nil || got != nil {
@@ -150,14 +151,14 @@ func TestMemoryConcernUsesRevisionAndVisibleEvidence(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "owner:goal", "owner", "我要准备 Go 面试")
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 要准备 Go 面试")}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 要准备 Go 面试")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateSession(ctx, "thread_goal", "goal"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "准备 Go 面试", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_goal", CreatedAt: memoryTestNow, UpdatedAt: memoryTestNow}, 0)
+	c, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "准备 Go 面试", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_goal", CreatedAt: memoryTestNow, UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +183,7 @@ func TestMemoryConcernUsesRevisionAndVisibleEvidence(t *testing.T) {
 		t.Fatalf("stale update: %v", err)
 	}
 	request := seedMemorySource(t, s, "owner:forget", "owner", "忘记面试计划")
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.ListConcerns(ctx, true); err != nil || len(got) != 0 {
@@ -199,13 +200,13 @@ func TestConcernBelongsToTheConversationItWasCreatedIn(t *testing.T) {
 		}
 	}
 	source := seedMemorySource(t, s, "owner:release", "owner", "帮我跟进 A 项目的发布")
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, UpdatedAt: memoryTestNow}, 0); err == nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, UpdatedAt: memoryTestNow}, 0); err == nil {
 		t.Fatal("a concern without a conversation was saved")
 	}
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_gone", UpdatedAt: memoryTestNow}, 0); !errors.Is(err, core.ErrSessionNotFound) {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_gone", UpdatedAt: memoryTestNow}, 0); !errors.Is(err, core.ErrSessionNotFound) {
 		t.Fatalf("concern in a missing conversation: %v", err)
 	}
-	c, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_a", UpdatedAt: memoryTestNow}, 0)
+	c, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 A 项目", State: "active", Reason: "owner goal", SourceID: source.ID, ThreadID: "thread_a", UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,10 +216,10 @@ func TestConcernBelongsToTheConversationItWasCreatedIn(t *testing.T) {
 	if c, err = s.SaveConcern(ctx, next, c.Revision); err != nil || c.ThreadID != "thread_a" {
 		t.Fatalf("revision moved the concern: %+v %v", c, err)
 	}
-	if _, err := s.AddCommitment(ctx, core.Commitment{Content: "明天看发布说明", SessionID: "thread_a", ConcernID: c.ID, WakeAt: memoryTestNow.Add(24 * time.Hour), CreatedAt: memoryTestNow}); err != nil {
+	if _, err := s.AddCommitment(ctx, domain.Commitment{Content: "明天看发布说明", SessionID: "thread_a", ConcernID: c.ID, WakeAt: memoryTestNow.Add(24 * time.Hour), CreatedAt: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 B 项目", State: "active", Reason: "owner goal", SourceID: progress.ID, ThreadID: "thread_b", UpdatedAt: memoryTestNow}, 0)
+	other, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 B 项目", State: "active", Reason: "owner goal", SourceID: progress.ID, ThreadID: "thread_b", UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestConcernBelongsToTheConversationItWasCreatedIn(t *testing.T) {
 	if _, err := s.SaveConcern(ctx, next, c.Revision); !errors.Is(err, core.ErrMemoryExcluded) {
 		t.Fatalf("revising a concern of a deleted conversation: %v", err)
 	}
-	if _, err := s.AddCommitment(ctx, core.Commitment{Content: "再看一次", SessionID: "thread_b", ConcernID: c.ID, WakeAt: memoryTestNow.Add(48 * time.Hour), CreatedAt: memoryTestNow}); !errors.Is(err, core.ErrMemoryNotFound) {
+	if _, err := s.AddCommitment(ctx, domain.Commitment{Content: "再看一次", SessionID: "thread_b", ConcernID: c.ID, WakeAt: memoryTestNow.Add(48 * time.Hour), CreatedAt: memoryTestNow}); !errors.Is(err, domain.ErrMemoryNotFound) {
 		t.Fatalf("commitment linked to a concern of a deleted conversation: %v", err)
 	}
 }
@@ -256,11 +257,11 @@ func TestConcernWithAnOutcomeIsResolvedOnlyByTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := seedMemorySource(t, s, "owner:ask", "owner", "把 X 近几个版本的变化整理成一份 Markdown")
-	c, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "整理 X 的版本变化", Outcome: "一份 Markdown，列出 v1.4 到 v1.7 的不兼容变更", State: "active", Reason: "owner 交代", SourceID: asked.ID, ThreadID: "thread_doc", UpdatedAt: memoryTestNow}, 0)
+	c, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "整理 X 的版本变化", Outcome: "一份 Markdown，列出 v1.4 到 v1.7 的不兼容变更", State: "active", Reason: "owner 交代", SourceID: asked.ID, ThreadID: "thread_doc", UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revise := func(c core.MemoryConcern, state, reason string, source core.MemorySource, at time.Duration) (core.MemoryConcern, error) {
+	revise := func(c domain.MemoryConcern, state, reason string, source core.MemorySource, at time.Duration) (domain.MemoryConcern, error) {
 		next := c
 		next.Outcome, next.State, next.Reason, next.SourceID, next.UpdatedAt = "", state, reason, source.ID, memoryTestNow.Add(at)
 		return s.SaveConcern(ctx, next, c.Revision)
@@ -293,7 +294,7 @@ func TestConcernWithAnOutcomeIsResolvedOnlyByTheOwner(t *testing.T) {
 		t.Fatalf("revision outcomes = %q, %v", outcomes, err)
 	}
 
-	followed, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "等快递", State: "active", Reason: "owner 在等快递", SourceID: asked.ID, ThreadID: "thread_doc", UpdatedAt: memoryTestNow}, 0)
+	followed, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "等快递", State: "active", Reason: "owner 在等快递", SourceID: asked.ID, ThreadID: "thread_doc", UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,16 +402,16 @@ func TestMemoryForgetInferencePreservesOwnerEvidence(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "owner:sport", "owner", "我周六去过游泳馆")
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 周六去过游泳馆")}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 周六去过游泳馆")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	insights, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "insight", Content: "owner 可能喜欢游泳", Parents: []string{facts[0].ID}}, Reason: "tentative interpretation"}}, Now: memoryTestNow})
+	insights, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "insight", Content: "owner 可能喜欢游泳", Parents: []string{facts[0].ID}}, Reason: "tentative interpretation"}}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget", "owner", "忘记喜欢游泳这个猜想")
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{insights[0].ID}, RequestSourceID: request.ID, Reason: "withdraw inference", Now: memoryTestNow}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{insights[0].ID}, RequestSourceID: request.ID, Reason: "withdraw inference", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ReadMemory(ctx, facts[0].ID); err != nil {
@@ -428,21 +429,21 @@ func TestMemoryKnownAtSearchUsesHistoricalRevision(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	source := seedMemorySource(t, s, "owner:wording", "owner", "我喜欢游泳，也喜欢跑步")
-	first, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 喜欢游泳")}, Now: memoryTestNow})
+	first, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 喜欢游泳")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	revised := memoryFact(source, "owner 喜欢跑步")
 	revised.Draft.ID = first[0].ID
 	revised.ExpectedRevision = 1
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{revised}, Now: memoryTestNow.Add(time.Hour)}); err != nil {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{revised}, Now: memoryTestNow.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "游泳", KnownAt: memoryTestNow.Add(time.Minute), Mode: "history"})
+	before, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "游泳", KnownAt: memoryTestNow.Add(time.Minute), Mode: "history"})
 	if err != nil || len(before) != 1 {
 		t.Fatalf("historical search=%+v %v", before, err)
 	}
-	after, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "游泳", KnownAt: memoryTestNow.Add(2 * time.Hour), Mode: "history"})
+	after, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "游泳", KnownAt: memoryTestNow.Add(2 * time.Hour), Mode: "history"})
 	if err != nil || len(after) != 0 {
 		t.Fatalf("later search=%+v %v", after, err)
 	}
@@ -463,7 +464,7 @@ func TestScheduledInputInheritsSourceExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, db, "owner:forget-schedule", "owner", "忘记这个事项")
-	if _, err := db.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err := db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{source.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.LoadMemorySource(ctx, fmt.Sprintf("message:%d", input.ID)); !errors.Is(err, core.ErrMemoryExcluded) {
@@ -475,7 +476,7 @@ func TestMemoryForgetOldEvidenceHidesHistoricalRevision(t *testing.T) {
 	db := openTestStore(t)
 	ctx := context.Background()
 	old := seedMemorySource(t, db, "old-evidence", "owner", "原先房间叫月光小站")
-	first, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(old, old.Content)}, Now: memoryTestNow})
+	first, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(old, old.Content)}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,11 +484,11 @@ func TestMemoryForgetOldEvidenceHidesHistoricalRevision(t *testing.T) {
 	change := memoryFact(current, current.Content)
 	change.Draft.ID = first[0].ID
 	change.ExpectedRevision = 1
-	if _, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow.Add(time.Hour)}); err != nil {
+	if _, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, db, "forget-old-evidence", "owner", "忘记原来的私密称呼")
-	if _, err := db.ForgetMemory(ctx, core.MemoryForget{SourceIDs: []string{old.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(2 * time.Hour)}); err != nil {
+	if _, err := db.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: []string{old.ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(2 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	read, err := db.ReadMemory(ctx, first[0].ID)
@@ -502,7 +503,7 @@ func TestMemoryForgetOldEvidenceHidesHistoricalRevision(t *testing.T) {
 			t.Fatal("forgotten historical revision leaked")
 		}
 	}
-	for _, query := range []core.MemoryQuery{{Query: "月光小站", Mode: "history", KnownAt: memoryTestNow.Add(time.Minute)}, {Mode: "history", KnownAt: memoryTestNow.Add(time.Minute)}} {
+	for _, query := range []domain.MemoryQuery{{Query: "月光小站", Mode: "history", KnownAt: memoryTestNow.Add(time.Minute)}, {Mode: "history", KnownAt: memoryTestNow.Add(time.Minute)}} {
 		got, err := db.ListMemoryRecords(ctx, query)
 		if err != nil || len(got) != 0 {
 			t.Fatalf("historical visibility %+v %v", got, err)
@@ -519,11 +520,11 @@ func TestForgetEvidenceRequeuesSurvivingParentsForConsolidation(t *testing.T) {
 	ctx := context.Background()
 	first := seedMemorySource(t, db, "evidence-a", "owner", "我周末在家做饭")
 	second := seedMemorySource(t, db, "evidence-b", "owner", "我每周购买新鲜蔬菜")
-	facts, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(first, first.Content), memoryFact(second, second.Content)}, Now: memoryTestNow})
+	facts, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(first, first.Content), memoryFact(second, second.Content)}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "insight", Content: "周末饮食安排偏向自己准备", Parents: []string{facts[0].ID, facts[1].ID}}, Reason: "related evidence"}}, Now: memoryTestNow})
+	_, err = db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "insight", Content: "周末饮食安排偏向自己准备", Parents: []string{facts[0].ID, facts[1].ID}}, Reason: "related evidence"}}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +541,7 @@ func TestForgetEvidenceRequeuesSurvivingParentsForConsolidation(t *testing.T) {
 		}
 	}
 	request := seedMemorySource(t, db, "forget-a", "owner", "忘记周末做饭这件事")
-	if _, err := db.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
+	if _, err := db.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	job, err := db.ClaimMemoryJob(ctx, memoryTestNow, time.Minute, "consolidate")
@@ -562,16 +563,16 @@ func TestConcernRevisionKeepsTheTitleAndLinksItLeavesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := seedMemorySource(t, s, "owner:follow", "owner", "持续跟进：停火扩大")
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(asked, "owner 要求持续跟进停火")}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(asked, "owner 要求持续跟进停火")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "持续跟进停火", Reason: "从简报卡片要求跟进", SourceID: asked.ID, State: "active", ThreadID: "thread_1", RecordIDs: []string{facts[0].ID}, UpdatedAt: memoryTestNow}, 0)
+	created, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "持续跟进停火", Reason: "从简报卡片要求跟进", SourceID: asked.ID, State: "active", ThreadID: "thread_1", RecordIDs: []string{facts[0].ID}, UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checked := seedMemorySource(t, s, "event:2", "tool", "近 7 天两条")
-	revised, err := s.SaveConcern(ctx, core.MemoryConcern{ID: created.ID, Reason: "近 7 天仍是两条", SourceID: checked.ID, State: "active", ReviewAt: memoryTestNow.Add(48 * time.Hour), UpdatedAt: memoryTestNow.Add(24 * time.Hour)}, created.Revision)
+	revised, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: created.ID, Reason: "近 7 天仍是两条", SourceID: checked.ID, State: "active", ReviewAt: memoryTestNow.Add(48 * time.Hour), UpdatedAt: memoryTestNow.Add(24 * time.Hour)}, created.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +583,7 @@ func TestConcernRevisionKeepsTheTitleAndLinksItLeavesOut(t *testing.T) {
 	if err != nil || len(listed) != 1 || listed[0].Title != "持续跟进停火" || !slices.Equal(listed[0].RecordIDs, []string{facts[0].ID}) {
 		t.Fatalf("listed = %+v, %v", listed, err)
 	}
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{Reason: "没有标题", SourceID: checked.ID, State: "active", ThreadID: "thread_1", UpdatedAt: memoryTestNow}, 0); err == nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{Reason: "没有标题", SourceID: checked.ID, State: "active", ThreadID: "thread_1", UpdatedAt: memoryTestNow}, 0); err == nil {
 		t.Fatal("a new concern without a title was saved")
 	}
 }

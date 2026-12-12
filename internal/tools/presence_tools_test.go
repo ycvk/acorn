@@ -12,8 +12,9 @@ import (
 	"github.com/cloudwego/eino/components/embedding"
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/store"
 )
 
@@ -42,7 +43,7 @@ func testPresenceDeps(t *testing.T, bridge core.ToolCallContextBridge) (Presence
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: unusedMemoryModel{}, ModelName: "fixture", Embedder: unusedEmbedding{}, Index: core.MemoryIndex{Model: "fixture", Dimensions: 1}, Count: func(_ context.Context, s string) (int, error) { return len(s), nil }, Clock: func() time.Time { return presenceTestNow }, Settings: settings.Fixed(core.Settings{Location: loc})})
+	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: unusedMemoryModel{}, ModelName: "fixture", Embedder: unusedEmbedding{}, Index: domain.MemoryIndex{Model: "fixture", Dimensions: 1}, Count: func(_ context.Context, s string) (int, error) { return len(s), nil }, Clock: func() time.Time { return presenceTestNow }, Settings: settings.Fixed(core.Settings{Location: loc})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestKeepAndThinkRequireTraceableCurrentSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fact core.MemoryRecord
+	var fact domain.MemoryRecord
 	if err = json.Unmarshal([]byte(out), &fact); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestKeepAndThinkRequireTraceableCurrentSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var thought core.MemoryRecord
+	var thought domain.MemoryRecord
 	if err = json.Unmarshal([]byte(out), &thought); err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +122,13 @@ func TestThinkUpdateSaysWhatIsWrong(t *testing.T) {
 	if _, err := db.RegisterMemorySource(ctx, core.MemorySource{ID: "owner-1", Kind: "fixture", ObjectID: "owner-1", Version: "1", Speaker: "owner", RunID: "run_1", SessionID: "thread_1", Body: "周末别打扰我", RecordedAt: presenceTestNow}); err != nil {
 		t.Fatal(err)
 	}
-	record := func(tool, args string) core.MemoryRecord {
+	record := func(tool, args string) domain.MemoryRecord {
 		t.Helper()
 		out, err := runPresenceTool(t, tools[tool], args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var saved core.MemoryRecord
+		var saved domain.MemoryRecord
 		if err := json.Unmarshal([]byte(out), &saved); err != nil {
 			t.Fatal(err)
 		}
@@ -212,15 +213,15 @@ func TestScheduleWakeResolvesOwnerTime(t *testing.T) {
 }
 
 type fakeNotifier struct {
-	got    []core.Notification
-	status core.NotificationStatus
+	got    []domain.Notification
+	status domain.NotificationStatus
 	err    error
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, n core.Notification) (core.Notification, error) {
+func (f *fakeNotifier) Notify(_ context.Context, n domain.Notification) (domain.Notification, error) {
 	f.got = append(f.got, n)
 	if f.err != nil {
-		return core.Notification{}, f.err
+		return domain.Notification{}, f.err
 	}
 	n.Status = f.status
 	n.SendAfter = presenceTestNow.Add(10 * time.Hour)
@@ -229,7 +230,7 @@ func (f *fakeNotifier) Notify(_ context.Context, n core.Notification) (core.Noti
 
 func TestNotifyOwnerAttributesConversationAndReportsQueue(t *testing.T) {
 	loc, _ := time.LoadLocation("Asia/Shanghai")
-	notifier := &fakeNotifier{status: core.NotificationQueued}
+	notifier := &fakeNotifier{status: domain.NotificationQueued}
 	tool, err := buildNotifyOwnerTool(NotifyToolDeps{Notifier: notifier, Context: fixedArtifactContext{runID: "run_1", sessionID: "thread_1"}, Settings: settings.Fixed(core.Settings{Location: loc})})
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +305,7 @@ func TestConcernWatchesAQuestionOnlyWithIdleThoughtTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var saved []core.MemoryConcern
+	var saved []domain.MemoryConcern
 	if err := json.Unmarshal([]byte(out), &saved); err != nil || len(saved) != 1 || !saved[0].Question || saved[0].ThreadID != "thread_1" {
 		t.Fatalf("watched question = %s, %v", out, err)
 	}

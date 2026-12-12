@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestMemoryForgetRebuildsNativeAgentStateBeforeAcknowledgement(t *testing.T) {
@@ -27,7 +28,7 @@ func TestMemoryForgetRebuildsNativeAgentStateBeforeAcknowledgement(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: now, Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: source.Content, Evidence: []core.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "owner statement"}}})
+	records, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: now, Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: source.Content, Evidence: []domain.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}}}, Reason: "owner statement"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

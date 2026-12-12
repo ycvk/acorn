@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // briefedStory sorts an item of bbc and one of ft into one story and marks
 // them briefed by runID, as a briefing that offered the story does.
-func briefedStory(t *testing.T, s *Store, bbc, ft core.Watch, runID string) int64 {
+func briefedStory(t *testing.T, s *Store, bbc, ft domain.Watch, runID string) int64 {
 	t.Helper()
 	ctx := context.Background()
 	b := recordItems(t, s, bbc, "b1")[0]
@@ -21,10 +22,10 @@ func briefedStory(t *testing.T, s *Store, bbc, ft core.Watch, runID string) int6
 	if err != nil || len(batch.Items) != 2 {
 		t.Fatalf("batch = %+v, %v", batch, err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{
 		At:      watchTestNow,
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "菲律宾央行加息"}},
-		Scores:  []core.NewsItemScore{{ItemID: b.ID, Score: 4, Story: "n1"}, {ItemID: f.ID, Score: 3, Story: "n1"}},
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "菲律宾央行加息"}},
+		Scores:  []domain.NewsItemScore{{ItemID: b.ID, Score: 4, Story: "n1"}, {ItemID: f.ID, Score: 3, Story: "n1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +33,7 @@ func briefedStory(t *testing.T, s *Store, bbc, ft core.Watch, runID string) int6
 	if err != nil || len(news.Stories) != 1 {
 		t.Fatalf("briefing news = %+v, %v", news, err)
 	}
-	if err := s.MarkWatchItems(ctx, news.IDs, core.WatchItemBriefed, runID); err != nil {
+	if err := s.MarkWatchItems(ctx, news.IDs, domain.WatchItemBriefed, runID); err != nil {
 		t.Fatal(err)
 	}
 	return news.Stories[0].ID
@@ -89,16 +90,16 @@ func TestBriefingPicksAreRecordedOnceAndReactionsOutliveThem(t *testing.T) {
 		t.Fatalf("a briefing run is woken: %t, %v", woken, err)
 	}
 
-	picked := core.BriefingStory{StoryID: storyID, Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点。", URL: "https://bbc.test/b1", Focus: true, Sources: []int64{bbc.ID, ft.ID}}
-	if err := s.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_b", BriefedAt: unrecorded[0].FinishedAt, Stories: []core.BriefingStory{picked}, Unmatched: 2}); err != nil {
+	picked := domain.BriefingStory{StoryID: storyID, Section: "国际", Title: "菲律宾央行加息", Summary: "加息 25 个基点。", URL: "https://bbc.test/b1", Focus: true, Sources: []int64{bbc.ID, ft.ID}}
+	if err := s.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_b", BriefedAt: unrecorded[0].FinishedAt, Stories: []domain.BriefingStory{picked}, Unmatched: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_b", BriefedAt: unrecorded[0].FinishedAt}); err != nil {
+	if err := s.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_b", BriefedAt: unrecorded[0].FinishedAt}); err != nil {
 		t.Fatalf("recording a briefing again: %v", err)
 	}
 	shown := picked
 	shown.SourceNames = []string{bbc.Name, ft.Name}
-	if got, err := s.BriefingStories(ctx, "run_b"); err != nil || !reflect.DeepEqual(got, []core.BriefingStory{shown}) {
+	if got, err := s.BriefingStories(ctx, "run_b"); err != nil || !reflect.DeepEqual(got, []domain.BriefingStory{shown}) {
 		t.Fatalf("briefing stories = %+v, %v", got, err)
 	}
 	if unrecorded, err := s.UnrecordedBriefings(ctx, since); err != nil || len(unrecorded) != 0 {
@@ -109,23 +110,23 @@ func TestBriefingPicksAreRecordedOnceAndReactionsOutliveThem(t *testing.T) {
 		t.Fatalf("recorded unmatched = %d, %v", unmatched, err)
 	}
 
-	if err := s.ReactToNewsStory(ctx, storyID, core.NewsReactionMore, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, "device_1", watchTestNow); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, storyID, core.NewsReactionLess, "device_2", watchTestNow.Add(time.Minute)); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionLess, "device_2", watchTestNow.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, storyID+100, core.NewsReactionLess, "device_2", watchTestNow); !errors.Is(err, core.ErrNewsStoryNotFound) {
+	if err := s.ReactToNewsStory(ctx, storyID+100, domain.NewsReactionLess, "device_2", watchTestNow); !errors.Is(err, domain.ErrNewsStoryNotFound) {
 		t.Fatalf("reacting to a missing story err = %v", err)
 	}
 	if err := s.ReactToNewsStory(ctx, storyID, "like", "device_2", watchTestNow); err == nil {
 		t.Fatal("a reaction other than more or less was stored")
 	}
-	want := core.StoryReaction{StoryID: storyID, Reaction: core.NewsReactionLess, Section: "国际", Title: "菲律宾央行加息", Sources: []int64{bbc.ID, ft.ID}, DeviceID: "device_2", At: watchTestNow.Add(time.Minute)}
-	if got, err := s.NewsReactions(ctx, watchTestNow); err != nil || !reflect.DeepEqual(got, []core.StoryReaction{want}) {
+	want := domain.StoryReaction{StoryID: storyID, Reaction: domain.NewsReactionLess, Section: "国际", Title: "菲律宾央行加息", Sources: []int64{bbc.ID, ft.ID}, DeviceID: "device_2", At: watchTestNow.Add(time.Minute)}
+	if got, err := s.NewsReactions(ctx, watchTestNow); err != nil || !reflect.DeepEqual(got, []domain.StoryReaction{want}) {
 		t.Fatalf("reactions = %+v, %v", got, err)
 	}
-	if got, err := s.BriefingStories(ctx, "run_b"); err != nil || len(got) != 1 || got[0].Reaction != core.NewsReactionLess {
+	if got, err := s.BriefingStories(ctx, "run_b"); err != nil || len(got) != 1 || got[0].Reaction != domain.NewsReactionLess {
 		t.Fatalf("briefing stories with the reaction = %+v, %v", got, err)
 	}
 	if err := s.ClearNewsReaction(ctx, storyID); err != nil {
@@ -137,7 +138,7 @@ func TestBriefingPicksAreRecordedOnceAndReactionsOutliveThem(t *testing.T) {
 
 	// Deleting the Briefings thread takes its briefings' picks with it; a
 	// reaction belongs to the story and stays until it is pruned.
-	if err := s.ReactToNewsStory(ctx, storyID, core.NewsReactionMore, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, storyID, domain.NewsReactionMore, "device_1", watchTestNow); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteThread(ctx, "thread_b"); err != nil {
@@ -165,7 +166,7 @@ func TestOldBriefingPicksArePruned(t *testing.T) {
 	s, bbc, ft, _ := newsStoryFixture(t)
 	ctx := context.Background()
 	storyID := briefedStory(t, s, bbc, ft, "run_old")
-	if err := s.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_old", BriefedAt: watchTestNow, Stories: []core.BriefingStory{{StoryID: storyID, Section: "国际", Title: "t", URL: "https://bbc.test/b1"}}}); err != nil {
+	if err := s.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_old", BriefedAt: watchTestNow, Stories: []domain.BriefingStory{{StoryID: storyID, Section: "国际", Title: "t", URL: "https://bbc.test/b1"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PruneNewsReactions(ctx, watchTestNow); err != nil {

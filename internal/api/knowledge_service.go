@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 const (
@@ -17,9 +18,9 @@ const (
 
 // knowledgeVault is the part of the knowledge base the client API uses.
 type knowledgeVault interface {
-	Search(ctx context.Context, query string, limit int) ([]core.KnowledgeHit, error)
-	Recent(ctx context.Context, prefix string, limit int) ([]core.KnowledgeHit, error)
-	Read(ctx context.Context, path string) (core.KnowledgeNote, error)
+	Search(ctx context.Context, query string, limit int) ([]domain.KnowledgeHit, error)
+	Recent(ctx context.Context, prefix string, limit int) ([]domain.KnowledgeHit, error)
+	Read(ctx context.Context, path string) (domain.KnowledgeNote, error)
 	Delete(ctx context.Context, path string, revision int64) error
 }
 
@@ -76,7 +77,7 @@ func (s *KnowledgeService) ListNotes(ctx context.Context, query, prefix string, 
 		return KnowledgeNoteListResponse{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRequest, maxKnowledgeListLimit)
 	}
 	var (
-		hits []core.KnowledgeHit
+		hits []domain.KnowledgeHit
 		err  error
 	)
 	if query = strings.TrimSpace(query); query != "" {

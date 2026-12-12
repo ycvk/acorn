@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-type storyMessagesFake []core.StoryMessage
+type storyMessagesFake []domain.StoryMessage
 
-func (f storyMessagesFake) StoryMessages(context.Context, string) ([]core.StoryMessage, error) {
+func (f storyMessagesFake) StoryMessages(context.Context, string) ([]domain.StoryMessage, error) {
 	return f, nil
 }
 
@@ -18,11 +18,11 @@ func (f storyMessagesFake) StoryMessages(context.Context, string) ([]core.StoryM
 // and the story as it stood: asked to follow, it is told to create the
 // concern idle thought checks; for a piece, how to write it.
 func TestStoryMessageNotesSayWhatIsAsked(t *testing.T) {
-	story := core.StorySnapshot{ID: 41, Section: "国际", Title: "菲律宾央行加息", Items: []core.StorySnapshotItem{}}
+	story := domain.StorySnapshot{ID: 41, Section: "国际", Title: "菲律宾央行加息", Items: []domain.StorySnapshotItem{}}
 	notes, err := loadStoryMessageNotes(context.Background(), storyMessagesFake{
-		{MessageID: 3, Intent: core.StoryDiscuss, Story: story},
-		{MessageID: 5, Intent: core.StoryFollow, Story: story},
-		{MessageID: 7, Intent: core.StoryPiece, Story: story},
+		{MessageID: 3, Intent: domain.StoryDiscuss, Story: story},
+		{MessageID: 5, Intent: domain.StoryFollow, Story: story},
+		{MessageID: 7, Intent: domain.StoryPiece, Story: story},
 	}, "thread_story")
 	if err != nil {
 		t.Fatal(err)

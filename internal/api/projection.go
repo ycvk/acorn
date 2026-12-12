@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 var liveRunEventKinds = []string{
@@ -115,11 +116,11 @@ func ProjectRunEventData(kind string, payload map[string]any) (any, error) {
 		if err != nil {
 			return nil, projectionError("%s view: %v", kind, err)
 		}
-		var view core.ViewData
+		var view domain.ViewData
 		if err := json.Unmarshal(raw, &view); err != nil {
 			return nil, projectionError("%s view: %v", kind, err)
 		}
-		return core.ViewShownData{View: view}, nil
+		return domain.ViewShownData{View: view}, nil
 	case core.EventSubRunUpdated:
 		update := core.SubRunUpdate{
 			Task: topLevelInt(payload, "task"), Attempt: topLevelInt(payload, "attempt"), State: topLevelString(payload, "state"),

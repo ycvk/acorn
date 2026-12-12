@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // addMemoryJobFailures (27 to 28) records when each memory job was given up
@@ -47,11 +48,11 @@ func memoryEpoch(ctx context.Context, q memorySQL) (int64, error) {
 	return epoch, err
 }
 
-func (s *Store) ClaimMemoryJob(ctx context.Context, now time.Time, lease time.Duration, operation string) (*core.MemoryJob, error) {
+func (s *Store) ClaimMemoryJob(ctx context.Context, now time.Time, lease time.Duration, operation string) (*domain.MemoryJob, error) {
 	if now.IsZero() || lease <= 0 {
 		return nil, errors.New("memory job requires now and a positive lease")
 	}
-	var result *core.MemoryJob
+	var result *domain.MemoryJob
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		jobs, err := readyMemoryJobs(ctx, tx, now, operation, 1)
 		if err != nil || len(jobs) == 0 {
@@ -68,7 +69,7 @@ func (s *Store) ClaimMemoryJob(ctx context.Context, now time.Time, lease time.Du
 
 // ReadyMemoryJobs lists up to limit jobs of operation a worker could claim
 // now, oldest first, without claiming them.
-func (s *Store) ReadyMemoryJobs(ctx context.Context, now time.Time, operation string, limit int) ([]core.MemoryJob, error) {
+func (s *Store) ReadyMemoryJobs(ctx context.Context, now time.Time, operation string, limit int) ([]domain.MemoryJob, error) {
 	if now.IsZero() || operation == "" || limit <= 0 {
 		return nil, errors.New("ready memory jobs require now, operation and a positive limit")
 	}
@@ -77,14 +78,14 @@ func (s *Store) ReadyMemoryJobs(ctx context.Context, now time.Time, operation st
 
 // ClaimMemoryJobs claims the listed jobs that are still ready and skips the
 // others, which another worker took or which changed state.
-func (s *Store) ClaimMemoryJobs(ctx context.Context, ids []int64, now time.Time, lease time.Duration) ([]core.MemoryJob, error) {
+func (s *Store) ClaimMemoryJobs(ctx context.Context, ids []int64, now time.Time, lease time.Duration) ([]domain.MemoryJob, error) {
 	if now.IsZero() || lease <= 0 {
 		return nil, errors.New("memory jobs require now and a positive lease")
 	}
-	var claimed []core.MemoryJob
+	var claimed []domain.MemoryJob
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
-			var job core.MemoryJob
+			var job domain.MemoryJob
 			err := tx.QueryRowContext(ctx, `SELECT id,operation,object_id,version,token,attempts,cursor,epoch FROM memory_jobs WHERE id=? AND `+memoryJobReady, id, formatTimestamp(now), formatTimestamp(now)).Scan(&job.ID, &job.Operation, &job.ObjectID, &job.Version, &job.Token, &job.Attempts, &job.Cursor, &job.Epoch)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
@@ -105,15 +106,15 @@ func (s *Store) ClaimMemoryJobs(ctx context.Context, ids []int64, now time.Time,
 
 const memoryJobReady = `((state='pending' AND available_at<=?) OR (state='running' AND lease_until<=?))`
 
-func readyMemoryJobs(ctx context.Context, q memorySQL, now time.Time, operation string, limit int) ([]core.MemoryJob, error) {
+func readyMemoryJobs(ctx context.Context, q memorySQL, now time.Time, operation string, limit int) ([]domain.MemoryJob, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id,operation,object_id,version,token,attempts,cursor,epoch FROM memory_jobs
 		WHERE `+memoryJobReady+` AND (?='' OR operation=?) ORDER BY id LIMIT ?`, formatTimestamp(now), formatTimestamp(now), operation, operation, limit)
 	if err != nil {
 		return nil, err
 	}
-	var jobs []core.MemoryJob
+	var jobs []domain.MemoryJob
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var job core.MemoryJob
+		var job domain.MemoryJob
 		if err := scan(&job.ID, &job.Operation, &job.ObjectID, &job.Version, &job.Token, &job.Attempts, &job.Cursor, &job.Epoch); err != nil {
 			return err
 		}
@@ -123,7 +124,7 @@ func readyMemoryJobs(ctx context.Context, q memorySQL, now time.Time, operation 
 	return jobs, err
 }
 
-func claimMemoryJob(ctx context.Context, q memorySQL, job core.MemoryJob, now time.Time, lease time.Duration) (core.MemoryJob, error) {
+func claimMemoryJob(ctx context.Context, q memorySQL, job domain.MemoryJob, now time.Time, lease time.Duration) (domain.MemoryJob, error) {
 	previousEpoch := job.Epoch
 	var err error
 	job.Epoch, err = memoryEpoch(ctx, q)
@@ -141,7 +142,7 @@ func claimMemoryJob(ctx context.Context, q memorySQL, job core.MemoryJob, now ti
 	return job, err
 }
 
-func validateMemoryLease(ctx context.Context, q memorySQL, job core.MemoryJob, now time.Time) error {
+func validateMemoryLease(ctx context.Context, q memorySQL, job domain.MemoryJob, now time.Time) error {
 	epoch, err := memoryEpoch(ctx, q)
 	if err != nil {
 		return err
@@ -155,12 +156,12 @@ func validateMemoryLease(ctx context.Context, q memorySQL, job core.MemoryJob, n
 		return err
 	}
 	if state != "running" || token != job.Token || until <= formatTimestamp(now) {
-		return fmt.Errorf("%w: job %d", core.ErrMemoryLeaseLost, job.ID)
+		return fmt.Errorf("%w: job %d", domain.ErrMemoryLeaseLost, job.ID)
 	}
 	return nil
 }
 
-func finishMemoryJob(ctx context.Context, q memorySQL, job core.MemoryJob, reason string, now time.Time) error {
+func finishMemoryJob(ctx context.Context, q memorySQL, job domain.MemoryJob, reason string, now time.Time) error {
 	if err := validateMemoryLease(ctx, q, job, now); err != nil {
 		return err
 	}
@@ -168,11 +169,11 @@ func finishMemoryJob(ctx context.Context, q memorySQL, job core.MemoryJob, reaso
 	return err
 }
 
-func (s *Store) FinishMemoryJob(ctx context.Context, job core.MemoryJob, reason string, now time.Time) error {
+func (s *Store) FinishMemoryJob(ctx context.Context, job domain.MemoryJob, reason string, now time.Time) error {
 	return s.memoryTransaction(ctx, func(tx *sql.Tx) error { return finishMemoryJob(ctx, tx, job, reason, now) })
 }
 
-func (s *Store) FailMemoryJob(ctx context.Context, job core.MemoryJob, reason string, now time.Time) error {
+func (s *Store) FailMemoryJob(ctx context.Context, job domain.MemoryJob, reason string, now time.Time) error {
 	state, failedAt := "pending", ""
 	if job.Attempts >= 3 {
 		state, failedAt = "failed", formatTimestamp(now)
@@ -186,7 +187,7 @@ func (s *Store) FailMemoryJob(ctx context.Context, job core.MemoryJob, reason st
 		return err
 	}
 	if n != 1 {
-		return core.ErrMemoryLeaseLost
+		return domain.ErrMemoryLeaseLost
 	}
 	return nil
 }
@@ -195,8 +196,8 @@ func (s *Store) FailMemoryJob(ctx context.Context, job core.MemoryJob, reason st
 const memoryJobStatusSQL = `SELECT (SELECT COUNT(*) FROM memory_jobs WHERE state IN ('pending','running')),(SELECT COUNT(*) FROM memory_jobs WHERE state='failed'),
 COALESCE((SELECT MIN(created_at) FROM memory_jobs WHERE state IN ('pending','running')),''),COALESCE((SELECT MAX(completed_at) FROM memory_jobs),'')`
 
-func (s *Store) MemoryProcessingStatus(ctx context.Context) (core.MemoryProcessingStatus, error) {
-	var status core.MemoryProcessingStatus
+func (s *Store) MemoryProcessingStatus(ctx context.Context) (domain.MemoryProcessingStatus, error) {
+	var status domain.MemoryProcessingStatus
 	var oldest, last string
 	err := s.read.QueryRowContext(ctx, memoryJobStatusSQL).Scan(&status.Pending, &status.Failed, &oldest, &last)
 	if err != nil {
@@ -213,7 +214,7 @@ func (s *Store) MemoryProcessingStatus(ctx context.Context) (core.MemoryProcessi
 		return status, err
 	}
 	status.Index, err = s.MemoryIndex(ctx)
-	if errors.Is(err, core.ErrMemoryNotFound) {
+	if errors.Is(err, domain.ErrMemoryNotFound) {
 		err = nil
 	}
 	return status, err
@@ -228,14 +229,14 @@ FROM memory_jobs f LEFT JOIN completed c ON c.operation=f.operation
 WHERE f.state='failed' AND f.failed_at > COALESCE(c.at,'')
 GROUP BY f.operation ORDER BY f.operation`
 
-func (s *Store) FailingMemoryWork(ctx context.Context) ([]core.FailingWork, error) {
+func (s *Store) FailingMemoryWork(ctx context.Context) ([]domain.FailingWork, error) {
 	rows, err := s.read.QueryContext(ctx, failingMemoryWorkSQL)
 	if err != nil {
 		return nil, fmt.Errorf("failing memory work: %w", err)
 	}
-	var failing []core.FailingWork
+	var failing []domain.FailingWork
 	if err := scanRows(rows, func(scan func(...any) error) error {
-		var work core.FailingWork
+		var work domain.FailingWork
 		var since string
 		if err := scan(&work.Kind, &work.Failed, &since, &work.LastError); err != nil {
 			return err
@@ -250,7 +251,7 @@ func (s *Store) FailingMemoryWork(ctx context.Context) ([]core.FailingWork, erro
 	return failing, nil
 }
 
-func (s *Store) RecordMemoryUsage(ctx context.Context, u core.MemoryUsage) error {
+func (s *Store) RecordMemoryUsage(ctx context.Context, u domain.MemoryUsage) error {
 	if u.ID == "" || u.CreatedAt.IsZero() || u.Budget == "" || u.InputTokens < 0 || u.OutputTokens < 0 {
 		return errors.New("memory usage requires id, budget, created_at and nonnegative tokens")
 	}
@@ -265,7 +266,7 @@ func (s *Store) MemoryUsageSince(ctx context.Context, since time.Time, budget st
 }
 
 // DeferMemoryJob leaves budget-limited work available in the next local day.
-func (s *Store) DeferMemoryJob(ctx context.Context, job core.MemoryJob, reason string, available time.Time) error {
+func (s *Store) DeferMemoryJob(ctx context.Context, job domain.MemoryJob, reason string, available time.Time) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE memory_jobs SET state='pending',error=?,available_at=?,attempts=attempts-1,lease_until='' WHERE id=? AND token=? AND state='running'`, reason, formatTimestamp(available), job.ID, job.Token)
 	if err != nil {
 		return err
@@ -275,12 +276,12 @@ func (s *Store) DeferMemoryJob(ctx context.Context, job core.MemoryJob, reason s
 		return err
 	}
 	if n != 1 {
-		return core.ErrMemoryLeaseLost
+		return domain.ErrMemoryLeaseLost
 	}
 	return nil
 }
 
-func (s *Store) ReserveMemoryUsage(ctx context.Context, u core.MemoryUsage, limit int, since time.Time) error {
+func (s *Store) ReserveMemoryUsage(ctx context.Context, u domain.MemoryUsage, limit int, since time.Time) error {
 	if u.ID == "" || u.CreatedAt.IsZero() || u.Budget == "" || u.InputTokens < 0 || u.OutputTokens < 0 {
 		return errors.New("memory usage reservation requires valid id, time, budget and tokens")
 	}
@@ -291,13 +292,13 @@ func (s *Store) ReserveMemoryUsage(ctx context.Context, u core.MemoryUsage, limi
 		}
 		if u.Budget == "autonomous" {
 			var runTokens int
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(json_extract(payload_json,'$.total_tokens')),0) FROM events e WHERE kind=? AND created_at>=? AND `+wokenRun("e"), core.EventModelUsage, formatTimestamp(since), core.EventWakeFired).Scan(&runTokens); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(json_extract(payload_json,'$.total_tokens')),0) FROM events e WHERE kind=? AND created_at>=? AND `+wokenRun("e"), core.EventModelUsage, formatTimestamp(since), domain.EventWakeFired).Scan(&runTokens); err != nil {
 				return err
 			}
 			total += runTokens
 		}
 		if limit > 0 && total+u.InputTokens+u.OutputTokens > limit {
-			return core.ErrMemoryBudget
+			return domain.ErrMemoryBudget
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO memory_usage(id,operation,job_id,run_id,budget,model,input_tokens,output_tokens,reported,created_at) VALUES(?,?,?,?,?,?,?,?,0,?)`, u.ID, u.Operation, u.JobID, u.RunID, u.Budget, u.Model, u.InputTokens, u.OutputTokens, formatTimestamp(u.CreatedAt))
 		return err

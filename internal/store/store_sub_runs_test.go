@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func startSubRun(t *testing.T, s *Store, start core.SubRunStart) core.SubRun {
@@ -212,7 +213,7 @@ func TestSubRunsOfWokenRunsAreAutonomous(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.AppendEvent(ctx, "woken", core.EventWakeFired, map[string]any{"routine": "night"}); err != nil {
+	if _, err := s.AppendEvent(ctx, "woken", domain.EventWakeFired, map[string]any{"routine": "night"}); err != nil {
 		t.Fatal(err)
 	}
 	startSubRun(t, s, core.SubRunStart{RunID: "sub_woken", ParentRunID: "woken", Brief: core.SubRunBrief{Objective: "查"}})
@@ -226,7 +227,7 @@ func TestSubRunsOfWokenRunsAreAutonomous(t *testing.T) {
 	if err != nil || report.AutonomousTokens != 120 || report.TotalTokens != 1123 {
 		t.Fatalf("usage = %+v, %v", report, err)
 	}
-	if err := s.ReserveMemoryUsage(ctx, core.MemoryUsage{ID: "m1", Operation: "recall", Budget: "autonomous", InputTokens: 30, CreatedAt: time.Now()}, 140, time.Now().Add(-time.Hour)); !errors.Is(err, core.ErrMemoryBudget) {
+	if err := s.ReserveMemoryUsage(ctx, domain.MemoryUsage{ID: "m1", Operation: "recall", Budget: "autonomous", InputTokens: 30, CreatedAt: time.Now()}, 140, time.Now().Add(-time.Hour)); !errors.Is(err, domain.ErrMemoryBudget) {
 		t.Fatalf("reserve past the budget that counts sub-runs = %v", err)
 	}
 }

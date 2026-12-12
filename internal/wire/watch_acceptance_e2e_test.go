@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
-	"github.com/ycvk/acorn/internal/watch"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/watch"
 )
 
 // sources serves a feed, a price page and a GitHub API from one private
@@ -104,7 +104,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("feed watch = %s", created)
 	}
 	watches, err := c.store.ListWatches(ctx)
-	if err != nil || len(watches) != 2 || watches[1].Mode != core.WatchModeImmediate || watches[1].SessionID != thread.ID {
+	if err != nil || len(watches) != 2 || watches[1].Mode != domain.WatchModeImmediate || watches[1].SessionID != thread.ID {
 		t.Fatalf("watches = %+v, %v", watches, err)
 	}
 
@@ -121,7 +121,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	if wakes, err := c.store.CountWakesSince(ctx, time.Time{}); err != nil || wakes != 1 {
 		t.Fatalf("watch wakes = %d, %v", wakes, err)
 	}
-	pending, err := c.store.ListWatchItems(ctx, core.WatchItemPending, 10)
+	pending, err := c.store.ListWatchItems(ctx, domain.WatchItemPending, 10)
 	if err != nil || len(pending) != 1 || pending[0].Title != "go1.27" {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
@@ -142,7 +142,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	if out, err := c.store.LatestRoutineOutput(ctx, "briefing"); err != nil || out.ThreadID != briefingThread || out.Text != "## 追踪\nGo 博客有新文章 go1.27。" {
 		t.Fatalf("briefing reply = %+v, %v", out, err)
 	}
-	if left, _ := c.store.ListWatchItems(ctx, core.WatchItemPending, 10); len(left) != 0 {
+	if left, _ := c.store.ListWatchItems(ctx, domain.WatchItemPending, 10); len(left) != 0 {
 		t.Fatalf("items still pending after the briefing: %+v", left)
 	}
 
@@ -213,14 +213,14 @@ func TestBriefingListsReleasesAndFailingWatches(t *testing.T) {
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()
-	add := func(w core.Watch) {
-		w.Mode, w.Interval, w.Status, w.NextCheckAt, w.CreatedAt = core.WatchModeDigest, time.Hour, core.WatchActive, start, start
+	add := func(w domain.Watch) {
+		w.Mode, w.Interval, w.Status, w.NextCheckAt, w.CreatedAt = domain.WatchModeDigest, time.Hour, domain.WatchActive, start, start
 		if _, err := c.store.AddWatch(ctx, w); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(core.Watch{Name: "Go releases", Kind: core.WatchGitHub, Target: "golang/go", Selector: "releases"})
-	add(core.Watch{Name: "shop", Kind: core.WatchWeb, Target: web.URL + "/gone", Failures: watch.FailingAfter - 1, LastCheckedAt: start.Add(-time.Hour)})
+	add(domain.Watch{Name: "Go releases", Kind: domain.WatchGitHub, Target: "golang/go", Selector: "releases"})
+	add(domain.Watch{Name: "shop", Kind: domain.WatchWeb, Target: web.URL + "/gone", Failures: watch.FailingAfter - 1, LastCheckedAt: start.Add(-time.Hour)})
 	if err := c.wake.Tick(ctx); err == nil {
 		t.Fatal("the broken watch must report its failure")
 	}
@@ -259,18 +259,18 @@ func TestOwnerEditsDuringACheckStand(t *testing.T) {
 	c := harness.open(t, cfg)
 	defer c.Close()
 	ctx := context.Background()
-	add := func(w core.Watch) core.Watch {
-		w.Mode, w.Interval, w.NextCheckAt, w.LastCheckedAt, w.CreatedAt = core.WatchModeImmediate, time.Hour, start, start.Add(-time.Hour), start
+	add := func(w domain.Watch) domain.Watch {
+		w.Mode, w.Interval, w.NextCheckAt, w.LastCheckedAt, w.CreatedAt = domain.WatchModeImmediate, time.Hour, start, start.Add(-time.Hour), start
 		added, err := c.store.AddWatch(ctx, w)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return added
 	}
-	feed := add(core.Watch{Name: "Go blog", Kind: core.WatchRSS, Target: web.URL + "/feed", Status: core.WatchActive})
-	shop := add(core.Watch{Name: "shop", Kind: core.WatchWeb, Target: web.URL + "/gone", Status: core.WatchFailing, Failures: watch.FailingAfter + 1, LastError: "HTTP 500"})
+	feed := add(domain.Watch{Name: "Go blog", Kind: domain.WatchRSS, Target: web.URL + "/feed", Status: domain.WatchActive})
+	shop := add(domain.Watch{Name: "shop", Kind: domain.WatchWeb, Target: web.URL + "/gone", Status: domain.WatchFailing, Failures: watch.FailingAfter + 1, LastError: "HTTP 500"})
 	// edit changes a watch the way watch_update does.
-	edit := func(id int64, change func(*core.Watch)) {
+	edit := func(id int64, change func(*domain.Watch)) {
 		loaded, err := c.store.LoadWatch(ctx, id)
 		if err != nil {
 			t.Error(err)
@@ -285,10 +285,10 @@ func TestOwnerEditsDuringACheckStand(t *testing.T) {
 	src.set(func(s *sources) {
 		s.feed = rss("go1.26", "go1.27")
 		s.during = map[string]func(){
-			"/feed": func() { edit(feed.ID, func(w *core.Watch) { w.Status = core.WatchPaused }) },
+			"/feed": func() { edit(feed.ID, func(w *domain.Watch) { w.Status = domain.WatchPaused }) },
 			"/gone": func() {
-				edit(shop.ID, func(w *core.Watch) {
-					w.Status, w.Failures, w.LastError, w.NextCheckAt = core.WatchActive, 0, "", start
+				edit(shop.ID, func(w *domain.Watch) {
+					w.Status, w.Failures, w.LastError, w.NextCheckAt = domain.WatchActive, 0, "", start
 				})
 			},
 		}
@@ -298,18 +298,18 @@ func TestOwnerEditsDuringACheckStand(t *testing.T) {
 	}
 
 	paused, err := c.store.LoadWatch(ctx, feed.ID)
-	if err != nil || paused.Status != core.WatchPaused {
+	if err != nil || paused.Status != domain.WatchPaused {
 		t.Fatalf("paused during its check = %+v, %v", paused, err)
 	}
 	resumed, err := c.store.LoadWatch(ctx, shop.ID)
-	if err != nil || resumed.Status != core.WatchActive || resumed.Failures != 0 || resumed.LastError != "" || !resumed.NextCheckAt.Equal(start) {
+	if err != nil || resumed.Status != domain.WatchActive || resumed.Failures != 0 || resumed.LastError != "" || !resumed.NextCheckAt.Equal(start) {
 		t.Fatalf("resumed during its check = %+v, %v", resumed, err)
 	}
 	due, err := c.store.ListDueWatches(ctx, start.Add(48*time.Hour), 10)
 	if err != nil || len(due) != 1 || due[0].ID != shop.ID {
 		t.Fatalf("due = %+v, %v", due, err)
 	}
-	if pending, err := c.store.ListWatchItems(ctx, core.WatchItemPending, 10); err != nil || len(pending) != 0 {
+	if pending, err := c.store.ListWatchItems(ctx, domain.WatchItemPending, 10); err != nil || len(pending) != 0 {
 		t.Fatalf("a discarded check left items = %+v, %v", pending, err)
 	}
 	if runs, err := c.store.CountWakesSince(ctx, time.Time{}); err != nil || runs != 0 {

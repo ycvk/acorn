@@ -16,9 +16,10 @@ import (
 
 	"github.com/cloudwego/eino/components/embedding"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/settings"
 	agentruntime "github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/settings"
 )
 
 // TestMemoryVectorPerformance measures scaled candidate scans and exact reranking against the real
@@ -122,7 +123,7 @@ func TestMemoryVectorPerformance(t *testing.T) {
 		sort.Float64s(timings)
 		t.Logf("warm scans records=%d p95_ms=%.1f", count, timings[18])
 		value := sample{Records: count, Dimensions: dimensions, ColdMS: cold, P50MS: timings[9], P95MS: timings[18], RSSBefore: before, VerifiedRows: rows}
-		index, err := db.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: "capacity-fixture", Dimensions: dimensions}, false)
+		index, err := db.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: "capacity-fixture", Dimensions: dimensions}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +137,7 @@ func TestMemoryVectorPerformance(t *testing.T) {
 		for iteration := range 20 {
 			measured.keyword, measured.graph, measured.vector, measured.exact = 0, 0, 0, 0
 			start := time.Now()
-			result, err := engine.Recall(ctx, core.MemoryQuery{Query: corpus.texts[iteration], Limit: 5})
+			result, err := engine.Recall(ctx, domain.MemoryQuery{Query: corpus.texts[iteration], Limit: 5})
 			if err != nil || len(result.Hits) != 5 {
 				t.Fatalf("full standard recall: hits=%d err=%v", len(result.Hits), err)
 			}
@@ -161,7 +162,7 @@ func TestMemoryVectorPerformance(t *testing.T) {
 		waitBefore = db.db.Stats().WaitDuration
 		for iteration := range 20 {
 			start := time.Now()
-			result, err := engine.Recall(ctx, core.MemoryQuery{Query: corpus.texts[iteration], Limit: 5})
+			result, err := engine.Recall(ctx, domain.MemoryQuery{Query: corpus.texts[iteration], Limit: 5})
 			if err != nil || len(result.Hits) != 5 {
 				stopWorker()
 				t.Fatalf("mixed recall: hits=%d err=%v", len(result.Hits), err)
@@ -181,7 +182,7 @@ func TestMemoryVectorPerformance(t *testing.T) {
 		var cancelStart time.Time
 		measured.pages = 0
 		measured.cancelAfterSecondPage = func() { cancelStart = time.Now(); cancel() }
-		if _, err := engine.Recall(cancelCtx, core.MemoryQuery{Query: corpus.texts[0]}); !errors.Is(err, context.Canceled) {
+		if _, err := engine.Recall(cancelCtx, domain.MemoryQuery{Query: corpus.texts[0]}); !errors.Is(err, context.Canceled) {
 			cancel()
 			t.Fatalf("cancelled recall: %v", err)
 		}
@@ -239,27 +240,27 @@ func (capacityModel) GenerateMemory(context.Context, string, string, int) (memor
 }
 
 type timedMemoryStore struct {
-	core.MemoryStore
+	domain.MemoryStore
 	keyword, graph, vector, exact time.Duration
 	pages                         int
 	cancelAfterSecondPage         func()
 }
 
-func (s *timedMemoryStore) SearchMemoryText(ctx context.Context, q core.MemoryQuery) ([]core.MemoryRecord, error) {
+func (s *timedMemoryStore) SearchMemoryText(ctx context.Context, q domain.MemoryQuery) ([]domain.MemoryRecord, error) {
 	start := time.Now()
 	out, err := s.MemoryStore.SearchMemoryText(ctx, q)
 	s.keyword += time.Since(start)
 	return out, err
 }
 
-func (s *timedMemoryStore) MemoryNeighbors(ctx context.Context, ids []string, limit int) ([]core.MemoryRecord, error) {
+func (s *timedMemoryStore) MemoryNeighbors(ctx context.Context, ids []string, limit int) ([]domain.MemoryRecord, error) {
 	start := time.Now()
 	out, err := s.MemoryStore.MemoryNeighbors(ctx, ids, limit)
 	s.graph += time.Since(start)
 	return out, err
 }
 
-func (s *timedMemoryStore) MemoryVectorSketches(ctx context.Context, generation int64, after string, limit int, knownAt time.Time) ([]core.MemoryVectorSketch, error) {
+func (s *timedMemoryStore) MemoryVectorSketches(ctx context.Context, generation int64, after string, limit int, knownAt time.Time) ([]domain.MemoryVectorSketch, error) {
 	start := time.Now()
 	out, err := s.MemoryStore.MemoryVectorSketches(ctx, generation, after, limit, knownAt)
 	s.vector += time.Since(start)
@@ -273,7 +274,7 @@ func (s *timedMemoryStore) MemoryVectorSketches(ctx context.Context, generation 
 	return out, err
 }
 
-func (s *timedMemoryStore) MemoryVectorsByIDs(ctx context.Context, generation int64, ids []string, knownAt time.Time) ([]core.MemoryVector, error) {
+func (s *timedMemoryStore) MemoryVectorsByIDs(ctx context.Context, generation int64, ids []string, knownAt time.Time) ([]domain.MemoryVector, error) {
 	start := time.Now()
 	out, err := s.MemoryStore.MemoryVectorsByIDs(ctx, generation, ids, knownAt)
 	s.exact += time.Since(start)

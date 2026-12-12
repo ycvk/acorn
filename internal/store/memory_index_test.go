@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestMemoryReindexLockResumeAndGeneration(t *testing.T) {
@@ -31,13 +31,13 @@ func TestMemoryReindexLockResumeAndGeneration(t *testing.T) {
 		other.Close()
 		t.Fatal("serve opened during maintenance")
 	}
-	spec := core.MemoryIndex{Model: "voyage-4", Dimensions: 2}
+	spec := domain.MemoryIndex{Model: "voyage-4", Dimensions: 2}
 	index, err := db.ConfigureMemoryIndex(ctx, spec, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := seedMemorySource(t, db, "owner:reindex", "owner", "我喜欢清淡食物")
-	records, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "喜欢清淡食物")}, Now: memoryTestNow})
+	records, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "喜欢清淡食物")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestMemoryReindexLockResumeAndGeneration(t *testing.T) {
 	if err != nil || job == nil || job.Operation != "embed" {
 		t.Fatalf("job %+v %v", job, err)
 	}
-	if err := db.SaveMemoryVectors(ctx, *job, []core.MemoryVector{{ID: records[0].ID, Revision: 1, Generation: rebuilt.Generation, Values: []float32{1, 0}}}, memoryTestNow); err != nil {
+	if err := db.SaveMemoryVectors(ctx, *job, []domain.MemoryVector{{ID: records[0].ID, Revision: 1, Generation: rebuilt.Generation, Values: []float32{1, 0}}}, memoryTestNow); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.CompleteMemoryIndex(ctx, rebuilt.Generation); err != nil {
@@ -71,13 +71,13 @@ func TestMemoryReindexLockResumeAndGeneration(t *testing.T) {
 func TestMemoryRevisionRetainsItsHistoricalVectorAtomically(t *testing.T) {
 	db := openTestStore(t)
 	ctx := context.Background()
-	index, err := db.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: "fixture", Dimensions: 2}, false)
+	index, err := db.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: "fixture", Dimensions: 2}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := seedMemorySource(t, db, "owner:vector-revision", "owner", "我喜欢清淡食物")
 	change := memoryFact(source, "喜欢清淡食物")
-	records, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow})
+	records, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +85,13 @@ func TestMemoryRevisionRetainsItsHistoricalVectorAtomically(t *testing.T) {
 	if err != nil || job == nil {
 		t.Fatalf("embedding job=%+v err=%v", job, err)
 	}
-	if err := db.SaveMemoryVectors(ctx, *job, []core.MemoryVector{{ID: records[0].ID, Revision: 1, Generation: index.Generation, Values: []float32{1, 0}}}, memoryTestNow); err != nil {
+	if err := db.SaveMemoryVectors(ctx, *job, []domain.MemoryVector{{ID: records[0].ID, Revision: 1, Generation: index.Generation, Values: []float32{1, 0}}}, memoryTestNow); err != nil {
 		t.Fatal(err)
 	}
 	change.Draft.ID = records[0].ID
 	change.Draft.State = "disputed"
 	change.ExpectedRevision = 1
-	if _, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow.Add(time.Minute)}); err != nil {
+	if _, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	var stale int

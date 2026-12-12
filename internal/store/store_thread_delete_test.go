@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // seedThread writes a thread with a finished run and the records such a run
@@ -50,7 +51,7 @@ func seedThread(t *testing.T, s *Store, sessionID, runID, shared string) core.Ar
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.QueueNotification(ctx, core.Notification{Title: "订单", Body: "已发货", ThreadID: sessionID, RunID: runID, Status: core.NotificationQueued, SendAfter: time.Now(), CreatedAt: time.Now()}, 10); err != nil {
+	if _, err := s.QueueNotification(ctx, domain.Notification{Title: "订单", Body: "已发货", ThreadID: sessionID, RunID: runID, Status: domain.NotificationQueued, SendAfter: time.Now(), CreatedAt: time.Now()}, 10); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: runID, Status: core.RunStatusSucceeded, Output: "订单已发货", Error: "", Event: "run.completed"}); err != nil {
@@ -136,11 +137,11 @@ func TestForgottenSourcesOfADeletedThreadReadAsExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := s.RegisterMemorySource(ctx, core.MemorySource{ID: "request:delete", Kind: core.MemoryRequestSource, ObjectID: "request:delete", Version: "1", Speaker: "owner", Body: "Delete conversation: orders", RecordedAt: time.Now()})
+	request, err := s.RegisterMemorySource(ctx, core.MemorySource{ID: "request:delete", Kind: domain.MemoryRequestSource, ObjectID: "request:delete", Version: "1", Speaker: "owner", Body: "Delete conversation: orders", RecordedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ForgetMemory(ctx, core.MemoryForget{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: time.Now()}); err != nil {
+	if _, err := s.ForgetMemory(ctx, domain.MemoryForget{SourceIDs: sources, RequestSourceID: request.ID, Reason: "owner deleted the conversation", Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteThread(ctx, "session_gone"); err != nil {

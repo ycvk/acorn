@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 var memoryTestNow = time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
@@ -26,9 +27,9 @@ func seedMemorySource(t *testing.T, s *Store, id, speaker, content string) core.
 	return source
 }
 
-func memoryFact(source core.MemorySource, content string) core.MemoryChange {
-	return core.MemoryChange{Draft: core.MemoryDraft{Kind: "fact", Content: content,
-		Evidence: []core.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}},
+func memoryFact(source core.MemorySource, content string) domain.MemoryChange {
+	return domain.MemoryChange{Draft: domain.MemoryDraft{Kind: "fact", Content: content,
+		Evidence: []domain.MemoryEvidence{{SourceID: source.ID, Quote: source.Content, Relation: "supports"}},
 		Entities: []string{"owner"}}, Reason: "owner statement"}
 }
 
@@ -59,18 +60,18 @@ func TestMemoryEvidenceAndReplayAreAtomic(t *testing.T) {
 	change := memoryFact(source, "owner 不吃香菜")
 	bad := memoryFact(source, "owner 喜欢辣椒")
 	bad.Draft.Evidence[0].Quote = "我喜欢辣椒"
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change, bad}, Now: memoryTestNow}); err == nil {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change, bad}, Now: memoryTestNow}); err == nil {
 		t.Fatal("unquoted evidence accepted")
 	}
-	items, err := s.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "history", Limit: 10})
+	items, err := s.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "history", Limit: 10})
 	if err != nil || len(items) != 0 {
 		t.Fatalf("partial mutation: %+v %v", items, err)
 	}
-	first, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow})
+	first, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow.Add(time.Hour)})
+	again, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow.Add(time.Hour)})
 	if err != nil || len(again) != 1 || first[0].ID != again[0].ID || again[0].Revision != 1 || len(again[0].Evidence) != 1 {
 		t.Fatalf("replay=%+v err=%v", again, err)
 	}
@@ -82,7 +83,7 @@ func TestMemoryCorrectionPreservesValidAndKnownTimes(t *testing.T) {
 	oldSource := seedMemorySource(t, s, "owner:old", "owner", "我不吃香菜")
 	change := memoryFact(oldSource, "owner 不吃香菜")
 	change.Draft.ValidFrom = memoryTestNow.Add(-24 * time.Hour).Format(time.RFC3339Nano)
-	first, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow})
+	first, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,19 +91,19 @@ func TestMemoryCorrectionPreservesValidAndKnownTimes(t *testing.T) {
 	next := memoryFact(newSource, "owner 可以接受少量香菜")
 	next.Draft.ValidFrom = memoryTestNow.Add(time.Hour).Format(time.RFC3339Nano)
 	next.Supersedes, next.SupersedesRevision = first[0].ID, 1
-	second, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{next}, Now: memoryTestNow.Add(2 * time.Hour)})
+	second, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{next}, Now: memoryTestNow.Add(2 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := s.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "current", Limit: 10})
+	current, err := s.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "current", Limit: 10})
 	if err != nil || len(current) != 1 || current[0].ID != second[0].ID {
 		t.Fatalf("current=%+v %v", current, err)
 	}
-	past, err := s.ListMemoryRecords(ctx, core.MemoryQuery{Mode: "history", AsOf: memoryTestNow, KnownAt: memoryTestNow.Add(30 * time.Minute), Limit: 10})
+	past, err := s.ListMemoryRecords(ctx, domain.MemoryQuery{Mode: "history", AsOf: memoryTestNow, KnownAt: memoryTestNow.Add(30 * time.Minute), Limit: 10})
 	if err != nil || len(past) != 1 || past[0].ID != first[0].ID || past[0].State != "current" {
 		t.Fatalf("past=%+v %v", past, err)
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{next}, Now: memoryTestNow.Add(3 * time.Hour)}); !errors.Is(err, core.ErrMemoryConflict) {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{next}, Now: memoryTestNow.Add(3 * time.Hour)}); !errors.Is(err, core.ErrMemoryConflict) {
 		t.Fatalf("stale supersession: %v", err)
 	}
 }
@@ -110,7 +111,7 @@ func TestMemoryCorrectionPreservesValidAndKnownTimes(t *testing.T) {
 func TestMemoryAssistantInferenceKeepsItsAttribution(t *testing.T) {
 	s := openTestStore(t)
 	source := seedMemorySource(t, s, "assistant:1", "assistant", "你可能喜欢辛辣食物")
-	if _, err := s.CommitMemory(context.Background(), core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 喜欢辛辣食物")}, Now: memoryTestNow}); err == nil {
+	if _, err := s.CommitMemory(context.Background(), domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 喜欢辛辣食物")}, Now: memoryTestNow}); err == nil {
 		t.Fatal("assistant guess became a fact")
 	}
 }
@@ -123,16 +124,16 @@ func TestMemoryForgetInvalidatesDerivationsAndInFlightWork(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("claim=%+v %v", lease, err)
 	}
-	facts, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{memoryFact(source, "owner 不吃香菜")}, Now: memoryTestNow})
+	facts, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{memoryFact(source, "owner 不吃香菜")}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	insights, err := s.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "insight", Content: "为 owner 点餐需要考虑香菜偏好", Parents: []string{facts[0].ID}}, Reason: "meal preference"}}, Now: memoryTestNow})
+	insights, err := s.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "insight", Content: "为 owner 点餐需要考虑香菜偏好", Parents: []string{facts[0].ID}}, Reason: "meal preference"}}, Now: memoryTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := seedMemorySource(t, s, "owner:forget", "owner", "忘掉我的香菜偏好")
-	forgotten, err := s.ForgetMemory(ctx, core.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(time.Second)})
+	forgotten, err := s.ForgetMemory(ctx, domain.MemoryForget{RecordIDs: []string{facts[0].ID}, RequestSourceID: request.ID, Reason: "owner request", Now: memoryTestNow.Add(time.Second)})
 	if err != nil || forgotten.Exclusion.Epoch != 1 {
 		t.Fatalf("forget=%+v %v", forgotten, err)
 	}
@@ -141,11 +142,11 @@ func TestMemoryForgetInvalidatesDerivationsAndInFlightWork(t *testing.T) {
 			t.Fatalf("read forgotten %s: %v", id, err)
 		}
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Lease: lease, Changes: []core.MemoryChange{memoryFact(source, "owner 不吃香菜")}, Now: memoryTestNow.Add(2 * time.Second)}); !errors.Is(err, core.ErrMemoryExcluded) {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Lease: lease, Changes: []domain.MemoryChange{memoryFact(source, "owner 不吃香菜")}, Now: memoryTestNow.Add(2 * time.Second)}); !errors.Is(err, core.ErrMemoryExcluded) {
 		t.Fatalf("forgotten task committed: %v", err)
 	}
 	for _, mode := range []string{"current", "history"} {
-		items, err := s.SearchMemoryText(ctx, core.MemoryQuery{Query: "香菜", Mode: mode, Limit: 10})
+		items, err := s.SearchMemoryText(ctx, domain.MemoryQuery{Query: "香菜", Mode: mode, Limit: 10})
 		if err != nil || len(items) != 0 {
 			t.Fatalf("forgotten search %s = %+v %v", mode, items, err)
 		}
@@ -164,10 +165,10 @@ func TestMemoryExpiredWorkerCannotCommit(t *testing.T) {
 	if err != nil || second == nil || second.ID != first.ID || second.Token <= first.Token {
 		t.Fatalf("second=%+v %v", second, err)
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Lease: first, Changes: []core.MemoryChange{memoryFact(source, "owner 喜欢清淡食物")}, Now: memoryTestNow.Add(2 * time.Minute)}); !errors.Is(err, core.ErrMemoryLeaseLost) {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Lease: first, Changes: []domain.MemoryChange{memoryFact(source, "owner 喜欢清淡食物")}, Now: memoryTestNow.Add(2 * time.Minute)}); !errors.Is(err, domain.ErrMemoryLeaseLost) {
 		t.Fatalf("stale lease: %v", err)
 	}
-	if _, err := s.CommitMemory(ctx, core.MemoryMutation{Lease: second, Changes: []core.MemoryChange{memoryFact(source, "owner 喜欢清淡食物")}, Now: memoryTestNow.Add(2 * time.Minute)}); err != nil {
+	if _, err := s.CommitMemory(ctx, domain.MemoryMutation{Lease: second, Changes: []domain.MemoryChange{memoryFact(source, "owner 喜欢清淡食物")}, Now: memoryTestNow.Add(2 * time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -175,11 +176,11 @@ func TestMemoryExpiredWorkerCannotCommit(t *testing.T) {
 func TestMemoryIndexRequiresExplicitRebuild(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	first, err := s.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: "voyage-4", Dimensions: 1024}, false)
+	first, err := s.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: "voyage-4", Dimensions: 1024}, false)
 	if err != nil || first.Generation != 1 || first.State != "ready" {
 		t.Fatalf("index=%+v %v", first, err)
 	}
-	if _, err := s.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: "voyage-4", Dimensions: 512}, false); !errors.Is(err, core.ErrMemoryIndexMismatch) {
+	if _, err := s.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: "voyage-4", Dimensions: 512}, false); !errors.Is(err, domain.ErrMemoryIndexMismatch) {
 		t.Fatalf("dimension change: %v", err)
 	}
 }
@@ -197,13 +198,13 @@ func TestMemoryValidityAllowsUnknownAndRejectsRelativeDates(t *testing.T) {
 	if err := json.Unmarshal(data, &change); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow})
+	saved, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow})
 	if err != nil || !saved[0].ValidFrom.IsZero() || !saved[0].ValidTo.IsZero() {
 		t.Fatalf("unknown time %+v %v", saved, err)
 	}
 	change.Draft.Content = "相对时间必须有明确日期"
 	change.Draft.ValidFrom = "yesterday"
-	if _, err := db.CommitMemory(ctx, core.MemoryMutation{Changes: []core.MemoryChange{change}, Now: memoryTestNow}); err == nil {
+	if _, err := db.CommitMemory(ctx, domain.MemoryMutation{Changes: []domain.MemoryChange{change}, Now: memoryTestNow}); err == nil {
 		t.Fatal("relative date accepted")
 	}
 }
@@ -224,9 +225,9 @@ func TestMemoryExtractionQueuesOnlyOwnerSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := addTestWatch(t, s, "feed", core.WatchActive, watchTestNow.Add(time.Hour))
-	item := core.WatchItem{WatchID: w.ID, Key: "a", Title: "新文章", URL: "https://example.com/a", Status: core.WatchItemPending, SeenAt: watchTestNow}
-	added, err := s.RecordWatchCheck(ctx, w, core.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: core.WatchActive, Items: []core.WatchItem{item}})
+	w := addTestWatch(t, s, "feed", domain.WatchActive, watchTestNow.Add(time.Hour))
+	item := domain.WatchItem{WatchID: w.ID, Key: "a", Title: "新文章", URL: "https://example.com/a", Status: domain.WatchItemPending, SeenAt: watchTestNow}
+	added, err := s.RecordWatchCheck(ctx, w, domain.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: domain.WatchActive, Items: []domain.WatchItem{item}})
 	if err != nil || len(added) != 1 {
 		t.Fatalf("watch items=%+v err=%v", added, err)
 	}
@@ -306,7 +307,7 @@ func TestSchemaNineRequeuesBudgetFailedJobs(t *testing.T) {
 	if _, err := raw.Exec(readLayout(t, 8)+`PRAGMA user_version = 8;
 INSERT INTO memory_state (id, epoch) VALUES (1, 0);
 INSERT INTO memory_jobs (operation, object_id, version, state, attempts, available_at, created_at, error) VALUES
- ('consolidate', 'fact:budget', '1', 'failed', 3, ?1, ?1, 'memory job 7 consolidate fact:budget version 1: `+core.ErrMemoryBudget.Error()+`'),
+ ('consolidate', 'fact:budget', '1', 'failed', 3, ?1, ?1, 'memory job 7 consolidate fact:budget version 1: `+domain.ErrMemoryBudget.Error()+`'),
  ('consolidate', 'fact:broken', '1', 'failed', 3, ?1, ?1, 'memory model JSON: unexpected end of JSON input');`, at); err != nil {
 		t.Fatal(err)
 	}

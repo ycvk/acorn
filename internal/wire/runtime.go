@@ -8,19 +8,19 @@ import (
 
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/knowledge"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
-	"github.com/ycvk/acorn/internal/memory"
-	"github.com/ycvk/acorn/internal/news"
-	"github.com/ycvk/acorn/internal/notify"
-	"github.com/ycvk/acorn/internal/presence"
+	"github.com/ycvk/acorn/internal/oak/knowledge"
+	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/news"
+	"github.com/ycvk/acorn/internal/oak/notify"
+	"github.com/ycvk/acorn/internal/oak/presence"
+	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/views"
+	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/runtime"
-	"github.com/ycvk/acorn/internal/settings"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/tools"
-	"github.com/ycvk/acorn/internal/views"
-	"github.com/ycvk/acorn/internal/watch"
 	"github.com/ycvk/acorn/internal/webaccess"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -207,7 +207,6 @@ func buildContainerRuntimeDeps(ctx context.Context, cfg *config.Config, db *stor
 		SkillServers:    skillServers,
 		ArtifactService: db,
 		ToolRegistry:    toolRegistry,
-		Activity:        db,
 		MemoryStore:     db,
 		Memory:          memoryEngine,
 		Commitments:     db,

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // watchesTable is shared with the migrations that rebuild the watches table.
@@ -90,12 +90,12 @@ func addNewsTrials(ctx context.Context, tx *sql.Tx) error {
 const watchColumns = `id, name, kind, target, selector, mode, section, issue, trial, interval_seconds, status, session_id,
 	next_check_at, last_checked_at, last_error, failures, snapshot, created_at, updated_at`
 
-func (s *Store) AddWatch(ctx context.Context, w core.Watch) (core.Watch, error) {
+func (s *Store) AddWatch(ctx context.Context, w domain.Watch) (domain.Watch, error) {
 	if err := validateWatch(w); err != nil {
-		return core.Watch{}, err
+		return domain.Watch{}, err
 	}
 	if w.CreatedAt.IsZero() {
-		return core.Watch{}, errors.New("add watch: created_at is required")
+		return domain.Watch{}, errors.New("add watch: created_at is required")
 	}
 	w.UpdatedAt = w.CreatedAt
 	result, err := s.db.ExecContext(ctx,
@@ -106,15 +106,15 @@ func (s *Store) AddWatch(ctx context.Context, w core.Watch) (core.Watch, error) 
 		formatTimestamp(w.NextCheckAt), formatZeroableTimestamp(w.LastCheckedAt), w.LastError, w.Failures, w.Snapshot,
 		formatTimestamp(w.CreatedAt), formatTimestamp(w.UpdatedAt))
 	if err != nil {
-		return core.Watch{}, fmt.Errorf("add watch: %w", sectionError(err, w.Section))
+		return domain.Watch{}, fmt.Errorf("add watch: %w", sectionError(err, w.Section))
 	}
 	if w.ID, err = result.LastInsertId(); err != nil {
-		return core.Watch{}, fmt.Errorf("add watch id: %w", err)
+		return domain.Watch{}, fmt.Errorf("add watch id: %w", err)
 	}
 	return w, nil
 }
 
-func (s *Store) LoadWatch(ctx context.Context, id int64) (*core.Watch, error) {
+func (s *Store) LoadWatch(ctx context.Context, id int64) (*domain.Watch, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+watchColumns+` FROM watches WHERE id = ?`, id)
 	if err != nil {
 		return nil, fmt.Errorf("load watch %d: %w", id, err)
@@ -124,12 +124,12 @@ func (s *Store) LoadWatch(ctx context.Context, id int64) (*core.Watch, error) {
 		return nil, fmt.Errorf("load watch %d: %w", id, err)
 	}
 	if len(watches) == 0 {
-		return nil, fmt.Errorf("%w: %d", core.ErrWatchNotFound, id)
+		return nil, fmt.Errorf("%w: %d", domain.ErrWatchNotFound, id)
 	}
 	return &watches[0], nil
 }
 
-func (s *Store) ListWatches(ctx context.Context) ([]core.Watch, error) {
+func (s *Store) ListWatches(ctx context.Context) ([]domain.Watch, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+watchColumns+` FROM watches ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("list watches: %w", err)
@@ -138,7 +138,7 @@ func (s *Store) ListWatches(ctx context.Context) ([]core.Watch, error) {
 }
 
 // UpdateWatch writes every mutable field of the watch.
-func (s *Store) UpdateWatch(ctx context.Context, w core.Watch) error {
+func (s *Store) UpdateWatch(ctx context.Context, w domain.Watch) error {
 	if err := validateWatch(w); err != nil {
 		return err
 	}
@@ -160,19 +160,19 @@ func (s *Store) UpdateWatch(ctx context.Context, w core.Watch) error {
 		return fmt.Errorf("update watch %d rows affected: %w", w.ID, err)
 	}
 	if affected != 1 {
-		return fmt.Errorf("%w: %d", core.ErrWatchNotFound, w.ID)
+		return fmt.Errorf("%w: %d", domain.ErrWatchNotFound, w.ID)
 	}
 	return nil
 }
 
-func (s *Store) ListDueWatches(ctx context.Context, now time.Time, limit int) ([]core.Watch, error) {
+func (s *Store) ListDueWatches(ctx context.Context, now time.Time, limit int) ([]domain.Watch, error) {
 	if limit <= 0 {
 		return nil, errors.New("list due watches: limit must be positive")
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+watchColumns+` FROM watches WHERE status <> ? AND kind <> ? AND next_check_at <= ?
 		 ORDER BY next_check_at, id LIMIT ?`,
-		string(core.WatchPaused), string(core.WatchTrigger), formatTimestamp(now), limit)
+		string(domain.WatchPaused), string(domain.WatchTrigger), formatTimestamp(now), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list due watches: %w", err)
 	}
@@ -182,7 +182,7 @@ func (s *Store) ListDueWatches(ctx context.Context, now time.Time, limit int) ([
 func (s *Store) ClaimDueWatch(ctx context.Context, id int64, now time.Time, lease time.Duration) error {
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE watches SET next_check_at = ? WHERE id = ? AND status <> ? AND next_check_at <= ?`,
-		formatTimestamp(now.Add(lease)), id, string(core.WatchPaused), formatTimestamp(now))
+		formatTimestamp(now.Add(lease)), id, string(domain.WatchPaused), formatTimestamp(now))
 	if err != nil {
 		return fmt.Errorf("claim watch %d: %w", id, err)
 	}
@@ -191,12 +191,12 @@ func (s *Store) ClaimDueWatch(ctx context.Context, id int64, now time.Time, leas
 		return fmt.Errorf("claim watch %d rows affected: %w", id, err)
 	}
 	if affected != 1 {
-		return fmt.Errorf("%w: %d", core.ErrWatchNotDue, id)
+		return fmt.Errorf("%w: %d", domain.ErrWatchNotDue, id)
 	}
 	return nil
 }
 
-func (s *Store) RecordWatchCheck(ctx context.Context, from core.Watch, check core.WatchCheck) (added []core.WatchItem, err error) {
+func (s *Store) RecordWatchCheck(ctx context.Context, from domain.Watch, check domain.WatchCheck) (added []domain.WatchItem, err error) {
 	if check.At.IsZero() || check.NextCheckAt.IsZero() || check.Status == "" {
 		return nil, fmt.Errorf("record check of watch %d: at, next_check_at and status are required", from.ID)
 	}
@@ -223,9 +223,9 @@ func (s *Store) RecordWatchCheck(ctx context.Context, from core.Watch, check cor
 			return nil, fmt.Errorf("record check of watch %d: %w", from.ID, err)
 		}
 		if !exists {
-			return nil, fmt.Errorf("%w: %d", core.ErrWatchNotFound, from.ID)
+			return nil, fmt.Errorf("%w: %d", domain.ErrWatchNotFound, from.ID)
 		}
-		return nil, fmt.Errorf("%w: %d", core.ErrWatchChanged, from.ID)
+		return nil, fmt.Errorf("%w: %d", domain.ErrWatchChanged, from.ID)
 	}
 	for _, item := range check.Items {
 		if item.WatchID != from.ID || item.Key == "" || item.Status == "" || item.SeenAt.IsZero() {
@@ -257,7 +257,7 @@ func (s *Store) RecordWatchCheck(ctx context.Context, from core.Watch, check cor
 	return added, nil
 }
 
-func (s *Store) ListWatchItems(ctx context.Context, status core.WatchItemStatus, limit int) ([]core.WatchItem, error) {
+func (s *Store) ListWatchItems(ctx context.Context, status domain.WatchItemStatus, limit int) ([]domain.WatchItem, error) {
 	if limit <= 0 {
 		return nil, errors.New("list watch items: limit must be positive")
 	}
@@ -273,10 +273,10 @@ func (s *Store) ListWatchItems(ctx context.Context, status core.WatchItemStatus,
 	return items, nil
 }
 
-func scanWatchItems(rows *sql.Rows) ([]core.WatchItem, error) {
-	var items []core.WatchItem
+func scanWatchItems(rows *sql.Rows) ([]domain.WatchItem, error) {
+	var items []domain.WatchItem
 	err := scanRows(rows, func(scan func(...any) error) error {
-		var item core.WatchItem
+		var item domain.WatchItem
 		err := scanWatchItem(scan, &item)
 		items = append(items, item)
 		return err
@@ -286,12 +286,12 @@ func scanWatchItems(rows *sql.Rows) ([]core.WatchItem, error) {
 
 // scanWatchItem scans the watchItemColumns of a row into item, followed by
 // extra.
-func scanWatchItem(scan func(...any) error, item *core.WatchItem, extra ...any) error {
+func scanWatchItem(scan func(...any) error, item *domain.WatchItem, extra ...any) error {
 	var itemStatus, published, seen string
 	if err := scan(append([]any{&item.ID, &item.WatchID, &item.Key, &item.Title, &item.URL, &item.Summary, &published, &itemStatus, &item.RunID, &seen}, extra...)...); err != nil {
 		return err
 	}
-	item.Status = core.WatchItemStatus(itemStatus)
+	item.Status = domain.WatchItemStatus(itemStatus)
 	var err error
 	if item.PublishedAt, err = parseOptionalTime(published, "watch_items.published_at"); err != nil {
 		return err
@@ -300,7 +300,7 @@ func scanWatchItem(scan func(...any) error, item *core.WatchItem, extra ...any) 
 	return err
 }
 
-func (s *Store) MarkWatchItems(ctx context.Context, ids []int64, status core.WatchItemStatus, runID string) (err error) {
+func (s *Store) MarkWatchItems(ctx context.Context, ids []int64, status domain.WatchItemStatus, runID string) (err error) {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -320,7 +320,7 @@ func (s *Store) MarkWatchItems(ctx context.Context, ids []int64, status core.Wat
 	return nil
 }
 
-func validateWatch(w core.Watch) error {
+func validateWatch(w domain.Watch) error {
 	switch {
 	case strings.TrimSpace(w.Name) == "":
 		return errors.New("watch: name is required")
@@ -330,11 +330,11 @@ func validateWatch(w core.Watch) error {
 		return errors.New("watch: interval is required")
 	case w.NextCheckAt.IsZero():
 		return errors.New("watch: next_check_at is required")
-	case w.Mode == core.WatchModeNews && strings.TrimSpace(w.Section) == "":
+	case w.Mode == domain.WatchModeNews && strings.TrimSpace(w.Section) == "":
 		return errors.New("watch: a news watch needs a section")
-	case w.Mode != core.WatchModeNews && (w.Section != "" || w.Issue || w.Trial):
+	case w.Mode != domain.WatchModeNews && (w.Section != "" || w.Issue || w.Trial):
 		return fmt.Errorf("watch: only news watches have a section, issues or a trial, not mode %q", w.Mode)
-	case w.Kind == core.WatchTrigger && w.Mode != core.WatchModeNews:
+	case w.Kind == domain.WatchTrigger && w.Mode != domain.WatchModeNews:
 		return fmt.Errorf("watch: a trigger source is a news watch, not mode %q", w.Mode)
 	}
 	return nil
@@ -351,16 +351,16 @@ func nullableSection(section string) any {
 // reports only as a constraint failure.
 func sectionError(err error, section string) error {
 	if section != "" && strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
-		return fmt.Errorf("%w: %q", core.ErrNewsSectionNotFound, section)
+		return fmt.Errorf("%w: %q", domain.ErrNewsSectionNotFound, section)
 	}
 	return err
 }
 
-func scanWatches(rows *sql.Rows) ([]core.Watch, error) {
-	var watches []core.Watch
+func scanWatches(rows *sql.Rows) ([]domain.Watch, error) {
+	var watches []domain.Watch
 	err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			w                                   core.Watch
+			w                                   domain.Watch
 			kind, mode, status                  string
 			section                             sql.NullString
 			intervalSeconds                     int64
@@ -370,7 +370,7 @@ func scanWatches(rows *sql.Rows) ([]core.Watch, error) {
 			&next, &lastChecked, &w.LastError, &w.Failures, &w.Snapshot, &created, &updated); err != nil {
 			return err
 		}
-		w.Kind, w.Mode, w.Status, w.Section = core.WatchKind(kind), core.WatchMode(mode), core.WatchStatus(status), section.String
+		w.Kind, w.Mode, w.Status, w.Section = domain.WatchKind(kind), domain.WatchMode(mode), domain.WatchStatus(status), section.String
 		w.Interval = time.Duration(intervalSeconds) * time.Second
 		var err error
 		if w.NextCheckAt, err = parseTimestamp(next, "watches.next_check_at"); err != nil {

@@ -9,16 +9,17 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 const commitmentColumns = `id,content,state,session_id,source_run_id,concern_id,wake_at,recurrence,created_at,updated_at`
 
-func (s *Store) AddCommitment(ctx context.Context, c core.Commitment) (core.Commitment, error) {
+func (s *Store) AddCommitment(ctx context.Context, c domain.Commitment) (domain.Commitment, error) {
 	if strings.TrimSpace(c.Content) == "" || c.CreatedAt.IsZero() || c.WakeAt.IsZero() {
-		return core.Commitment{}, errors.New("commitment requires content, created_at and wake_at")
+		return domain.Commitment{}, errors.New("commitment requires content, created_at and wake_at")
 	}
 	if c.State != "" && c.State != "scheduled" {
-		return core.Commitment{}, errors.New("new commitment state must be scheduled")
+		return domain.Commitment{}, errors.New("new commitment state must be scheduled")
 	}
 	c.State = "scheduled"
 	c.UpdatedAt = c.CreatedAt
@@ -29,7 +30,7 @@ func (s *Store) AddCommitment(ctx context.Context, c core.Commitment) (core.Comm
 				return err
 			}
 			if n != 1 {
-				return core.ErrMemoryNotFound
+				return domain.ErrMemoryNotFound
 			}
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO commitments(content,state,session_id,source_run_id,concern_id,wake_at,recurrence,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, c.Content, c.State, c.SessionID, c.SourceRunID, c.ConcernID, formatTimestamp(c.WakeAt), c.Recurrence, formatTimestamp(c.CreatedAt), formatTimestamp(c.UpdatedAt))
@@ -42,12 +43,12 @@ func (s *Store) AddCommitment(ctx context.Context, c core.Commitment) (core.Comm
 	return c, err
 }
 
-func scanCommitment(row interface{ Scan(...any) error }) (core.Commitment, error) {
-	var c core.Commitment
+func scanCommitment(row interface{ Scan(...any) error }) (domain.Commitment, error) {
+	var c domain.Commitment
 	var wake, created, updated string
 	if err := row.Scan(&c.ID, &c.Content, &c.State, &c.SessionID, &c.SourceRunID, &c.ConcernID, &wake, &c.Recurrence, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return c, core.ErrCommitmentNotFound
+			return c, domain.ErrCommitmentNotFound
 		}
 		return c, err
 	}
@@ -62,24 +63,24 @@ func scanCommitment(row interface{ Scan(...any) error }) (core.Commitment, error
 	return c, err
 }
 
-func (s *Store) LoadCommitment(ctx context.Context, id int64) (core.Commitment, error) {
+func (s *Store) LoadCommitment(ctx context.Context, id int64) (domain.Commitment, error) {
 	return scanCommitment(s.db.QueryRowContext(ctx, `SELECT `+commitmentColumns+` FROM commitments WHERE id=?`, id))
 }
 
-func (s *Store) ListCommitments(ctx context.Context, activeOnly bool) ([]core.Commitment, error) {
+func (s *Store) ListCommitments(ctx context.Context, activeOnly bool) ([]domain.Commitment, error) {
 	return s.queryCommitments(ctx, `SELECT `+commitmentColumns+` FROM commitments WHERE ?=0 OR state IN ('scheduled','due') ORDER BY wake_at,id`, activeOnly)
 }
 
-func (s *Store) DueCommitments(ctx context.Context, now time.Time) ([]core.Commitment, error) {
+func (s *Store) DueCommitments(ctx context.Context, now time.Time) ([]domain.Commitment, error) {
 	return s.queryCommitments(ctx, `SELECT `+commitmentColumns+` FROM commitments WHERE state='scheduled' AND wake_at<=? ORDER BY wake_at,id`, formatTimestamp(now))
 }
 
-func (s *Store) queryCommitments(ctx context.Context, query string, args ...any) ([]core.Commitment, error) {
+func (s *Store) queryCommitments(ctx context.Context, query string, args ...any) ([]domain.Commitment, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	out := []core.Commitment{}
+	out := []domain.Commitment{}
 	err = scanRows(rows, func(scan func(...any) error) error {
 		c, err := scanCommitment(scannerFunc(scan))
 		if err == nil {
@@ -101,7 +102,7 @@ func (s *Store) ClaimCommitment(ctx context.Context, id int64, now time.Time) (c
 			return err
 		}
 		if c.State != "scheduled" || c.WakeAt.After(now) {
-			return core.ErrCommitmentNotDue
+			return domain.ErrCommitmentNotDue
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE commitments SET state='due',updated_at=? WHERE id=? AND state='scheduled' AND wake_at<=?`, formatTimestamp(now), id, formatTimestamp(now))
 		if err := commitmentChanged(result, err); err != nil {
@@ -130,7 +131,7 @@ func commitmentChanged(result sql.Result, err error) error {
 		return err
 	}
 	if n != 1 {
-		return core.ErrCommitmentNotDue
+		return domain.ErrCommitmentNotDue
 	}
 	return nil
 }
@@ -194,7 +195,7 @@ func (s *Store) ListDueOccurrences(ctx context.Context) ([]core.CommitmentOccurr
 	return out, err
 }
 
-func (s *Store) SettleCommitment(ctx context.Context, change core.CommitmentSettlement) error {
+func (s *Store) SettleCommitment(ctx context.Context, change domain.CommitmentSettlement) error {
 	if change.Now.IsZero() {
 		return errors.New("settle commitment requires now")
 	}
@@ -207,7 +208,7 @@ func (s *Store) SettleCommitment(ctx context.Context, change core.CommitmentSett
 			return err
 		}
 		if c.State == "completed" || c.State == "cancelled" {
-			return fmt.Errorf("%w: commitment %d is %s", core.ErrCommitmentEnded, c.ID, c.State)
+			return fmt.Errorf("%w: commitment %d is %s", domain.ErrCommitmentEnded, c.ID, c.State)
 		}
 		if change.Action == "cancel" {
 			if _, err := tx.ExecContext(ctx, `UPDATE commitments SET state='cancelled',updated_at=? WHERE id=?`, formatTimestamp(change.Now), c.ID); err != nil {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // WorkHost keeps the directories the agent works on concerns in, one per
@@ -17,7 +17,7 @@ type WorkHost interface {
 // removeForgottenWork deletes the work directories of concerns created in
 // conversations the owner deleted, so the files derived from a deleted
 // conversation leave the workstation too. Other directories stay.
-func removeForgottenWork(ctx context.Context, concerns core.MemoryStore, host WorkHost) error {
+func removeForgottenWork(ctx context.Context, concerns domain.MemoryStore, host WorkHost) error {
 	if host == nil {
 		return nil
 	}

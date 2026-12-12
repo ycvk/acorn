@@ -9,7 +9,7 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/workstation"
 )
 
@@ -50,7 +50,7 @@ func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 				if err := cfg.FollowUps.CancelFollowUp(ctx, sessionID, input.Cancel, now); err != nil {
 					return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
 				}
-				return FollowUpOutput{ID: input.Cancel, State: core.FollowUpCancelled}, nil
+				return FollowUpOutput{ID: input.Cancel, State: domain.FollowUpCancelled}, nil
 			}
 			task, jobID, path := strings.TrimSpace(input.Task), strings.TrimSpace(input.JobID), strings.TrimSpace(input.Path)
 			switch {
@@ -87,7 +87,7 @@ func buildFollowUpTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 			if err != nil {
 				return FollowUpOutput{}, fmt.Errorf("follow_up: %w", err)
 			}
-			f, err := cfg.FollowUps.AddFollowUp(ctx, core.FollowUp{
+			f, err := cfg.FollowUps.AddFollowUp(ctx, domain.FollowUp{
 				SessionID:      sessionID,
 				SourceRunID:    cfg.Context.CurrentRunID(ctx),
 				Task:           task,

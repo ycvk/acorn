@@ -13,18 +13,19 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // memPresenceStore records the deterministic present for middleware tests.
 type memPresenceStore struct {
-	core.MemoryStore
-	core.CommitmentStore
-	core.FollowUpStore
-	core.GoalStore
+	domain.MemoryStore
+	domain.CommitmentStore
+	domain.FollowUpStore
+	domain.GoalStore
 	mu        sync.Mutex
-	items     []core.MemoryRecord
-	followUps []core.FollowUp
-	goal      *core.Goal
+	items     []domain.MemoryRecord
+	followUps []domain.FollowUp
+	goal      *domain.Goal
 	snapshots map[string]string
 	events    []string
 }
@@ -33,31 +34,31 @@ func newMemPresenceStore() *memPresenceStore {
 	return &memPresenceStore{snapshots: map[string]string{}}
 }
 
-func (s *memPresenceStore) ListMemoryRecords(context.Context, core.MemoryQuery) ([]core.MemoryRecord, error) {
+func (s *memPresenceStore) ListMemoryRecords(context.Context, domain.MemoryQuery) ([]domain.MemoryRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]core.MemoryRecord(nil), s.items...), nil
+	return append([]domain.MemoryRecord(nil), s.items...), nil
 }
-func (s *memPresenceStore) ListConcerns(context.Context, bool) ([]core.MemoryConcern, error) {
+func (s *memPresenceStore) ListConcerns(context.Context, bool) ([]domain.MemoryConcern, error) {
 	return nil, nil
 }
-func (s *memPresenceStore) ListCommitments(context.Context, bool) ([]core.Commitment, error) {
+func (s *memPresenceStore) ListCommitments(context.Context, bool) ([]domain.Commitment, error) {
 	return nil, nil
 }
 func (s *memPresenceStore) ListDueOccurrences(context.Context) ([]core.CommitmentOccurrence, error) {
 	return nil, nil
 }
 
-func (s *memPresenceStore) WaitingFollowUps(context.Context, string) ([]core.FollowUp, error) {
+func (s *memPresenceStore) WaitingFollowUps(context.Context, string) ([]domain.FollowUp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]core.FollowUp(nil), s.followUps...), nil
+	return append([]domain.FollowUp(nil), s.followUps...), nil
 }
-func (s *memPresenceStore) ActiveGoal(context.Context, string) (core.Goal, error) {
+func (s *memPresenceStore) ActiveGoal(context.Context, string) (domain.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.goal == nil {
-		return core.Goal{}, core.ErrGoalNotFound
+		return domain.Goal{}, domain.ErrGoalNotFound
 	}
 	return *s.goal, nil
 }
@@ -128,7 +129,7 @@ func (thinkTool) Info(context.Context) (*schema.ToolInfo, error) {
 func (t thinkTool) InvokableRun(ctx context.Context, args string, _ ...einotool.Option) (string, error) {
 	t.store.mu.Lock()
 	defer t.store.mu.Unlock()
-	t.store.items = append(t.store.items, core.MemoryRecord{ID: "new-thought", Kind: "thought", State: "open", Content: "noted " + args, UpdatedAt: presenceNow})
+	t.store.items = append(t.store.items, domain.MemoryRecord{ID: "new-thought", Kind: "thought", State: "open", Content: "noted " + args, UpdatedAt: presenceNow})
 	return "ok", nil
 }
 
@@ -154,7 +155,7 @@ func countPersona(messages []*schema.AgenticMessage) int {
 
 func TestPresenceAndPersonaEndEveryCallAndStayOutOfState(t *testing.T) {
 	store := newMemPresenceStore()
-	store.items = append(store.items, core.MemoryRecord{ID: "morning", Kind: "thought", State: "open", Content: "我喜欢早上看新闻", UpdatedAt: presenceNow})
+	store.items = append(store.items, domain.MemoryRecord{ID: "morning", Kind: "thought", State: "open", Content: "我喜欢早上看新闻", UpdatedAt: presenceNow})
 	model := &scriptedModel{replies: []*schema.AgenticMessage{
 		toolCallReply("call_1", "think", `{"x":1}`),
 		assistantMessage("done", nil),
@@ -242,7 +243,7 @@ func TestPresenceSnapshotOnlyWhenRenderChanges(t *testing.T) {
 
 func TestPresenceExcludesResolvedThoughts(t *testing.T) {
 	store := newMemPresenceStore()
-	store.items = []core.MemoryRecord{{Kind: "thought", State: "resolved", Content: "old idea"}}
+	store.items = []domain.MemoryRecord{{Kind: "thought", State: "resolved", Content: "old idea"}}
 	out, err := newTestPresenceMiddleware(t, store).withPresence(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +259,6 @@ func TestPresenceExcludesResolvedThoughts(t *testing.T) {
 func (s *memPresenceStore) SumAutonomousTokensSince(context.Context, time.Time) (int, error) {
 	return 0, nil
 }
-func (s *memPresenceStore) UsageReport(context.Context, time.Time) (core.UsageReport, error) {
-	return core.UsageReport{}, nil
+func (s *memPresenceStore) UsageReport(context.Context, time.Time) (domain.UsageReport, error) {
+	return domain.UsageReport{}, nil
 }

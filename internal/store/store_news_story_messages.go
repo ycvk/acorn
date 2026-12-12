@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // newsStoryMessagesTable is shared with the migrations that add and rebuild
@@ -40,20 +41,20 @@ func addNewsStoryMessages(ctx context.Context, tx *sql.Tx) error {
 const storySnapshotItems = 10
 
 // NewsStory loads a story with its newest items, else ErrNewsStoryNotFound.
-func (s *Store) NewsStory(ctx context.Context, id int64) (core.NewsStory, error) {
+func (s *Store) NewsStory(ctx context.Context, id int64) (domain.NewsStory, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+newsStoryColumns+` FROM news_stories st WHERE st.id = ?`, id)
 	if err != nil {
-		return core.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
+		return domain.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
 	}
 	stories, err := scanNewsStories(rows)
 	if err != nil {
-		return core.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
+		return domain.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
 	}
 	if len(stories) == 0 {
-		return core.NewsStory{}, fmt.Errorf("%w: %d", core.ErrNewsStoryNotFound, id)
+		return domain.NewsStory{}, fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, id)
 	}
 	if err := s.attachStoryItems(ctx, stories, false, storySnapshotItems); err != nil {
-		return core.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
+		return domain.NewsStory{}, fmt.Errorf("news story %d: %w", id, err)
 	}
 	return stories[0], nil
 }
@@ -84,7 +85,7 @@ func storyThread(story string) string {
 // story's conversation, creating it under in.Title when the story has none.
 // A conversation where a run is running or waits for the owner is refused
 // with ErrThreadBusy.
-func (s *Store) SendStoryMessage(ctx context.Context, in core.StoryMessageWrite) (core.SessionMessageRecord, error) {
+func (s *Store) SendStoryMessage(ctx context.Context, in domain.StoryMessageWrite) (core.SessionMessageRecord, error) {
 	if !in.Intent.Valid() {
 		return core.SessionMessageRecord{}, fmt.Errorf("send story message: intent %q must be discuss or follow", in.Intent)
 	}
@@ -98,15 +99,15 @@ func (s *Store) SendStoryMessage(ctx context.Context, in core.StoryMessageWrite)
 // conversation, creating it under in.Title when the story has none. A
 // conversation where a run is running or waits for the owner is refused with
 // ErrThreadBusy.
-func (s *Store) WriteStoryPiece(ctx context.Context, in core.StoryPieceWrite) (core.SessionMessageRecord, error) {
-	return s.writeStoryMessage(ctx, core.MessageRoleWake, core.StoryPiece, in.Text, in.Title, in.Story, in.NewThreadID, "")
+func (s *Store) WriteStoryPiece(ctx context.Context, in domain.StoryPieceWrite) (core.SessionMessageRecord, error) {
+	return s.writeStoryMessage(ctx, core.MessageRoleWake, domain.StoryPiece, in.Text, in.Title, in.Story, in.NewThreadID, "")
 }
 
 // writeStoryMessage records the message in the story's conversation. A
 // message whose clientID (the owner's sends have one) was recorded before is
 // not written again: the earlier message comes back as it is, with the run
 // that took it or with none when that run never started.
-func (s *Store) writeStoryMessage(ctx context.Context, role string, intent core.StoryIntent, text, title string, snapshot core.StorySnapshot, newThreadID, clientID string) (core.SessionMessageRecord, error) {
+func (s *Store) writeStoryMessage(ctx context.Context, role string, intent domain.StoryIntent, text, title string, snapshot domain.StorySnapshot, newThreadID, clientID string) (core.SessionMessageRecord, error) {
 	switch {
 	case strings.TrimSpace(text) == "" || strings.TrimSpace(title) == "":
 		return core.SessionMessageRecord{}, errors.New("story message: text and title are required")
@@ -191,21 +192,21 @@ func sentMessage(ctx context.Context, tx *sql.Tx, clientID string) (core.Session
 
 // StoryMessages lists the messages sent from stories in a conversation,
 // oldest first.
-func (s *Store) StoryMessages(ctx context.Context, sessionID string) ([]core.StoryMessage, error) {
+func (s *Store) StoryMessages(ctx context.Context, sessionID string) ([]domain.StoryMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT message_id, session_id, intent, story, created_at FROM news_story_messages WHERE session_id = ? ORDER BY message_id`, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("story messages: %w", err)
 	}
-	var messages []core.StoryMessage
+	var messages []domain.StoryMessage
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			m                      core.StoryMessage
+			m                      domain.StoryMessage
 			intent, story, created string
 		)
 		if err := scan(&m.MessageID, &m.SessionID, &intent, &story, &created); err != nil {
 			return err
 		}
-		m.Intent = core.StoryIntent(intent)
+		m.Intent = domain.StoryIntent(intent)
 		if err := json.Unmarshal([]byte(story), &m.Story); err != nil {
 			return fmt.Errorf("news_story_messages.story of message %d: %w", m.MessageID, err)
 		}

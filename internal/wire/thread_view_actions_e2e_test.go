@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/views"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/views"
 )
 
 // TestViewActionsComeBackAsTheOwnersMessage has the agent offer a button and
@@ -79,11 +79,11 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		}
 	}
 
-	wantErr(t, "press the button again", press(viewID, views.ActionRequest{ComponentID: "note"}), core.ErrViewActionTaken)
+	wantErr(t, "press the button again", press(viewID, views.ActionRequest{ComponentID: "note"}), domain.ErrViewActionTaken)
 	wantErr(t, "press a component that is not there", press(viewID, views.ActionRequest{ComponentID: "delete_everything"}), views.ErrInvalidAction)
 	wantErr(t, "choose an option that is not there", press(viewID, views.ActionRequest{ComponentID: "pick", Selected: []string{"z"}}), views.ErrInvalidAction)
 	wantErr(t, "choose two options of a single choice", press(viewID, views.ActionRequest{ComponentID: "pick", Selected: []string{"a", "b"}}), views.ErrInvalidAction)
-	wantErr(t, "press a button of an unknown view", press("view_00000000000000000000000000000000", views.ActionRequest{ComponentID: "note"}), core.ErrThreadViewNotFound)
+	wantErr(t, "press a button of an unknown view", press("view_00000000000000000000000000000000", views.ActionRequest{ComponentID: "note"}), domain.ErrThreadViewNotFound)
 
 	listed := listMessages(t, c, thread.ID)
 	roles := make([]string, len(listed.Items))

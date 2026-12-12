@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/api"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // pieceReply is the piece the model writes about the briefing's focus story.
@@ -184,7 +184,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("daily source = %s", created)
 	}
 	watches, err := c.store.ListWatches(ctx)
-	if err != nil || len(watches) != 2 || watches[0].Section != "国内要闻" || watches[1].Mode != core.WatchModeNews || !watches[1].Issue || watches[0].Trial || watches[1].Trial {
+	if err != nil || len(watches) != 2 || watches[0].Section != "国内要闻" || watches[1].Mode != domain.WatchModeNews || !watches[1].Issue || watches[0].Trial || watches[1].Trial {
 		t.Fatalf("watches = %+v, %v", watches, err)
 	}
 
@@ -230,7 +230,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if strings.Contains(input, "旧闻") || strings.Contains(input, "issue page") {
 		t.Fatalf("a baseline item or an issue page reached the briefing:\n%s", input)
 	}
-	if left, err := c.store.ListWatchItems(ctx, core.WatchItemPending, 10); err != nil || len(left) != 0 {
+	if left, err := c.store.ListWatchItems(ctx, domain.WatchItemPending, 10); err != nil || len(left) != 0 {
 		t.Fatalf("news items left pending: %+v, %v", left, err)
 	}
 	if used, err := c.store.MemoryUsageSince(ctx, start, "news"); err != nil || used != 2000 {
@@ -311,7 +311,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if ids := listed(); !slices.Contains(ids, storyThread) {
 		t.Fatalf("threads listed after the owner wrote in the story's = %v", ids)
 	}
-	if err := c.Services().Now.ReactToStory(ctx, picked.StoryID, core.NewsReactionLess); err != nil {
+	if err := c.Services().Now.ReactToStory(ctx, picked.StoryID, domain.NewsReactionLess); err != nil {
 		t.Fatalf("react to story: %v", err)
 	}
 	if now := loadNow(t, c); now.Briefing.Stories[0].Reaction != "less" {

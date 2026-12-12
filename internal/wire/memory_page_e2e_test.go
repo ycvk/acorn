@@ -9,6 +9,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
@@ -26,12 +27,12 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: now, Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: "每天早上喝咖啡", Evidence: []core.MemoryEvidence{{SourceID: source.ID, Quote: source.Body, Relation: "supports"}}}, Reason: "owner statement"}}})
+	facts, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: now, Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: "每天早上喝咖啡", Evidence: []domain.MemoryEvidence{{SourceID: source.ID, Quote: source.Body, Relation: "supports"}}}, Reason: "owner statement"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fact := facts[0]
-	insights, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: now.Add(time.Second), Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "insight", Content: "早上需要提神", Parents: []string{fact.ID}}, Reason: "drawn from the morning habit"}}})
+	insights, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: now.Add(time.Second), Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "insight", Content: "早上需要提神", Parents: []string{fact.ID}}, Reason: "drawn from the morning habit"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	}
 
 	_, err = memories.Correct(ctx, insight.ID, api.CorrectMemoryRequest{Revision: 1, Content: "不需要提神"})
-	wantErr(t, "correct an insight", err, core.ErrMemoryNotFact)
+	wantErr(t, "correct an insight", err, domain.ErrMemoryNotFact)
 	_, err = memories.Correct(ctx, fact.ID, api.CorrectMemoryRequest{Revision: 7, Content: "我现在只喝茶"})
 	wantErr(t, "correct a fact at a stale revision", err, core.ErrMemoryConflict)
 	_, err = memories.Correct(ctx, fact.ID, api.CorrectMemoryRequest{Revision: 1, Content: "  "})
@@ -95,7 +96,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		t.Fatalf("corrected = %+v", corrected)
 	}
 	detail = read(corrected.ID)
-	if len(detail.Evidence) != 1 || detail.Evidence[0].SourceKind != core.MemoryRequestSource || detail.Evidence[0].Speaker != "owner" || detail.Evidence[0].Quote != "我现在只喝茶" {
+	if len(detail.Evidence) != 1 || detail.Evidence[0].SourceKind != domain.MemoryRequestSource || detail.Evidence[0].Speaker != "owner" || detail.Evidence[0].Quote != "我现在只喝茶" {
 		t.Fatalf("corrected evidence = %+v", detail.Evidence)
 	}
 	if len(detail.Earlier) != 1 || detail.Earlier[0].Content != "每天早上喝咖啡" {
@@ -116,7 +117,7 @@ func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 		t.Fatalf("forgotten memory state = %q", detail.Memory.State)
 	}
 	_, err = memories.Forget(ctx, corrected.ID)
-	wantErr(t, "forget a retracted memory", err, core.ErrMemoryNotFound)
+	wantErr(t, "forget a retracted memory", err, domain.ErrMemoryNotFound)
 	if listed = list("", "喝茶", 50); len(listed.Memories) != 0 {
 		t.Fatalf("forgotten memory still found: %+v", listed.Memories)
 	}

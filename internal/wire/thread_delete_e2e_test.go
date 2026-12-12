@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // ownerSaid writes a finished turn in a thread and a fact drawn from what the
 // owner said in it.
-func ownerSaid(t *testing.T, c *Container, threadID, runID, said, fact string) core.MemoryRecord {
+func ownerSaid(t *testing.T, c *Container, threadID, runID, said, fact string) domain.MemoryRecord {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := c.store.CreateSession(ctx, threadID, said); err != nil {
@@ -29,7 +30,7 @@ func ownerSaid(t *testing.T, c *Container, threadID, runID, said, fact string) c
 	if _, _, err := c.store.FinishRun(ctx, core.RunEnd{RunID: runID, Status: core.RunStatusSucceeded, Output: "记住了", Error: "", Event: "run.completed"}); err != nil {
 		t.Fatal(err)
 	}
-	records, err := c.store.CommitMemory(ctx, core.MemoryMutation{Now: time.Now(), Changes: []core.MemoryChange{{Draft: core.MemoryDraft{Kind: "fact", Content: fact, Evidence: []core.MemoryEvidence{{SourceID: "message:" + strconv.FormatInt(message.ID, 10), Quote: said, Relation: "supports"}}}, Reason: "owner statement"}}})
+	records, err := c.store.CommitMemory(ctx, domain.MemoryMutation{Now: time.Now(), Changes: []domain.MemoryChange{{Draft: domain.MemoryDraft{Kind: "fact", Content: fact, Evidence: []domain.MemoryEvidence{{SourceID: "message:" + strconv.FormatInt(message.ID, 10), Quote: said, Relation: "supports"}}}, Reason: "owner statement"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

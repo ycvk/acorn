@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // briefingPicksTables are shared with the migrations that add and rebuild
@@ -83,7 +84,7 @@ func addBriefingPieces(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func (s *Store) UnrecordedBriefings(ctx context.Context, since time.Time) ([]core.RoutineOutput, error) {
+func (s *Store) UnrecordedBriefings(ctx context.Context, since time.Time) ([]domain.RoutineOutput, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT rr.slot, rr.thread_id, rr.run_id, r.output_text, r.finished_at FROM routine_runs rr JOIN runs r ON r.run_id = rr.run_id
 		 WHERE rr.routine = 'briefing' AND r.status = ? AND r.finished_at >= ? AND NOT EXISTS (SELECT 1 FROM briefing_picks p WHERE p.run_id = rr.run_id)
@@ -92,10 +93,10 @@ func (s *Store) UnrecordedBriefings(ctx context.Context, since time.Time) ([]cor
 	if err != nil {
 		return nil, fmt.Errorf("unrecorded briefings: %w", err)
 	}
-	var out []core.RoutineOutput
+	var out []domain.RoutineOutput
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			o        core.RoutineOutput
+			o        domain.RoutineOutput
 			finished string
 		)
 		if err := scan(&o.Slot, &o.ThreadID, &o.RunID, &o.Text, &finished); err != nil {
@@ -111,7 +112,7 @@ func (s *Store) UnrecordedBriefings(ctx context.Context, since time.Time) ([]cor
 	return out, nil
 }
 
-func (s *Store) BriefedNewsStories(ctx context.Context, runID string) ([]core.NewsStory, error) {
+func (s *Store) BriefedNewsStories(ctx context.Context, runID string) ([]domain.NewsStory, error) {
 	if runID == "" {
 		return nil, errors.New("briefed news stories: runID is required")
 	}
@@ -132,7 +133,7 @@ func (s *Store) BriefedNewsStories(ctx context.Context, runID string) ([]core.Ne
 	return stories, nil
 }
 
-func (s *Store) RecordBriefingPicks(ctx context.Context, picks core.BriefingPicks) (err error) {
+func (s *Store) RecordBriefingPicks(ctx context.Context, picks domain.BriefingPicks) (err error) {
 	if picks.RunID == "" || picks.BriefedAt.IsZero() || picks.Unmatched < 0 {
 		return errors.New("record briefing picks: runID and briefedAt are required and unmatched must not be negative")
 	}
@@ -169,7 +170,7 @@ func (s *Store) RecordBriefingPicks(ctx context.Context, picks core.BriefingPick
 
 // OpenBriefings lists the recorded briefings finished since since whose
 // pieces are not started or whose push is not sent, oldest first.
-func (s *Store) OpenBriefings(ctx context.Context, since time.Time) ([]core.OpenBriefing, error) {
+func (s *Store) OpenBriefings(ctx context.Context, since time.Time) ([]domain.OpenBriefing, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT rr.slot, rr.thread_id, rr.run_id, r.output_text, r.finished_at, p.pieces_at <> '', p.pushed_at <> ''
 		 FROM briefing_picks p JOIN routine_runs rr ON rr.run_id = p.run_id AND rr.routine = 'briefing' JOIN runs r ON r.run_id = p.run_id
@@ -178,10 +179,10 @@ func (s *Store) OpenBriefings(ctx context.Context, since time.Time) ([]core.Open
 	if err != nil {
 		return nil, fmt.Errorf("open briefings: %w", err)
 	}
-	var out []core.OpenBriefing
+	var out []domain.OpenBriefing
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			b        core.OpenBriefing
+			b        domain.OpenBriefing
 			finished string
 		)
 		if err := scan(&b.Slot, &b.ThreadID, &b.RunID, &b.Text, &finished, &b.PiecesStarted, &b.Pushed); err != nil {
@@ -225,7 +226,7 @@ func (s *Store) claimBriefing(ctx context.Context, column, runID string, at time
 // BriefingStories lists a briefing's picks. A story's piece is the newest
 // piece message of the story sent since the briefing was recorded, read
 // through the run its wake input started.
-func (s *Store) BriefingStories(ctx context.Context, runID string) ([]core.BriefingStory, error) {
+func (s *Store) BriefingStories(ctx context.Context, runID string) ([]domain.BriefingStory, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`WITH picked AS (
 		   SELECT b.position, b.story_id, b.section, b.title, b.summary, b.url, b.focus, b.sources, COALESCE(r.reaction, '') AS reaction,
@@ -242,20 +243,20 @@ func (s *Store) BriefingStories(ctx context.Context, runID string) ([]core.Brief
 	if err != nil {
 		return nil, fmt.Errorf("briefing stories: %w", err)
 	}
-	var stories []core.BriefingStory
+	var stories []domain.BriefingStory
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			story                    core.BriefingStory
+			story                    domain.BriefingStory
 			sources, names, reaction string
 			hasPiece                 bool
-			piece                    core.BriefingPiece
+			piece                    domain.BriefingPiece
 			status, finished         string
 		)
 		if err := scan(&story.StoryID, &story.Section, &story.Title, &story.Summary, &story.URL, &story.Focus, &sources, &names, &reaction, &story.ThreadID, &story.Following,
 			&hasPiece, &piece.RunID, &status, &piece.Body, &finished); err != nil {
 			return err
 		}
-		story.Reaction = core.NewsReaction(reaction)
+		story.Reaction = domain.NewsReaction(reaction)
 		if err := json.Unmarshal([]byte(sources), &story.Sources); err != nil {
 			return err
 		}
@@ -279,26 +280,26 @@ func (s *Store) BriefingStories(ctx context.Context, runID string) ([]core.Brief
 // finishBriefingPiece sets a piece's status from its run's: a running run is
 // still writing, a succeeded one with a reply is ready and keeps the reply,
 // and any other outcome, a run that never started among them, failed.
-func finishBriefingPiece(piece *core.BriefingPiece, status core.RunStatus, finished string) error {
+func finishBriefingPiece(piece *domain.BriefingPiece, status core.RunStatus, finished string) error {
 	body := strings.TrimSpace(piece.Body)
 	piece.Body = ""
 	switch {
 	case status == core.RunStatusRunning:
-		piece.Status = core.BriefingPieceWriting
+		piece.Status = domain.BriefingPieceWriting
 	case status == core.RunStatusSucceeded && body != "":
-		piece.Status, piece.Body = core.BriefingPieceReady, body
+		piece.Status, piece.Body = domain.BriefingPieceReady, body
 		var err error
 		piece.FinishedAt, err = parseTimestamp(finished, "runs.finished_at")
 		return err
 	default:
-		piece.Status = core.BriefingPieceFailed
+		piece.Status = domain.BriefingPieceFailed
 	}
 	return nil
 }
 
 // ReactToNewsStory keeps the story's section, title and the sources of its
 // items with the reaction.
-func (s *Store) ReactToNewsStory(ctx context.Context, storyID int64, reaction core.NewsReaction, deviceID string, at time.Time) error {
+func (s *Store) ReactToNewsStory(ctx context.Context, storyID int64, reaction domain.NewsReaction, deviceID string, at time.Time) error {
 	if !reaction.Valid() {
 		return fmt.Errorf("react to news story: reaction %q must be more or less", reaction)
 	}
@@ -318,7 +319,7 @@ func (s *Store) ReactToNewsStory(ctx context.Context, storyID int64, reaction co
 		return fmt.Errorf("react to news story %d: %w", storyID, err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: %d", core.ErrNewsStoryNotFound, storyID)
+		return fmt.Errorf("%w: %d", domain.ErrNewsStoryNotFound, storyID)
 	}
 	return nil
 }
@@ -330,23 +331,23 @@ func (s *Store) ClearNewsReaction(ctx context.Context, storyID int64) error {
 	return nil
 }
 
-func (s *Store) NewsReactions(ctx context.Context, since time.Time) ([]core.StoryReaction, error) {
+func (s *Store) NewsReactions(ctx context.Context, since time.Time) ([]domain.StoryReaction, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT story_id, reaction, section, title, sources, device_id, created_at FROM news_reactions WHERE created_at >= ? ORDER BY created_at DESC, story_id DESC`,
 		formatTimestamp(since))
 	if err != nil {
 		return nil, fmt.Errorf("news reactions: %w", err)
 	}
-	var reactions []core.StoryReaction
+	var reactions []domain.StoryReaction
 	if err := scanRows(rows, func(scan func(...any) error) error {
 		var (
-			r                     core.StoryReaction
+			r                     domain.StoryReaction
 			reaction, sources, at string
 		)
 		if err := scan(&r.StoryID, &reaction, &r.Section, &r.Title, &sources, &r.DeviceID, &at); err != nil {
 			return err
 		}
-		r.Reaction = core.NewsReaction(reaction)
+		r.Reaction = domain.NewsReaction(reaction)
 		if err := json.Unmarshal([]byte(sources), &r.Sources); err != nil {
 			return err
 		}

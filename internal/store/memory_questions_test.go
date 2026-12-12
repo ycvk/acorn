@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // askedSource appends the owner's message to a conversation and registers
@@ -52,13 +53,13 @@ func foundSource(t *testing.T, s *Store, session, sourceSession, run string) cor
 	return source
 }
 
-func watchQuestion(t *testing.T, s *Store, title string, source core.MemorySource, thread string, at time.Time) (core.MemoryConcern, error) {
+func watchQuestion(t *testing.T, s *Store, title string, source core.MemorySource, thread string, at time.Time) (domain.MemoryConcern, error) {
 	t.Helper()
-	return s.SaveConcern(context.Background(), core.MemoryConcern{Title: title, Question: true, State: "active", Reason: "截至今天还没有", SourceID: source.ID, ThreadID: thread, ReviewAt: at.Add(48 * time.Hour), UpdatedAt: at}, 0)
+	return s.SaveConcern(context.Background(), domain.MemoryConcern{Title: title, Question: true, State: "active", Reason: "截至今天还没有", SourceID: source.ID, ThreadID: thread, ReviewAt: at.Add(48 * time.Hour), UpdatedAt: at}, 0)
 }
 
 // A watched question is opened from the owner's own message, has no outcome,
-// and at most core.MaxWatchedQuestions are open at once; a revision keeps
+// and at most domain.MaxWatchedQuestions are open at once; a revision keeps
 // the mark whatever it says.
 func TestAWatchedQuestionIsOpenedFromTheOwnersMessageUpToTheLimit(t *testing.T) {
 	s := openTestStore(t)
@@ -71,14 +72,14 @@ func TestAWatchedQuestionIsOpenedFromTheOwnersMessageUpToTheLimit(t *testing.T) 
 	if _, err := watchQuestion(t, s, "Qwen 4 发布了吗", found, "thread_q", memoryTestNow); err == nil || !strings.Contains(err.Error(), "opened from the owner's own message") {
 		t.Fatalf("a question opened from a tool result: %v", err)
 	}
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "整理清单", Question: true, Outcome: "一份清单", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0); err == nil || !strings.Contains(err.Error(), "not both") {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "整理清单", Question: true, Outcome: "一份清单", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Fatalf("a question with an outcome: %v", err)
 	}
 	first, err := watchQuestion(t, s, "Qwen 4 发布了吗", asked, "thread_q", memoryTestNow)
 	if err != nil || !first.Question {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
-	for i := 2; i <= core.MaxWatchedQuestions; i++ {
+	for i := 2; i <= domain.MaxWatchedQuestions; i++ {
 		if _, err := watchQuestion(t, s, fmt.Sprintf("问题 %d", i), asked, "thread_q", memoryTestNow); err != nil {
 			t.Fatalf("question %d: %v", i, err)
 		}
@@ -87,15 +88,15 @@ func TestAWatchedQuestionIsOpenedFromTheOwnersMessageUpToTheLimit(t *testing.T) 
 		t.Fatalf("a question past the limit: %v", err)
 	}
 	// A plain concern is not counted, and a revision cannot drop the mark.
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 A", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0); err != nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 A", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0); err != nil {
 		t.Fatal(err)
 	}
-	revised, err := s.SaveConcern(ctx, core.MemoryConcern{ID: first.ID, State: "active", Reason: "查过，仍未发布", SourceID: found.ID, UpdatedAt: memoryTestNow.Add(time.Hour)}, first.Revision)
+	revised, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: first.ID, State: "active", Reason: "查过，仍未发布", SourceID: found.ID, UpdatedAt: memoryTestNow.Add(time.Hour)}, first.Revision)
 	if err != nil || !revised.Question || revised.Title != "Qwen 4 发布了吗" {
 		t.Fatalf("revised = %+v, %v", revised, err)
 	}
 	// Releasing one makes room for another.
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{ID: first.ID, State: "released", Reason: "owner 说不用了", SourceID: asked.ID, UpdatedAt: memoryTestNow.Add(2 * time.Hour)}, revised.Revision); err != nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: first.ID, State: "released", Reason: "owner 说不用了", SourceID: asked.ID, UpdatedAt: memoryTestNow.Add(2 * time.Hour)}, revised.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := watchQuestion(t, s, "第六个问题", asked, "thread_q", memoryTestNow); err != nil {
@@ -111,7 +112,7 @@ func TestAWatchedQuestionIsOpenedFromTheOwnersMessageUpToTheLimit(t *testing.T) 
 			watched++
 		}
 	}
-	if watched != core.MaxWatchedQuestions || len(listed) != core.MaxWatchedQuestions+1 {
+	if watched != domain.MaxWatchedQuestions || len(listed) != domain.MaxWatchedQuestions+1 {
 		t.Fatalf("%d watched of %d listed", watched, len(listed))
 	}
 }
@@ -137,13 +138,13 @@ func TestANewAnswerFoundElsewhereIsToldWhereTheOwnerAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := memoryTestNow.Add(24 * time.Hour)
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{ID: elsewhere.ID, State: "active", Reason: "查过，仍未发布", SourceID: found.ID, UpdatedAt: at.Add(-time.Hour)}, 1); err != nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: elsewhere.ID, State: "active", Reason: "查过，仍未发布", SourceID: found.ID, UpdatedAt: at.Add(-time.Hour)}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.ListCommitments(ctx, true); err != nil || len(got) != 0 {
 		t.Fatalf("commitments after an unchanged check = %+v, %v", got, err)
 	}
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{ID: elsewhere.ID, State: "resolved", Reason: "今天发布了 https://example.com/qwen4", SourceID: found.ID, UpdatedAt: at}, 2); err != nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: elsewhere.ID, State: "resolved", Reason: "今天发布了 https://example.com/qwen4", SourceID: found.ID, UpdatedAt: at}, 2); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.ListCommitments(ctx, true)
@@ -162,7 +163,7 @@ func TestANewAnswerFoundElsewhereIsToldWhereTheOwnerAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveConcern(ctx, core.MemoryConcern{ID: sameThread.ID, State: "resolved", Reason: "已经收费 https://example.com/price", SourceID: here.ID, UpdatedAt: at}, 1); err != nil {
+	if _, err := s.SaveConcern(ctx, domain.MemoryConcern{ID: sameThread.ID, State: "resolved", Reason: "已经收费 https://example.com/price", SourceID: here.ID, UpdatedAt: at}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.ListCommitments(ctx, true); err != nil || len(got) != 1 {
@@ -187,7 +188,7 @@ func TestStaleWatchedQuestionsAreReleased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := s.SaveConcern(ctx, core.MemoryConcern{Title: "跟进 A", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0)
+	plain, err := s.SaveConcern(ctx, domain.MemoryConcern{Title: "跟进 A", State: "active", Reason: "r", SourceID: asked.ID, ThreadID: "thread_q", UpdatedAt: memoryTestNow}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

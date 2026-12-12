@@ -10,13 +10,14 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/settings"
+	"github.com/ycvk/acorn/internal/oak/views"
 	corestore "github.com/ycvk/acorn/internal/store"
-	"github.com/ycvk/acorn/internal/views"
 )
 
 // stubGoalStore is never called while tools are registered.
-type stubGoalStore struct{ core.GoalStore }
+type stubGoalStore struct{ domain.GoalStore }
 
 type stubOperatorStore struct{}
 

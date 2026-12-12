@@ -12,7 +12,8 @@ import (
 
 	"github.com/cloudwego/eino/components/embedding"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
 )
 
 type capacityCorpus struct {
@@ -44,7 +45,7 @@ func seedCapacityCorpus(t *testing.T, db *Store, count, dimensions int) capacity
 	if _, err := tx.Exec(`INSERT INTO memory_entities(id,name) VALUES(100,'owner')`); err != nil {
 		t.Fatal(err)
 	}
-	var previous []core.MemoryRecord
+	var previous []domain.MemoryRecord
 	for i := range count {
 		id := fmt.Sprintf("bench_%08d", i)
 		group := i % 32
@@ -53,12 +54,12 @@ func seedCapacityCorpus(t *testing.T, db *Store, count, dimensions int) capacity
 		if i < 32 {
 			content += fmt.Sprintf(" topic%02d 也叫 alias%02d。", group, group)
 		}
-		r := core.MemoryRecord{ID: id, Kind: "fact", Content: content, Scope: fmt.Sprintf("条件%d", i%7), State: "current", Basis: "direct", Revision: 1, RecordedAt: at, UpdatedAt: at, Entities: []string{fmt.Sprintf("topic%02d", group)}, SourceIDs: []string{id}, Evidence: []core.MemoryEvidence{{SourceID: id, Quote: content, Relation: "supports"}}}
+		r := domain.MemoryRecord{ID: id, Kind: "fact", Content: content, Scope: fmt.Sprintf("条件%d", i%7), State: "current", Basis: "direct", Revision: 1, RecordedAt: at, UpdatedAt: at, Entities: []string{fmt.Sprintf("topic%02d", group)}, SourceIDs: []string{id}, Evidence: []domain.MemoryEvidence{{SourceID: id, Quote: content, Relation: "supports"}}}
 		if i%3 == 0 {
 			r.Entities = append(r.Entities, "owner")
 		}
 		if i < 32 {
-			r.Aliases = []core.MemoryEntityAlias{{Canonical: fmt.Sprintf("topic%02d", group), Alias: fmt.Sprintf("alias%02d", group), SourceID: id, Quote: content}}
+			r.Aliases = []domain.MemoryEntityAlias{{Canonical: fmt.Sprintf("topic%02d", group), Alias: fmt.Sprintf("alias%02d", group), SourceID: id, Quote: content}}
 		}
 		if i%10 == 9 {
 			r.Kind = "insight"
@@ -157,7 +158,7 @@ func seedCapacityCorpus(t *testing.T, db *Store, count, dimensions int) capacity
 
 // insertCapacityRevision writes one revision and its relations directly, so the
 // fixture controls the processing history recorded afterwards.
-func insertCapacityRevision(t *testing.T, tx *sql.Tx, r core.MemoryRecord, current bool) {
+func insertCapacityRevision(t *testing.T, tx *sql.Tx, r domain.MemoryRecord, current bool) {
 	t.Helper()
 	stamp := formatTimestamp(r.UpdatedAt)
 	if current {
@@ -213,7 +214,7 @@ func (capacityWorkerModel) GenerateMemory(_ context.Context, instruction, input 
 	if err := json.Unmarshal([]byte(input), &in); err != nil {
 		return memory.Generation{}, err
 	}
-	data, err := json.Marshal(map[string]any{"records": []core.MemoryDraft{{Kind: "fact", Content: in.Source.Content, Entities: []string{strings.Fields(in.Source.Content)[0]}, Evidence: []core.MemoryEvidence{{SourceID: in.Source.ID, Quote: in.Source.Content}}}}})
+	data, err := json.Marshal(map[string]any{"records": []domain.MemoryDraft{{Kind: "fact", Content: in.Source.Content, Entities: []string{strings.Fields(in.Source.Content)[0]}, Evidence: []domain.MemoryEvidence{{SourceID: in.Source.ID, Quote: in.Source.Content}}}}})
 	return memory.Generation{Text: string(data)}, err
 }
 

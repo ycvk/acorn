@@ -13,6 +13,7 @@ import (
 
 	"github.com/ycvk/acorn/internal/api"
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -163,7 +164,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatalf("an unpinned view was fed: %s, %v", view.Data, err)
 	}
 	_, err = threads.PinView(ctx, thread.ID, "view_00000000000000000000000000000000")
-	wantErr(t, "pin an unknown view", err, core.ErrThreadViewNotFound)
+	wantErr(t, "pin an unknown view", err, domain.ErrThreadViewNotFound)
 	if n := provider.requestCount(); n != calls {
 		t.Fatalf("the trigger called the model %d times", n-calls)
 	}

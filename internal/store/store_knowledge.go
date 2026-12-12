@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // knowledgeSnippetRunes bounds the body preview of a listed note.
@@ -19,20 +20,20 @@ const knowledgeSnippetRunes = 160
 
 // WriteKnowledgeNote stores a new revision of a note and registers it as a
 // memory source in the same transaction.
-func (s *Store) WriteKnowledgeNote(ctx context.Context, w core.KnowledgeWrite) (core.KnowledgeNote, error) {
+func (s *Store) WriteKnowledgeNote(ctx context.Context, w domain.KnowledgeWrite) (domain.KnowledgeNote, error) {
 	if strings.TrimSpace(w.Path) == "" || strings.TrimSpace(w.Title) == "" || w.At.IsZero() {
-		return core.KnowledgeNote{}, errors.New("write knowledge note: path, title and at are required")
+		return domain.KnowledgeNote{}, errors.New("write knowledge note: path, title and at are required")
 	}
-	var note core.KnowledgeNote
+	var note domain.KnowledgeNote
 	err := s.memoryTransaction(ctx, func(tx *sql.Tx) error {
 		current, err := loadKnowledgeNote(ctx, tx, w.Path)
 		exists := err == nil
-		if err != nil && !errors.Is(err, core.ErrKnowledgeNoteNotFound) {
+		if err != nil && !errors.Is(err, domain.ErrKnowledgeNoteNotFound) {
 			return err
 		}
 		if !exists {
 			if w.BaseRevision > 0 {
-				return fmt.Errorf("%w: %s was deleted after revision %d was read", core.ErrKnowledgeConflict, w.Path, w.BaseRevision)
+				return fmt.Errorf("%w: %s was deleted after revision %d was read", domain.ErrKnowledgeConflict, w.Path, w.BaseRevision)
 			}
 			// A deleted note's sources outlive it; a note written again at its
 			// path continues past their revisions so no source ID is reused.
@@ -41,9 +42,9 @@ func (s *Store) WriteKnowledgeNote(ctx context.Context, w core.KnowledgeWrite) (
 			}
 		}
 		if w.BaseRevision > 0 && current.Revision != w.BaseRevision {
-			return fmt.Errorf("%w: %s is at revision %d, not %d", core.ErrKnowledgeConflict, w.Path, current.Revision, w.BaseRevision)
+			return fmt.Errorf("%w: %s is at revision %d, not %d", domain.ErrKnowledgeConflict, w.Path, current.Revision, w.BaseRevision)
 		}
-		note = core.KnowledgeNote{Path: w.Path, Title: w.Title, Tags: w.Tags, Source: w.Source, Body: w.Body, Revision: current.Revision + 1, CreatedAt: w.At, UpdatedAt: w.At}
+		note = domain.KnowledgeNote{Path: w.Path, Title: w.Title, Tags: w.Tags, Source: w.Source, Body: w.Body, Revision: current.Revision + 1, CreatedAt: w.At, UpdatedAt: w.At}
 		if exists {
 			note.CreatedAt = current.CreatedAt
 		}
@@ -65,10 +66,10 @@ func (s *Store) WriteKnowledgeNote(ctx context.Context, w core.KnowledgeWrite) (
 		if w.RunID != "" {
 			speaker = "assistant"
 		}
-		return registerMemorySource(ctx, tx, core.MemorySource{ID: core.KnowledgeSourceID(note.Path, note.Revision), Kind: "knowledge", ObjectID: note.Path, Version: strconv.FormatInt(note.Revision, 10), Speaker: speaker, RunID: w.RunID, RecordedAt: w.At, OccurredAt: w.At})
+		return registerMemorySource(ctx, tx, core.MemorySource{ID: domain.KnowledgeSourceID(note.Path, note.Revision), Kind: "knowledge", ObjectID: note.Path, Version: strconv.FormatInt(note.Revision, 10), Speaker: speaker, RunID: w.RunID, RecordedAt: w.At, OccurredAt: w.At})
 	})
 	if err != nil {
-		return core.KnowledgeNote{}, fmt.Errorf("write knowledge note %s: %w", w.Path, err)
+		return domain.KnowledgeNote{}, fmt.Errorf("write knowledge note %s: %w", w.Path, err)
 	}
 	return note, nil
 }
@@ -81,27 +82,27 @@ func indexKnowledgeNote(ctx context.Context, tx *sql.Tx, path, title, tags, body
 	return err
 }
 
-func (s *Store) KnowledgeNote(ctx context.Context, path string) (core.KnowledgeNote, error) {
+func (s *Store) KnowledgeNote(ctx context.Context, path string) (domain.KnowledgeNote, error) {
 	return loadKnowledgeNote(ctx, s.db, path)
 }
 
-func loadKnowledgeNote(ctx context.Context, q memorySQL, path string) (core.KnowledgeNote, error) {
-	note := core.KnowledgeNote{Path: path}
+func loadKnowledgeNote(ctx context.Context, q memorySQL, path string) (domain.KnowledgeNote, error) {
+	note := domain.KnowledgeNote{Path: path}
 	var tags, created, updated string
 	err := q.QueryRowContext(ctx, `SELECT title, tags, source, body, revision, created_at, updated_at FROM knowledge_notes WHERE path = ?`, path).
 		Scan(&note.Title, &tags, &note.Source, &note.Body, &note.Revision, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return core.KnowledgeNote{}, fmt.Errorf("%w: %s", core.ErrKnowledgeNoteNotFound, path)
+		return domain.KnowledgeNote{}, fmt.Errorf("%w: %s", domain.ErrKnowledgeNoteNotFound, path)
 	}
 	if err != nil {
-		return core.KnowledgeNote{}, fmt.Errorf("read knowledge note %s: %w", path, err)
+		return domain.KnowledgeNote{}, fmt.Errorf("read knowledge note %s: %w", path, err)
 	}
 	note.Tags = strings.Fields(tags)
 	if note.CreatedAt, err = parseTimestamp(created, "knowledge_notes.created_at"); err != nil {
-		return core.KnowledgeNote{}, err
+		return domain.KnowledgeNote{}, err
 	}
 	if note.UpdatedAt, err = parseTimestamp(updated, "knowledge_notes.updated_at"); err != nil {
-		return core.KnowledgeNote{}, err
+		return domain.KnowledgeNote{}, err
 	}
 	return note, nil
 }
@@ -112,7 +113,7 @@ func (s *Store) CountKnowledgeNotes(ctx context.Context) (int, error) {
 	return n, err
 }
 
-func (s *Store) SearchKnowledge(ctx context.Context, query string, limit int) ([]core.KnowledgeHit, error) {
+func (s *Store) SearchKnowledge(ctx context.Context, query string, limit int) ([]domain.KnowledgeHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, errors.New("search knowledge: query is required")
@@ -142,7 +143,7 @@ func (s *Store) SearchKnowledge(ctx context.Context, query string, limit int) ([
 	return scanKnowledgeHits(rows, func(body string) string { return snippetAround(body, query) })
 }
 
-func (s *Store) RecentKnowledge(ctx context.Context, prefix string, limit int) ([]core.KnowledgeHit, error) {
+func (s *Store) RecentKnowledge(ctx context.Context, prefix string, limit int) ([]domain.KnowledgeHit, error) {
 	if limit <= 0 {
 		return nil, errors.New("recent knowledge: limit must be positive")
 	}
@@ -158,12 +159,12 @@ func (s *Store) RecentKnowledge(ctx context.Context, prefix string, limit int) (
 
 // scanKnowledgeHits reads (path, title, tags, text, revision, updated_at) rows; snippet
 // turns the text column into the hit's snippet.
-func scanKnowledgeHits(rows *sql.Rows, snippet func(text string) string) ([]core.KnowledgeHit, error) {
+func scanKnowledgeHits(rows *sql.Rows, snippet func(text string) string) ([]domain.KnowledgeHit, error) {
 	defer func() { _ = rows.Close() }()
-	hits := []core.KnowledgeHit{}
+	hits := []domain.KnowledgeHit{}
 	for rows.Next() {
 		var (
-			hit              core.KnowledgeHit
+			hit              domain.KnowledgeHit
 			tags, text, when string
 		)
 		if err := rows.Scan(&hit.Path, &hit.Title, &tags, &text, &hit.Revision, &when); err != nil {

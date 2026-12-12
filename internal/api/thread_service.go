@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // threadForgetter forgets a conversation the owner deletes.
@@ -41,21 +42,21 @@ type threadSubRunStore interface {
 // threadViewStore keeps the views runs showed in a thread and the actions
 // the owner sends from them.
 type threadViewStore interface {
-	ThreadViews(ctx context.Context, sessionID string) ([]core.ThreadView, error)
-	ThreadView(ctx context.Context, sessionID, viewID string) (core.ThreadView, error)
-	SendViewAction(ctx context.Context, in core.ViewActionWrite) (core.SessionMessageRecord, core.ViewAction, error)
-	PinThreadView(ctx context.Context, sessionID, viewID string) (core.ThreadView, error)
-	UnpinThreadView(ctx context.Context, sessionID, viewID string) (core.ThreadView, error)
+	ThreadViews(ctx context.Context, sessionID string) ([]domain.ThreadView, error)
+	ThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
+	SendViewAction(ctx context.Context, in domain.ViewActionWrite) (core.SessionMessageRecord, domain.ViewAction, error)
+	PinThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
+	UnpinThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
 }
 
 // threadStoryStore keeps the messages sent from stories on the briefing
 // card, the owner's asks and the wake inputs of pieces, each in its story's
 // conversation.
 type threadStoryStore interface {
-	NewsStory(ctx context.Context, id int64) (core.NewsStory, error)
+	NewsStory(ctx context.Context, id int64) (domain.NewsStory, error)
 	BriefingStoryTitle(ctx context.Context, storyID int64) (string, error)
-	SendStoryMessage(ctx context.Context, in core.StoryMessageWrite) (core.SessionMessageRecord, error)
-	WriteStoryPiece(ctx context.Context, in core.StoryPieceWrite) (core.SessionMessageRecord, error)
+	SendStoryMessage(ctx context.Context, in domain.StoryMessageWrite) (core.SessionMessageRecord, error)
+	WriteStoryPiece(ctx context.Context, in domain.StoryPieceWrite) (core.SessionMessageRecord, error)
 }
 
 // NewThreadService constructs a ThreadService backed by the given store and
@@ -280,9 +281,9 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 	if err != nil {
 		return nil, err
 	}
-	shown := map[string][]core.ViewData{}
+	shown := map[string][]domain.ViewData{}
 	for _, view := range views {
-		shown[view.RunID] = append(shown[view.RunID], core.ViewDataOf(view))
+		shown[view.RunID] = append(shown[view.RunID], domain.ViewDataOf(view))
 	}
 	messages := make([]Message, 0, len(records))
 	for _, record := range records {
@@ -353,7 +354,7 @@ func isRunInput(record core.SessionMessageRecord) bool {
 // files or showed views but stored no reply, because it failed, was stopped
 // or is still going. It has no text, takes the run id as its id, follows the
 // run's input and is dated by the last thing the run handed over.
-func unrepliedRunMessage(input core.SessionMessageRecord, files []ThreadFileInfo, views []core.ViewData) Message {
+func unrepliedRunMessage(input core.SessionMessageRecord, files []ThreadFileInfo, views []domain.ViewData) Message {
 	var last time.Time
 	if len(files) > 0 {
 		last = files[len(files)-1].CreatedAt
@@ -554,7 +555,7 @@ type Message struct {
 	// assistant message sent the owner.
 	Files []ThreadFileInfo
 	// Views are what the run behind an assistant message showed the owner.
-	Views []core.ViewData
+	Views []domain.ViewData
 	// SubRuns are the tasks the run behind an assistant message delegated.
 	SubRuns []SubRunData
 }
@@ -598,19 +599,19 @@ type MessageContent struct {
 }
 
 // PinView pins a view of the thread to the now page as a panel.
-func (s *ThreadService) PinView(ctx context.Context, threadID, viewID string) (core.ViewData, error) {
+func (s *ThreadService) PinView(ctx context.Context, threadID, viewID string) (domain.ViewData, error) {
 	view, err := s.views.PinThreadView(ctx, threadID, viewID)
 	if err != nil {
-		return core.ViewData{}, err
+		return domain.ViewData{}, err
 	}
-	return core.ViewDataOf(view), nil
+	return domain.ViewDataOf(view), nil
 }
 
 // UnpinView takes a view off the now page; it stays in its conversation.
-func (s *ThreadService) UnpinView(ctx context.Context, threadID, viewID string) (core.ViewData, error) {
+func (s *ThreadService) UnpinView(ctx context.Context, threadID, viewID string) (domain.ViewData, error) {
 	view, err := s.views.UnpinThreadView(ctx, threadID, viewID)
 	if err != nil {
-		return core.ViewData{}, err
+		return domain.ViewData{}, err
 	}
-	return core.ViewDataOf(view), nil
+	return domain.ViewDataOf(view), nil
 }

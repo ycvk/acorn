@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // pushInstallationsTable is the table registerPushByInstallation adds; each
@@ -34,56 +34,56 @@ func registerPushByInstallation(ctx context.Context, tx *sql.Tx) error {
 
 const notificationColumns = `id, title, body, thread_id, run_id, action_id, browser_url, status, send_after, error_text, created_at, sent_at`
 
-func (s *Store) QueueNotification(ctx context.Context, n core.Notification, perHour int) (core.Notification, error) {
+func (s *Store) QueueNotification(ctx context.Context, n domain.Notification, perHour int) (domain.Notification, error) {
 	if strings.TrimSpace(n.Title) == "" || strings.TrimSpace(n.Body) == "" {
-		return core.Notification{}, errors.New("queue notification: title and body are required")
+		return domain.Notification{}, errors.New("queue notification: title and body are required")
 	}
 	if n.SendAfter.IsZero() {
-		return core.Notification{}, errors.New("queue notification: send_after is required")
+		return domain.Notification{}, errors.New("queue notification: send_after is required")
 	}
 	if n.CreatedAt.IsZero() {
-		return core.Notification{}, errors.New("queue notification: created_at is required")
+		return domain.Notification{}, errors.New("queue notification: created_at is required")
 	}
-	n.Status = core.NotificationQueued
+	n.Status = domain.NotificationQueued
 	result, err := s.db.ExecContext(ctx,
 		`INSERT INTO notifications(title, body, thread_id, run_id, action_id, browser_url, status, send_after, created_at)
 		 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM notifications WHERE created_at >= ?) < ?`,
 		n.Title, n.Body, n.ThreadID, n.RunID, n.ActionID, n.BrowserURL, string(n.Status), formatTimestamp(n.SendAfter), formatTimestamp(n.CreatedAt),
 		formatTimestamp(n.CreatedAt.Add(-time.Hour)), perHour)
 	if err != nil {
-		return core.Notification{}, fmt.Errorf("queue notification: %w", err)
+		return domain.Notification{}, fmt.Errorf("queue notification: %w", err)
 	}
 	inserted, err := result.RowsAffected()
 	if err != nil {
-		return core.Notification{}, fmt.Errorf("queue notification: %w", err)
+		return domain.Notification{}, fmt.Errorf("queue notification: %w", err)
 	}
 	if inserted == 0 {
-		return core.Notification{}, core.ErrNotificationCapReached
+		return domain.Notification{}, domain.ErrNotificationCapReached
 	}
 	if n.ID, err = result.LastInsertId(); err != nil {
-		return core.Notification{}, fmt.Errorf("queue notification id: %w", err)
+		return domain.Notification{}, fmt.Errorf("queue notification id: %w", err)
 	}
 	return n, nil
 }
 
-func (s *Store) ListDueNotifications(ctx context.Context, now time.Time) ([]core.Notification, error) {
+func (s *Store) ListDueNotifications(ctx context.Context, now time.Time) ([]domain.Notification, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+notificationColumns+` FROM notifications WHERE status = ? AND send_after <= ? ORDER BY send_after ASC, id ASC`,
-		string(core.NotificationQueued), formatTimestamp(now))
+		string(domain.NotificationQueued), formatTimestamp(now))
 	if err != nil {
 		return nil, fmt.Errorf("list due notifications: %w", err)
 	}
-	var out []core.Notification
+	var out []domain.Notification
 	err = scanRows(rows, func(scan func(...any) error) error {
 		var (
-			n                          core.Notification
+			n                          domain.Notification
 			status, sendAfter, created string
 			sentAt                     string
 		)
 		if err := scan(&n.ID, &n.Title, &n.Body, &n.ThreadID, &n.RunID, &n.ActionID, &n.BrowserURL, &status, &sendAfter, &n.Error, &created, &sentAt); err != nil {
 			return err
 		}
-		n.Status = core.NotificationStatus(status)
+		n.Status = domain.NotificationStatus(status)
 		var err error
 		if n.SendAfter, err = parseTimestamp(sendAfter, "notifications.send_after"); err != nil {
 			return err
@@ -103,9 +103,9 @@ func (s *Store) ListDueNotifications(ctx context.Context, now time.Time) ([]core
 	return out, nil
 }
 
-func (s *Store) FinishNotification(ctx context.Context, id int64, status core.NotificationStatus, errText string, at time.Time) error {
+func (s *Store) FinishNotification(ctx context.Context, id int64, status domain.NotificationStatus, errText string, at time.Time) error {
 	switch status {
-	case core.NotificationSent, core.NotificationFailed, core.NotificationDropped:
+	case domain.NotificationSent, domain.NotificationFailed, domain.NotificationDropped:
 	default:
 		return fmt.Errorf("finish notification %d: unsupported status %q", id, status)
 	}

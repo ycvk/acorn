@@ -11,15 +11,16 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/memory"
-	"github.com/ycvk/acorn/internal/settings"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/memory"
+	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 func TestMemoryCandidateIndexPreservesExactTopFive(t *testing.T) {
 	const count, dimensions = 5000, 64
 	ctx := context.Background()
 	db := openTestStore(t)
-	index, err := db.ConfigureMemoryIndex(ctx, core.MemoryIndex{Model: "capacity-fixture", Dimensions: dimensions}, false)
+	index, err := db.ConfigureMemoryIndex(ctx, domain.MemoryIndex{Model: "capacity-fixture", Dimensions: dimensions}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestMemoryCandidateIndexPreservesExactTopFive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := e.Recall(ctx, core.MemoryQuery{Query: "目标", Limit: 5})
+		got, err := e.Recall(ctx, domain.MemoryQuery{Query: "目标", Limit: 5})
 		if err != nil || len(got.Hits) != 5 {
 			t.Fatalf("recall=%+v err=%v", got, err)
 		}

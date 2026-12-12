@@ -10,16 +10,17 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
+	"github.com/ycvk/acorn/internal/oak/views"
 	"github.com/ycvk/acorn/internal/skills"
-	"github.com/ycvk/acorn/internal/views"
 )
 
 // ViewStore keeps the views show_view shows and update_view replaces, and
 // records each on its run.
 type ViewStore interface {
-	SaveThreadView(ctx context.Context, in core.ThreadViewWrite) (core.ThreadView, error)
-	ThreadView(ctx context.Context, sessionID, viewID string) (core.ThreadView, error)
-	UpdateThreadView(ctx context.Context, in core.ThreadViewUpdate) (core.ThreadView, error)
+	SaveThreadView(ctx context.Context, in domain.ThreadViewWrite) (domain.ThreadView, error)
+	ThreadView(ctx context.Context, sessionID, viewID string) (domain.ThreadView, error)
+	UpdateThreadView(ctx context.Context, in domain.ThreadViewUpdate) (domain.ThreadView, error)
 	AppendEvent(ctx context.Context, runID, kind string, payload any) (core.EventRecord, error)
 }
 
@@ -79,7 +80,7 @@ func buildShowViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 		if err != nil {
 			return ShowViewOutput{}, err
 		}
-		view, err := deps.Store.SaveThreadView(ctx, core.ThreadViewWrite{
+		view, err := deps.Store.SaveThreadView(ctx, domain.ThreadViewWrite{
 			SessionID:  sessionID,
 			RunID:      runID,
 			Title:      checked.Title,
@@ -91,7 +92,7 @@ func buildShowViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 		if err != nil {
 			return ShowViewOutput{}, err
 		}
-		if _, err := deps.Store.AppendEvent(ctx, runID, "view.shown", core.ViewShownData{View: core.ViewDataOf(view)}); err != nil {
+		if _, err := deps.Store.AppendEvent(ctx, runID, "view.shown", domain.ViewShownData{View: domain.ViewDataOf(view)}); err != nil {
 			return ShowViewOutput{}, fmt.Errorf("append view.shown event: %w", err)
 		}
 		note := "The owner sees the view under your reply; the reply should say what it shows instead of repeating it."
@@ -131,11 +132,11 @@ func buildUpdateViewTool(deps ViewToolDeps) (einotool.BaseTool, error) {
 		if err != nil {
 			return UpdateViewOutput{}, err
 		}
-		updated, err := deps.Store.UpdateThreadView(ctx, core.ThreadViewUpdate{SessionID: sessionID, ViewID: current.ID, Title: checked.Title, Components: checked.Components, Data: checked.Data})
+		updated, err := deps.Store.UpdateThreadView(ctx, domain.ThreadViewUpdate{SessionID: sessionID, ViewID: current.ID, Title: checked.Title, Components: checked.Components, Data: checked.Data})
 		if err != nil {
 			return UpdateViewOutput{}, err
 		}
-		if _, err := deps.Store.AppendEvent(ctx, runID, "view.updated", core.ViewShownData{View: core.ViewDataOf(updated)}); err != nil {
+		if _, err := deps.Store.AppendEvent(ctx, runID, "view.updated", domain.ViewShownData{View: domain.ViewDataOf(updated)}); err != nil {
 			return UpdateViewOutput{}, fmt.Errorf("append view.updated event: %w", err)
 		}
 		return UpdateViewOutput{ViewID: updated.ID, Note: "The owner sees the view's new content where it was shown."}, nil

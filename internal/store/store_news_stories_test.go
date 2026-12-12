@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
-func newsStoryFixture(t *testing.T) (*Store, core.Watch, core.Watch, core.Watch) {
+func newsStoryFixture(t *testing.T) (*Store, domain.Watch, domain.Watch, domain.Watch) {
 	t.Helper()
 	s := openTestStore(t)
 	ctx := context.Background()
 	for i, name := range []string{"国际", "AI"} {
-		if _, err := s.SaveNewsSection(ctx, core.NewsSection{Name: name, Position: i, UpdatedAt: watchTestNow}); err != nil {
+		if _, err := s.SaveNewsSection(ctx, domain.NewsSection{Name: name, Position: i, UpdatedAt: watchTestNow}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,7 +32,7 @@ func TestNewsBatchesSortItemsIntoStoriesOnce(t *testing.T) {
 	ctx := context.Background()
 	recorded := recordItems(t, s, bbc, "told", "b1", "b2")
 	told, bbcItems := recorded[0], recorded[1:]
-	if err := s.MarkWatchItems(ctx, []int64{told.ID}, core.WatchItemBriefed, "run_0"); err != nil {
+	if err := s.MarkWatchItems(ctx, []int64{told.ID}, domain.WatchItemBriefed, "run_0"); err != nil {
 		t.Fatal(err)
 	}
 	ftItems := recordItems(t, s, ft, "f1")
@@ -50,10 +50,10 @@ func TestNewsBatchesSortItemsIntoStoriesOnce(t *testing.T) {
 		t.Fatalf("issue batch = %+v, %v", issueBatch, err)
 	}
 
-	commit := core.NewsCommit{
+	commit := domain.NewsCommit{
 		At:      watchTestNow.Add(time.Minute),
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判", Summary: "双方开始谈判。"}},
-		Scores: []core.NewsItemScore{
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判", Summary: "双方开始谈判。"}},
+		Scores: []domain.NewsItemScore{
 			{ItemID: bbcItems[0].ID, Score: 4, Story: "n1"},
 			{ItemID: ftItems[0].ID, Score: 5, Story: "n1"},
 		},
@@ -63,32 +63,32 @@ func TestNewsBatchesSortItemsIntoStoriesOnce(t *testing.T) {
 	}
 	twice := commit
 	twice.Scores = append(slices.Clone(commit.Scores), commit.Scores[0])
-	if err := s.CommitNewsBatch(ctx, batch.Token, twice); err == nil || errors.Is(err, core.ErrNewsLeaseLost) || !strings.Contains(err.Error(), "scored twice") {
+	if err := s.CommitNewsBatch(ctx, batch.Token, twice); err == nil || errors.Is(err, domain.ErrNewsLeaseLost) || !strings.Contains(err.Error(), "scored twice") {
 		t.Fatalf("a commit that scores an item twice err = %v", err)
 	}
 	// Another batch reclaims one item after this one's lease ran out.
 	if _, err := s.db.ExecContext(ctx, `UPDATE news_claims SET token = 'later' WHERE item_id = ?`, bbcItems[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{At: commit.At, Stories: commit.Stories, Scores: append(slices.Clone(commit.Scores), core.NewsItemScore{ItemID: bbcItems[1].ID, Score: 1})}); !errors.Is(err, core.ErrNewsLeaseLost) {
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{At: commit.At, Stories: commit.Stories, Scores: append(slices.Clone(commit.Scores), domain.NewsItemScore{ItemID: bbcItems[1].ID, Score: 1})}); !errors.Is(err, domain.ErrNewsLeaseLost) {
 		t.Fatalf("a commit after a partial reclaim err = %v, want the lease lost", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE news_claims SET token = ? WHERE item_id = ?`, batch.Token, bbcItems[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	commit.Scores = append(commit.Scores, core.NewsItemScore{ItemID: bbcItems[1].ID, Score: 1})
+	commit.Scores = append(commit.Scores, domain.NewsItemScore{ItemID: bbcItems[1].ID, Score: 1})
 	if err := s.CommitNewsBatch(ctx, batch.Token, commit); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, commit); !errors.Is(err, core.ErrNewsLeaseLost) {
+	if err := s.CommitNewsBatch(ctx, batch.Token, commit); !errors.Is(err, domain.ErrNewsLeaseLost) {
 		t.Fatalf("a second commit of the batch err = %v", err)
 	}
 
-	issue := core.NewsCommit{
+	issue := domain.NewsCommit{
 		At:      watchTestNow.Add(2 * time.Minute),
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "AI", Title: "DeepSeek 开源推理框架", Summary: "开源了推理框架。"}},
-		Scores:  []core.NewsItemScore{{ItemID: issues[0].ID}},
-		Entries: []core.NewsIssueEntry{
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "AI", Title: "DeepSeek 开源推理框架", Summary: "开源了推理框架。"}},
+		Scores:  []domain.NewsItemScore{{ItemID: issues[0].ID}},
+		Entries: []domain.NewsIssueEntry{
 			{IssueID: issues[0].ID, Title: "DeepSeek 开源推理框架", URL: "https://a.test/1", Summary: "推理框架", Score: 5, Story: "n1"},
 			{IssueID: issues[0].ID, Title: "停火谈判与芯片", Summary: "同一件事的另一家报道", Score: 3, Story: "s1"},
 		},
@@ -105,7 +105,7 @@ func TestNewsBatchesSortItemsIntoStoriesOnce(t *testing.T) {
 		t.Fatalf("stories = %+v", news.Stories)
 	}
 	ceasefire := news.Stories[1]
-	if ceasefire.Score != 5 || len(ceasefire.Items) != 3 || !slices.ContainsFunc(ceasefire.Items, func(i core.NewsStoryItem) bool { return i.Source == "daily" && i.Key == "2026-10-03#2" }) {
+	if ceasefire.Score != 5 || len(ceasefire.Items) != 3 || !slices.ContainsFunc(ceasefire.Items, func(i domain.NewsStoryItem) bool { return i.Source == "daily" && i.Key == "2026-10-03#2" }) {
 		t.Fatalf("ceasefire = %+v", ceasefire)
 	}
 	// Two entries, the issue itself and the unsorted b2 (score 1, no story) are all marked.
@@ -116,18 +116,18 @@ func TestNewsBatchesSortItemsIntoStoriesOnce(t *testing.T) {
 		t.Fatalf("sorted items or issue entries were claimed: %+v, %v", again, err)
 	}
 
-	found, err := s.SearchNewsStories(ctx, core.NewsQuery{Text: "DeepSeek", Since: watchTestNow, Limit: 5})
+	found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Text: "DeepSeek", Since: watchTestNow, Limit: 5})
 	if err != nil || len(found) != 1 || found[0].Items[0].URL != "https://a.test/1" {
 		t.Fatalf("search = %+v, %v", found, err)
 	}
-	if found, err := s.SearchNewsStories(ctx, core.NewsQuery{Section: "国际", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || found[0].Title != "停火谈判" {
+	if found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Section: "国际", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || found[0].Title != "停火谈判" {
 		t.Fatalf("section search = %+v, %v", found, err)
 	}
-	if found, err := s.SearchNewsStories(ctx, core.NewsQuery{Text: " 谈判  芯片 ", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || found[0].Title != "停火谈判" {
+	if found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Text: " 谈判  芯片 ", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || found[0].Title != "停火谈判" {
 		t.Fatalf("every word matches in the story or its items: %+v, %v", found, err)
 	}
 	for _, text := range []string{"谈判 DeepSeek", "%", "停_谈判"} {
-		if found, err := s.SearchNewsStories(ctx, core.NewsQuery{Text: text, Since: watchTestNow, Limit: 5}); err != nil || len(found) != 0 {
+		if found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Text: text, Since: watchTestNow, Limit: 5}); err != nil || len(found) != 0 {
 			t.Fatalf("search %q = %+v, %v", text, found, err)
 		}
 	}
@@ -178,7 +178,7 @@ func TestNewsBatchesWaitOutTheBudgetAndGiveUpAfterThreeFailures(t *testing.T) {
 func TestNewsSourcesFailUntilTheSortingSucceedsAgain(t *testing.T) {
 	s, bbc, ft, _ := newsStoryFixture(t)
 	ctx := context.Background()
-	giveUp := func(w core.Watch, key string, at time.Time) {
+	giveUp := func(w domain.Watch, key string, at time.Time) {
 		t.Helper()
 		recordItems(t, s, w, key)
 		for range 3 {
@@ -214,10 +214,10 @@ func TestNewsSourcesFailUntilTheSortingSucceedsAgain(t *testing.T) {
 	if err != nil || len(batch.Items) != 1 {
 		t.Fatalf("claim b2: %+v, %v", batch, err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{
 		At:      watchTestNow.Add(2 * time.Hour),
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判"}},
-		Scores:  []core.NewsItemScore{{ItemID: sorted[0].ID, Score: 3, Story: "n1"}},
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判"}},
+		Scores:  []domain.NewsItemScore{{ItemID: sorted[0].ID, Score: 3, Story: "n1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,9 +229,9 @@ func TestNewsSourcesFailUntilTheSortingSucceedsAgain(t *testing.T) {
 func TestPruneNewsKeepsKeysAndItemsThatAreMemorySources(t *testing.T) {
 	s, bbc, _, _ := newsStoryFixture(t)
 	ctx := context.Background()
-	legacy := addTestWatch(t, s, "legacy", core.WatchActive, watchTestNow)
+	legacy := addTestWatch(t, s, "legacy", domain.WatchActive, watchTestNow)
 	legacyItems := recordItems(t, s, legacy, "old")
-	legacy.Mode, legacy.Section, legacy.UpdatedAt = core.WatchModeNews, "国际", watchTestNow
+	legacy.Mode, legacy.Section, legacy.UpdatedAt = domain.WatchModeNews, "国际", watchTestNow
 	if err := s.UpdateWatch(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
@@ -240,10 +240,10 @@ func TestPruneNewsKeepsKeysAndItemsThatAreMemorySources(t *testing.T) {
 	if err != nil || len(batch.Items) != 2 {
 		t.Fatal(batch, err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{
 		At:      watchTestNow,
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "t"}},
-		Scores:  []core.NewsItemScore{{ItemID: items[0].ID, Score: 3, Story: "n1"}, {ItemID: legacyItems[0].ID, Score: 2, Story: "n1"}},
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "t"}},
+		Scores:  []domain.NewsItemScore{{ItemID: items[0].ID, Score: 3, Story: "n1"}, {ItemID: legacyItems[0].ID, Score: 2, Story: "n1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -261,22 +261,22 @@ func TestPruneNewsKeepsKeysAndItemsThatAreMemorySources(t *testing.T) {
 	if refound := recordItems(t, s, *current, "b1"); len(refound) != 0 {
 		t.Fatalf("a pruned item still in the feed came back: %+v", refound)
 	}
-	if batch, err := s.ClaimNewsBatch(ctx, watchTestNow.Add(core.NewsRetention), time.Minute, 10, false); err != nil || len(batch.Items) != 0 {
+	if batch, err := s.ClaimNewsBatch(ctx, watchTestNow.Add(domain.NewsRetention), time.Minute, 10, false); err != nil || len(batch.Items) != 0 {
 		t.Fatalf("items first seen before the retention were claimed: %+v, %v", batch, err)
 	}
 	if !sourceExists(t, s, fmt.Sprintf("watch:%d", legacyItems[0].ID)) {
 		t.Fatal("the legacy item's source must stay")
 	}
-	if found, err := s.SearchNewsStories(ctx, core.NewsQuery{Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || len(found[0].Items) != 1 || found[0].Items[0].Key != "old" {
+	if found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 || len(found[0].Items) != 1 || found[0].Items[0].Key != "old" {
 		t.Fatalf("the story keeps the legacy item: %+v, %v", found, err)
 	}
-	if err := s.UpdateWatch(ctx, func() core.Watch { legacy.Mode, legacy.Section = core.WatchModeDigest, ""; return legacy }()); err != nil {
+	if err := s.UpdateWatch(ctx, func() domain.Watch { legacy.Mode, legacy.Section = domain.WatchModeDigest, ""; return legacy }()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RenameNewsSection(ctx, "国际", "国际与财经", watchTestNow); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := s.SearchNewsStories(ctx, core.NewsQuery{Section: "国际与财经", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 {
+	if found, err := s.SearchNewsStories(ctx, domain.NewsQuery{Section: "国际与财经", Since: watchTestNow, Limit: 5}); err != nil || len(found) != 1 {
 		t.Fatalf("stories move with their section's name: %+v, %v", found, err)
 	}
 }
@@ -289,12 +289,12 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 	if err := s.UpdateWatch(ctx, trial); err != nil {
 		t.Fatal(err)
 	}
-	record := func(w core.Watch, keys ...string) map[string]int64 {
-		var items []core.WatchItem
+	record := func(w domain.Watch, keys ...string) map[string]int64 {
+		var items []domain.WatchItem
 		for _, key := range keys {
-			items = append(items, core.WatchItem{WatchID: w.ID, Key: key, Title: key, URL: "https://" + w.Name + ".test/" + key, Status: core.WatchItemPending, SeenAt: watchTestNow})
+			items = append(items, domain.WatchItem{WatchID: w.ID, Key: key, Title: key, URL: "https://" + w.Name + ".test/" + key, Status: domain.WatchItemPending, SeenAt: watchTestNow})
 		}
-		added, err := s.RecordWatchCheck(ctx, w, core.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: w.Status, Items: items})
+		added, err := s.RecordWatchCheck(ctx, w, domain.WatchCheck{At: watchTestNow, NextCheckAt: watchTestNow.Add(time.Hour), Status: w.Status, Items: items})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,10 +315,10 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 	if err != nil || len(batch.Items) != 5 {
 		t.Fatalf("batch = %+v, %v", batch, err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{
 		At:      watchTestNow,
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判"}, {Ref: "n2", Section: "国际", Title: "只有试用源报的事"}},
-		Scores: []core.NewsItemScore{
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "国际", Title: "停火谈判"}, {Ref: "n2", Section: "国际", Title: "只有试用源报的事"}},
+		Scores: []domain.NewsItemScore{
 			{ItemID: ids["b1"], Score: 5, Story: "n1"}, {ItemID: ids["b2"], Score: 1}, {ItemID: ids["f1"], Score: 4, Story: "n1"},
 			{ItemID: ids["t1"], Score: 5, Story: "n1"}, {ItemID: ids["t2"], Score: 4, Story: "n2"},
 		},
@@ -339,12 +339,12 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 	}
 
 	story := news.Stories[0]
-	if err := s.RecordBriefingPicks(ctx, core.BriefingPicks{RunID: "run_b", BriefedAt: watchTestNow, Stories: []core.BriefingStory{
+	if err := s.RecordBriefingPicks(ctx, domain.BriefingPicks{RunID: "run_b", BriefedAt: watchTestNow, Stories: []domain.BriefingStory{
 		{StoryID: story.ID, Section: "国际", Title: "停火谈判", URL: "https://bbc.test/b1", Focus: true, Sources: []int64{bbc.ID, ft.ID, trial.ID}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReactToNewsStory(ctx, story.ID, core.NewsReactionLess, "device_1", watchTestNow); err != nil {
+	if err := s.ReactToNewsStory(ctx, story.ID, domain.NewsReactionLess, "device_1", watchTestNow); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := s.NewsSourceStats(ctx, watchTestNow.Add(-time.Hour))
@@ -368,7 +368,7 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 	if stats, err := s.NewsSourceStats(ctx, watchTestNow.Add(time.Hour)); err != nil || stats[0].Picked != 0 || stats[0].Less != 0 {
 		t.Fatalf("picks and reactions before the window are not counted: %+v, %v", stats, err)
 	}
-	ft.Status, ft.UpdatedAt = core.WatchPaused, watchTestNow
+	ft.Status, ft.UpdatedAt = domain.WatchPaused, watchTestNow
 	if err := s.UpdateWatch(ctx, ft); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestTrialSourcesStayOutOfBriefingsAndEachSourceIsCounted(t *testing.T) {
 func TestStoriesATrialSourceStartedShowInASectionTheBriefingTakes(t *testing.T) {
 	s, bbc, _, _ := newsStoryFixture(t)
 	ctx := context.Background()
-	if _, err := s.SaveNewsSection(ctx, core.NewsSection{Name: "热榜", Position: 3, UpdatedAt: watchTestNow}); err != nil {
+	if _, err := s.SaveNewsSection(ctx, domain.NewsSection{Name: "热榜", Position: 3, UpdatedAt: watchTestNow}); err != nil {
 		t.Fatal(err)
 	}
 	zhihu := addNewsWatch(t, s, "zhihu", "热榜", false)
@@ -394,14 +394,14 @@ func TestStoriesATrialSourceStartedShowInASectionTheBriefingTakes(t *testing.T) 
 	if err != nil || len(batch.Items) != 2 {
 		t.Fatalf("batch = %+v, %v", batch, err)
 	}
-	if err := s.CommitNewsBatch(ctx, batch.Token, core.NewsCommit{
+	if err := s.CommitNewsBatch(ctx, batch.Token, domain.NewsCommit{
 		At:      watchTestNow,
-		Stories: []core.NewsStoryChange{{Ref: "n1", Section: "热榜", Title: "地震"}},
-		Scores:  []core.NewsItemScore{{ItemID: quake[0].ID, Score: 5, Story: "n1"}, {ItemID: reports[0].ID, Score: 4, Story: "n1"}},
+		Stories: []domain.NewsStoryChange{{Ref: "n1", Section: "热榜", Title: "地震"}},
+		Scores:  []domain.NewsItemScore{{ItemID: quake[0].ID, Score: 5, Story: "n1"}, {ItemID: reports[0].ID, Score: 4, Story: "n1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	shown := func() []core.NewsStory {
+	shown := func() []domain.NewsStory {
 		t.Helper()
 		news, err := s.BriefingNewsStories(ctx, 10)
 		if err != nil {
@@ -419,7 +419,7 @@ func TestStoriesATrialSourceStartedShowInASectionTheBriefingTakes(t *testing.T) 
 	if got := shown(); len(got) != 1 || got[0].Section != "热榜" || len(got[0].Items) != 2 {
 		t.Fatalf("after the trial source was taken in = %+v", got)
 	}
-	for _, w := range []core.Watch{zhihu, bbc} {
+	for _, w := range []domain.Watch{zhihu, bbc} {
 		paused := w.Pause(watchTestNow)
 		if err := s.UpdateWatch(ctx, paused); err != nil {
 			t.Fatal(err)

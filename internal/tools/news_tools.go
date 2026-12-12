@@ -11,7 +11,7 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // NewsSectionsInput is the input of news_sections.
@@ -53,14 +53,14 @@ func buildNewsSectionsTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				if err != nil {
 					return NewsSectionsOutput{}, fmt.Errorf("news_sections: %w", err)
 				}
-				section, exists := core.NewsSection{Name: name, Position: nextPosition(sections)}, false
+				section, exists := domain.NewsSection{Name: name, Position: nextPosition(sections)}, false
 				for _, s := range sections {
 					if s.Name == name {
 						section, exists = s, true
 					}
 				}
 				if !exists && strings.TrimSpace(input.Rename) != "" {
-					return NewsSectionsOutput{}, fmt.Errorf("news_sections: %w: %q", core.ErrNewsSectionNotFound, name)
+					return NewsSectionsOutput{}, fmt.Errorf("news_sections: %w: %q", domain.ErrNewsSectionNotFound, name)
 				}
 				if input.Position != nil {
 					section.Position = *input.Position
@@ -93,7 +93,7 @@ func buildNewsSectionsTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 
 const (
 	defaultNewsDays  = 3
-	maxNewsDays      = int(core.NewsRetention / (24 * time.Hour))
+	maxNewsDays      = int(domain.NewsRetention / (24 * time.Hour))
 	defaultNewsLimit = 10
 	maxNewsLimit     = 30
 )
@@ -161,10 +161,10 @@ func buildNewsSearchTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 					names = append(names, s.Name)
 				}
 				if !slices.Contains(names, section) {
-					return NewsSearchOutput{}, fmt.Errorf("news_search: %w: %q; the sections are %s", core.ErrNewsSectionNotFound, section, strings.Join(names, ", "))
+					return NewsSearchOutput{}, fmt.Errorf("news_search: %w: %q; the sections are %s", domain.ErrNewsSectionNotFound, section, strings.Join(names, ", "))
 				}
 			}
-			stories, err := deps.News.SearchNewsStories(ctx, core.NewsQuery{
+			stories, err := deps.News.SearchNewsStories(ctx, domain.NewsQuery{
 				Section: section, Text: input.Query, Since: deps.Clock().Add(-time.Duration(days) * 24 * time.Hour), Limit: limit,
 			})
 			if err != nil {
@@ -212,7 +212,7 @@ func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				return WatchOutput{}, fmt.Errorf("news_source: %w", err)
 			}
 			w, now := *loaded, deps.Clock()
-			if w.Mode != core.WatchModeNews {
+			if w.Mode != domain.WatchModeNews {
 				return WatchOutput{}, fmt.Errorf("news_source: watch #%d is not a news source", w.ID)
 			}
 			switch input.Action {
@@ -221,11 +221,11 @@ func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 					return WatchOutput{}, fmt.Errorf("news_source: news source #%d is not on trial", w.ID)
 				}
 				w.Trial = false
-				if w.Status == core.WatchPaused {
+				if w.Status == domain.WatchPaused {
 					w = w.Resume(now)
 				}
 			case "stop":
-				if w.Trial || w.Status == core.WatchPaused {
+				if w.Trial || w.Status == domain.WatchPaused {
 					return WatchOutput{}, fmt.Errorf("news_source: news source #%d is not in the briefing; pause a trial source with watch_update", w.ID)
 				}
 				w = w.Pause(now)
@@ -246,8 +246,8 @@ func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 
 // NewsLoader reads the news sources and sections an approval names.
 type NewsLoader interface {
-	LoadWatch(ctx context.Context, id int64) (*core.Watch, error)
-	ListNewsSections(ctx context.Context) ([]core.NewsSection, error)
+	LoadWatch(ctx context.Context, id int64) (*domain.Watch, error)
+	ListNewsSections(ctx context.Context) ([]domain.NewsSection, error)
 }
 
 // ApprovalDescriber says, in the owner's words, what a call the owner
@@ -285,7 +285,7 @@ func NewsSourceApproval(ctx context.Context, news NewsLoader, arguments string) 
 		return "", fmt.Errorf("news_source arguments: %w", err)
 	}
 	w, err := news.LoadWatch(ctx, args.ID)
-	if errors.Is(err, core.ErrWatchNotFound) {
+	if errors.Is(err, domain.ErrWatchNotFound) {
 		return fmt.Sprintf("新闻源 #%d 不存在，这次调用会失败。", args.ID), nil
 	}
 	if err != nil {
@@ -317,7 +317,7 @@ func NewsSectionsApproval(ctx context.Context, news NewsLoader, arguments string
 		return "", err
 	}
 	name := strings.TrimSpace(args.Name)
-	var current *core.NewsSection
+	var current *domain.NewsSection
 	for i := range sections {
 		if sections[i].Name == name {
 			current = &sections[i]
@@ -362,7 +362,7 @@ func NewsSectionsApproval(ctx context.Context, news NewsLoader, arguments string
 	return strings.Join(lines, "\n"), nil
 }
 
-func nextPosition(sections []core.NewsSection) int {
+func nextPosition(sections []domain.NewsSection) int {
 	next := 1
 	for _, s := range sections {
 		next = max(next, s.Position+1)
@@ -387,7 +387,7 @@ func listNewsSections(ctx context.Context, deps WatchToolDeps) (NewsSectionsOutp
 	for _, s := range sections {
 		section := NewsSectionOutput{Name: s.Name, Position: s.Position, Preference: s.Preference, Sources: []WatchOutput{}}
 		for _, w := range watches {
-			if w.Mode == core.WatchModeNews && w.Section == s.Name {
+			if w.Mode == domain.WatchModeNews && w.Section == s.Name {
 				section.Sources = append(section.Sources, watchOutput(w, 0, loc))
 			}
 		}
