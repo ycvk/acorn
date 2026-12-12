@@ -179,7 +179,7 @@ func TestFollowUpsWakeTheirConversationOnce(t *testing.T) {
 
 	h.followUp(t, domain.FollowUp{SessionID: "gone", Task: "看结果", JobID: "job-0000000f"})
 	h.tick(t)
-	if got := h.lastStart(t, 5); !strings.HasSuffix(got, "What happened: job job-0000000f is no longer on the workstation") {
+	if got := h.lastStart(t, 5); !strings.HasSuffix(got, "What happened: job job-0000000f is no longer recorded") {
 		t.Fatalf("start = %q", got)
 	}
 	if waiting, err := h.data.WaitingFollowUps(context.Background(), ""); err != nil || len(waiting) != 0 {

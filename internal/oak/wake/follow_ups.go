@@ -101,7 +101,7 @@ func (s *Scheduler) followUpReason(ctx context.Context, f domain.FollowUp, now t
 func (s *Scheduler) jobEnded(ctx context.Context, f domain.FollowUp) (reason, status string, err error) {
 	job, err := s.cfg.Workstation.Job(ctx, f.JobID)
 	if gone(err) {
-		return fmt.Sprintf("job %s is no longer on the workstation", f.JobID), "", nil
+		return fmt.Sprintf("job %s is no longer recorded", f.JobID), "", nil
 	}
 	if err != nil {
 		return "", "", err
@@ -117,7 +117,7 @@ func (s *Scheduler) jobEnded(ctx context.Context, f domain.FollowUp) (reason, st
 func (s *Scheduler) jobPrinted(ctx context.Context, f domain.FollowUp, now time.Time) (reason, status string, err error) {
 	found, err := s.cfg.Workstation.FindJobOutput(ctx, f.JobID, f.OutputContains, f.ScannedOffset)
 	if gone(err) {
-		return fmt.Sprintf("job %s is no longer on the workstation", f.JobID), "", nil
+		return fmt.Sprintf("job %s is no longer recorded", f.JobID), "", nil
 	}
 	if err != nil {
 		return "", "", err
