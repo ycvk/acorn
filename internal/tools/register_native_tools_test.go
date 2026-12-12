@@ -47,10 +47,10 @@ func testNativeToolDeps(t *testing.T) NativeToolDeps {
 		Plan:            PlanToolDeps{Store: &viewStoreFake{}, Context: bridge},
 		Presence:        presenceDeps,
 		Goals:           GoalToolDeps{Store: stubGoalStore{}, Context: bridge, Clock: time.Now},
-		Notify:          NotifyToolDeps{Notifier: &fakeNotifier{}, Context: bridge, Settings: settings.Fixed(core.Settings{Location: time.UTC})},
-		Knowledge:       KnowledgeToolDeps{Vault: &fakeVault{}, Context: bridge, Settings: settings.Fixed(core.Settings{Location: time.UTC})},
-		Skills:          SkillToolDeps{Library: &fakeSkillLibrary{}, Packages: &fakePackageReader{}, Context: bridge, Settings: settings.Fixed(core.Settings{Location: time.UTC})},
-		Watch:           WatchToolDeps{Store: &toolWatchStore{}, News: &toolNewsSearcher{}, Feeds: &toolFeedDiscoverer{}, Triggers: triggersFake{}, Checker: &fakeWatchChecker{}, Context: bridge, Clock: time.Now, Settings: settings.Fixed(core.Settings{Location: time.UTC})},
+		Notify:          NotifyToolDeps{Notifier: &fakeNotifier{}, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
+		Knowledge:       KnowledgeToolDeps{Vault: &fakeVault{}, Context: bridge, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
+		Skills:          SkillToolDeps{Library: &fakeSkillLibrary{}, Packages: &fakePackageReader{}, Context: bridge, Settings: fixedRunSettings{Location: time.UTC}},
+		Watch:           WatchToolDeps{Store: &toolWatchStore{}, News: &toolNewsSearcher{}, Feeds: &toolFeedDiscoverer{}, Triggers: triggersFake{}, Checker: &fakeWatchChecker{}, Context: bridge, Clock: time.Now, Settings: settings.Fixed(domain.Settings{Location: time.UTC})},
 		Views:           ViewToolDeps{Store: &viewStoreFake{}, Sources: views.Sources{Files: viewFilesFake{}, Links: linkPolicyFake{}}, Triggers: triggersFake{}, Context: bridge},
 	}
 }

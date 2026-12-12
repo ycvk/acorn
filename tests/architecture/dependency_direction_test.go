@@ -15,7 +15,7 @@ import (
 // lower layer. This prevents architectural drift.
 //
 // Layer 0: core (domain types, contracts, ports, tool registry interfaces), oak/domain (product types)
-// Layer 2: store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
+// Layer 2: cron, store, redact, presence, memory, news, wake, notify, knowledge, watch, mcp, tools, webaccess, skills, workstation, views, settings, config, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection)
 // Layer 4: api
 // Layer 5: wire
@@ -25,6 +25,7 @@ var layerRank = map[string]int{
 	"core":        0,
 	"domain":      0,
 	"config":      2,
+	"cron":        2,
 	"store":       2,
 	"redact":      2,
 	"presence":    2,
@@ -168,15 +169,12 @@ var productImportExceptions = map[string]bool{
 	"runtime -> oak/domain":   true,
 	"runtime -> oak/memory":   true,
 	"runtime -> oak/presence": true,
-	"runtime -> oak/settings": true,
-	"skills -> oak/presence":  true,
 	"store -> oak/domain":     true,
 	"store -> oak/memory":     true,
 	"store -> oak/settings":   true,
 	"tools -> oak/domain":     true,
 	"tools -> oak/knowledge":  true,
 	"tools -> oak/memory":     true,
-	"tools -> oak/presence":   true,
 	"tools -> oak/settings":   true,
 	"tools -> oak/views":      true,
 	"tools -> oak/watch":      true,

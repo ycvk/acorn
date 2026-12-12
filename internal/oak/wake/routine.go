@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -22,7 +21,7 @@ type routineInput struct {
 	after      func(context.Context, string) error
 }
 
-func (s *Scheduler) runRoutines(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) runRoutines(ctx context.Context, now time.Time, settings domain.Settings) error {
 	local := now.In(settings.Location)
 	day := local.Format("2006-01-02")
 	due := func(at time.Duration) bool {
@@ -64,7 +63,7 @@ func (s *Scheduler) runRoutines(ctx context.Context, now time.Time, settings cor
 // Preparation/start failures release it; budget skips and empty inputs keep it.
 // A run without a prepared thread goes to the routine's latest thread, created
 // with title when missing.
-func (s *Scheduler) runRoutine(ctx context.Context, name, slot, title string, autonomous bool, now time.Time, settings core.Settings, prepare func() (routineInput, error)) (err error) {
+func (s *Scheduler) runRoutine(ctx context.Context, name, slot, title string, autonomous bool, now time.Time, settings domain.Settings, prepare func() (routineInput, error)) (err error) {
 	if err := s.cfg.Routines.ClaimRoutine(ctx, name, slot, now); err != nil {
 		if errors.Is(err, domain.ErrRoutineTaken) {
 			return nil

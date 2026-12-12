@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/config"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/news"
 	"github.com/ycvk/acorn/internal/runtime"
@@ -16,7 +16,7 @@ import (
 // buildNews builds the processor that sorts news items into stories, with
 // the model background memory work uses and the pages of issues read under
 // the outbound policy.
-func buildNews(cfg *config.Config, db *store.Store, owner core.SettingsReader, fetcher *webaccess.FetchService, clock func() time.Time) (*news.Processor, error) {
+func buildNews(cfg *config.Config, db *store.Store, owner domain.SettingsReader, fetcher *webaccess.FetchService, clock func() time.Time) (*news.Processor, error) {
 	model, err := runtime.NewMemoryModel(cfg)
 	if err != nil {
 		return nil, err

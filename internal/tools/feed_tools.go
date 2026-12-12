@@ -61,7 +61,7 @@ func buildFeedDiscoverTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				return FeedDiscoverOutput{}, fmt.Errorf("feed_discover: %w", err)
 			}
 			out := FeedDiscoverOutput{Feeds: make([]DiscoveredFeedOutput, 0, len(found.Feeds)), Tried: found.Tried}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return FeedDiscoverOutput{}, fmt.Errorf("feed_discover: %w", err)
 			}

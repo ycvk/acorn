@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // The keys follow the config names these settings once had.
@@ -162,7 +163,7 @@ func fieldFor(key string) (field, error) {
 			return f, nil
 		}
 	}
-	return field{}, fmt.Errorf("%w: %q is not a setting", core.ErrSettingInvalid, key)
+	return field{}, fmt.Errorf("%w: %q is not a setting", domain.ErrSettingInvalid, key)
 }
 
 // defaults are the values of settings the owner never saved.
@@ -185,7 +186,7 @@ func defaults() Values {
 }
 
 // Defaults are the settings of an owner who never saved one.
-func Defaults() core.Settings {
+func Defaults() domain.Settings {
 	s, err := defaults().resolve()
 	if err != nil {
 		panic(fmt.Sprintf("default settings: %v", err))
@@ -194,14 +195,14 @@ func Defaults() core.Settings {
 }
 
 // Fixed reads s every time.
-func Fixed(s core.Settings) core.SettingsReader { return fixed(s) }
+func Fixed(s domain.Settings) domain.SettingsReader { return fixed(s) }
 
-type fixed core.Settings
+type fixed domain.Settings
 
-func (f fixed) Settings(context.Context) (core.Settings, error) { return core.Settings(f), nil }
+func (f fixed) Settings(context.Context) (domain.Settings, error) { return domain.Settings(f), nil }
 
 // apply returns v with the stored settings in place of their defaults.
-func apply(v Values, stored []core.StoredSetting) (Values, error) {
+func apply(v Values, stored []domain.StoredSetting) (Values, error) {
 	for _, s := range stored {
 		f, err := fieldFor(s.Key)
 		if err != nil {
@@ -217,56 +218,56 @@ func apply(v Values, stored []core.StoredSetting) (Values, error) {
 // decode reads raw into f's place in v, then checks and tidies it.
 func decode(f field, v *Values, raw json.RawMessage) error {
 	if strings.TrimSpace(string(raw)) == "null" {
-		return fmt.Errorf("%w: %s has no value", core.ErrSettingInvalid, f.key)
+		return fmt.Errorf("%w: %s has no value", domain.ErrSettingInvalid, f.key)
 	}
 	target := f.ref(v)
 	reflect.ValueOf(target).Elem().SetZero()
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("%w: %s: %w", core.ErrSettingInvalid, f.key, err)
+		return fmt.Errorf("%w: %s: %w", domain.ErrSettingInvalid, f.key, err)
 	}
 	if decoder.More() {
-		return fmt.Errorf("%w: %s holds more than one value", core.ErrSettingInvalid, f.key)
+		return fmt.Errorf("%w: %s holds more than one value", domain.ErrSettingInvalid, f.key)
 	}
 	if err := f.tidy(v); err != nil {
-		return fmt.Errorf("%w: %s: %w", core.ErrSettingInvalid, f.key, err)
+		return fmt.Errorf("%w: %s: %w", domain.ErrSettingInvalid, f.key, err)
 	}
 	return nil
 }
 
 // resolve turns checked values into the settings everything reads.
-func (v Values) resolve() (core.Settings, error) {
+func (v Values) resolve() (domain.Settings, error) {
 	loc, err := location(v.Timezone)
 	if err != nil {
-		return core.Settings{}, err
+		return domain.Settings{}, err
 	}
 	briefing, err := dailyTime(v.BriefingAt)
 	if err != nil {
-		return core.Settings{}, err
+		return domain.Settings{}, err
 	}
 	night, err := dailyTime(v.NightAt)
 	if err != nil {
-		return core.Settings{}, err
+		return domain.Settings{}, err
 	}
 	wander := make([]time.Duration, 0, len(v.WanderAt))
 	for _, at := range v.WanderAt {
 		offset, err := ParseClock(at)
 		if err != nil {
-			return core.Settings{}, err
+			return domain.Settings{}, err
 		}
 		wander = append(wander, offset)
 	}
-	var quiet core.QuietHours
+	var quiet domain.QuietHours
 	if v.QuietHours.Start != "" {
 		if quiet.Start, err = ParseClock(v.QuietHours.Start); err != nil {
-			return core.Settings{}, err
+			return domain.Settings{}, err
 		}
 		if quiet.End, err = ParseClock(v.QuietHours.End); err != nil {
-			return core.Settings{}, err
+			return domain.Settings{}, err
 		}
 	}
-	return core.Settings{
+	return domain.Settings{
 		Location:          loc,
 		Briefing:          briefing,
 		Night:             night,
@@ -310,15 +311,15 @@ func formatClock(offset time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", int(offset/time.Hour), int(offset%time.Hour/time.Minute))
 }
 
-func dailyTime(value string) (core.DailyTime, error) {
+func dailyTime(value string) (domain.DailyTime, error) {
 	if value == "" {
-		return core.DailyTime{}, nil
+		return domain.DailyTime{}, nil
 	}
 	at, err := ParseClock(value)
 	if err != nil {
-		return core.DailyTime{}, err
+		return domain.DailyTime{}, err
 	}
-	return core.DailyTime{Enabled: true, At: at}, nil
+	return domain.DailyTime{Enabled: true, At: at}, nil
 }
 
 func tidyOptionalClock(value *string) error {

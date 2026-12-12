@@ -23,7 +23,7 @@ type Notifier interface {
 type NotifyToolDeps struct {
 	Notifier       Notifier
 	Context        core.ToolCallContextBridge
-	Settings       core.SettingsReader
+	Settings       domain.SettingsReader
 	DisabledReason string
 }
 
@@ -61,7 +61,7 @@ func buildNotifyOwnerTool(deps NotifyToolDeps) (einotool.BaseTool, error) {
 				}
 				n.BrowserURL = input.BrowserURL
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return NotifyOwnerOutput{}, fmt.Errorf("notify_owner: %w", err)
 			}

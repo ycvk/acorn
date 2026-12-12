@@ -26,7 +26,7 @@ type PresenceToolDeps struct {
 	Memory        MemoryService
 	Context       core.ToolCallContextBridge
 	Clock         func() time.Time
-	Settings      core.SettingsReader
+	Settings      domain.SettingsReader
 	ForgetBarrier func(context.Context, core.MemoryExclusion, string) error
 }
 

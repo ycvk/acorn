@@ -15,7 +15,6 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/skills"
 )
 
@@ -46,7 +45,7 @@ func TestStableInstructionNamesTheOwner(t *testing.T) {
 
 func TestBuildAgentHandlersOrder(t *testing.T) {
 	deps := handlerTestDeps(config.DefaultConfig())
-	req := agentRunnerRequest{RunID: "run_1", ChatModel: &scriptedModel{}, Skills: &skills.Snapshot{}, Instruction: "Operating rules:", Persona: "You are Acorn.", Memory: &runMemory{}, Settings: settings.Defaults(), Reports: newSubRunReportMiddleware(nil, nil, &runMemory{}, "run_1")}
+	req := agentRunnerRequest{RunID: "run_1", ChatModel: &scriptedModel{}, Skills: &skills.Snapshot{}, Instruction: "Operating rules:", Persona: "You are Acorn.", Memory: &runMemory{}, Settings: core.RunSettings{Location: time.UTC}, Reports: newSubRunReportMiddleware(nil, nil, &runMemory{}, "run_1")}
 
 	handlers, err := buildAgentHandlers(context.Background(), deps, req)
 	if err != nil {
@@ -92,8 +91,7 @@ func handlerKinds(handlers []adk.TypedChatModelAgentMiddleware[*schema.AgenticMe
 
 func TestBuildAgentHandlersRejectsBadApprovalPattern(t *testing.T) {
 	deps := handlerTestDeps(config.DefaultConfig())
-	owner := settings.Defaults()
-	owner.Approval.Require = []string{"["}
+	owner := core.RunSettings{Location: time.UTC, Approval: core.ApprovalRules{Require: []string{"["}}}
 	_, err := buildAgentHandlers(context.Background(), deps, agentRunnerRequest{ChatModel: &scriptedModel{}, Skills: &skills.Snapshot{}, Memory: &runMemory{}, Settings: owner, Reports: newSubRunReportMiddleware(nil, nil, &runMemory{}, "run_1")})
 	if err == nil || !strings.Contains(err.Error(), "approval pattern") {
 		t.Fatalf("malformed approval pattern err = %v", err)
@@ -111,7 +109,7 @@ func handlerTestDeps(cfg *config.Config) RuntimeDeps {
 		FollowUps:   newMemPresenceStore(),
 		Goals:       newMemPresenceStore(),
 		Clock:       time.Now,
-		Settings:    settings.Fixed(settings.Defaults()),
+		Settings:    fixedRunSettings{Location: time.UTC},
 	}
 }
 
@@ -143,4 +141,11 @@ func TestOperatingRulesExplainTheNamesTheAgentGave(t *testing.T) {
 			t.Fatalf("operating rules lack %q", want)
 		}
 	}
+}
+
+// fixedRunSettings reads the same run settings every time.
+type fixedRunSettings core.RunSettings
+
+func (s fixedRunSettings) RunSettings(context.Context) (core.RunSettings, error) {
+	return core.RunSettings(s), nil
 }

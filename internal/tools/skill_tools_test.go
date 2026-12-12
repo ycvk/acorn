@@ -11,7 +11,6 @@ import (
 	einotool "github.com/cloudwego/eino/components/tool"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/skills"
 )
 
@@ -67,7 +66,7 @@ func TestSkillToolsCarryTheRunAndBaseRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: settings.Fixed(core.Settings{Location: loc})}
+	deps := SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: fixedRunSettings{Location: loc}}
 	write, err := buildSkillWriteTool(deps)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +101,7 @@ func TestSkillToolsCarryTheRunAndBaseRevision(t *testing.T) {
 // then tried to load it ten times in the same run was told nothing of it.
 func TestSkillChangesSayTheyApplyFromTheNextRun(t *testing.T) {
 	library := &fakeSkillLibrary{}
-	deps := SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: settings.Fixed(core.Settings{Location: time.UTC})}
+	deps := SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: fixedRunSettings{Location: time.UTC}}
 	for _, tc := range []struct {
 		build func(SkillToolDeps) (einotool.BaseTool, error)
 		args  string
@@ -134,7 +133,7 @@ func TestSkillChangesSayTheyApplyFromTheNextRun(t *testing.T) {
 func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 	library := &fakeSkillLibrary{current: &core.Skill{ID: "pdf", Revision: 4}}
 	reader := &fakePackageReader{}
-	deps := SkillToolDeps{Library: library, Packages: reader, Context: fixedArtifactContext{runID: "run_9"}, Settings: settings.Fixed(core.Settings{Location: time.UTC})}
+	deps := SkillToolDeps{Library: library, Packages: reader, Context: fixedArtifactContext{runID: "run_9"}, Settings: fixedRunSettings{Location: time.UTC}}
 	inspect, err := buildSkillInspectTool(deps)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +159,7 @@ func TestSkillInspectStagesThePackageForImport(t *testing.T) {
 
 func TestSkillWriteRejectsToolsNoRunHas(t *testing.T) {
 	library := &fakeSkillLibrary{}
-	write, err := buildSkillWriteTool(SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9"}, Settings: settings.Fixed(core.Settings{Location: time.UTC})})
+	write, err := buildSkillWriteTool(SkillToolDeps{Library: library, Context: fixedArtifactContext{runID: "run_9"}, Settings: fixedRunSettings{Location: time.UTC}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,4 +179,11 @@ func TestSkillWriteRejectsToolsNoRunHas(t *testing.T) {
 	if _, err := runPresenceTool(t, write, string(args)); err != nil || library.write.Markdown != markdown {
 		t.Fatalf("known tools: err = %v, library got %q", err, library.write.Markdown)
 	}
+}
+
+// fixedRunSettings reads the same run settings every time.
+type fixedRunSettings core.RunSettings
+
+func (s fixedRunSettings) RunSettings(context.Context) (core.RunSettings, error) {
+	return core.RunSettings(s), nil
 }

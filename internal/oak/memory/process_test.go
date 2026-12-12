@@ -125,7 +125,7 @@ func testEngineAt(t *testing.T, dir string, model *protocolModel, limit int) (*E
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := New(Config{Store: db, Owner: db, Model: model, ModelName: "fixture", Embedder: embedder, Index: index, Count: func(_ context.Context, s string) (int, error) { return utf8.RuneCountInString(s)/2 + 1, nil }, Clock: time.Now, Settings: settings.Fixed(core.Settings{Location: time.UTC, MemoryDailyTokens: limit})})
+	engine, err := New(Config{Store: db, Owner: db, Model: model, ModelName: "fixture", Embedder: embedder, Index: index, Count: func(_ context.Context, s string) (int, error) { return utf8.RuneCountInString(s)/2 + 1, nil }, Clock: time.Now, Settings: settings.Fixed(domain.Settings{Location: time.UTC, MemoryDailyTokens: limit})})
 	if err != nil {
 		t.Fatal(err)
 	}

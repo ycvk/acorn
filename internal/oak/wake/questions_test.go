@@ -177,7 +177,7 @@ func TestANewAnswerWakesTheAgentWhereTheOwnerAsked(t *testing.T) {
 // stories: their own checks look them up and tell the owner.
 func TestNightLeavesWatchedQuestionsAndFollowedStoriesToTheirChecks(t *testing.T) {
 	h := newHarness(t, 20)
-	h.settings.Night = core.DailyTime{Enabled: true, At: 3 * time.Hour}
+	h.settings.Night = domain.DailyTime{Enabled: true, At: 3 * time.Hour}
 	ctx := context.Background()
 	asked := h.now.Add(-24 * time.Hour)
 	qwen := h.questionIn(t, "thread_qwen", "Qwen 4 发布了吗", asked, h.now.Add(-time.Hour))

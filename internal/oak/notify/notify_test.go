@@ -78,11 +78,11 @@ type senderHarness struct {
 	pusher   *recordingPusher
 	sender   *Sender
 	now      time.Time
-	settings core.Settings
+	settings domain.Settings
 	actions  map[string]core.PendingActionStatus
 }
 
-func (h *senderHarness) Settings(context.Context) (core.Settings, error) { return h.settings, nil }
+func (h *senderHarness) Settings(context.Context) (domain.Settings, error) { return h.settings, nil }
 
 func (h *senderHarness) LoadPendingAction(_ context.Context, actionID string) (*core.PendingActionRecord, error) {
 	status, ok := h.actions[actionID]
@@ -92,7 +92,7 @@ func (h *senderHarness) LoadPendingAction(_ context.Context, actionID string) (*
 	return &core.PendingActionRecord{ActionID: actionID, Status: status}, nil
 }
 
-func newSenderHarness(t *testing.T, quiet core.QuietHours) *senderHarness {
+func newSenderHarness(t *testing.T, quiet domain.QuietHours) *senderHarness {
 	t.Helper()
 	loc, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
@@ -102,7 +102,7 @@ func newSenderHarness(t *testing.T, quiet core.QuietHours) *senderHarness {
 		store:    &memNotifications{},
 		pusher:   &recordingPusher{},
 		now:      time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC), // 12:00 Shanghai
-		settings: core.Settings{Location: loc, MaxPushesPerHour: 2, QuietHours: quiet},
+		settings: domain.Settings{Location: loc, MaxPushesPerHour: 2, QuietHours: quiet},
 		actions:  map[string]core.PendingActionStatus{},
 	}
 	h.sender, err = NewSender(SenderConfig{
@@ -114,7 +114,7 @@ func newSenderHarness(t *testing.T, quiet core.QuietHours) *senderHarness {
 	return h
 }
 
-var overnight = core.QuietHours{Start: 23 * time.Hour, End: 8 * time.Hour}
+var overnight = domain.QuietHours{Start: 23 * time.Hour, End: 8 * time.Hour}
 
 func TestNotifySendsNowAndEnforcesHourlyCap(t *testing.T) {
 	h := newSenderHarness(t, overnight)
@@ -141,7 +141,7 @@ func TestNotifySendsNowAndEnforcesHourlyCap(t *testing.T) {
 func TestNotifyReadsTheQuietHoursTheOwnerSavedLast(t *testing.T) {
 	h := newSenderHarness(t, overnight)
 	ctx := context.Background()
-	h.settings.QuietHours = core.QuietHours{Start: 11 * time.Hour, End: 13 * time.Hour}
+	h.settings.QuietHours = domain.QuietHours{Start: 11 * time.Hour, End: 13 * time.Hour}
 	n, err := h.sender.Notify(ctx, domain.Notification{Title: "午间", Body: "b"})
 	if err != nil || n.Status != domain.NotificationQueued {
 		t.Fatalf("notify at 12:00 inside the new window = %+v err=%v", n, err)
@@ -247,7 +247,7 @@ func TestQuietHoursWindows(t *testing.T) {
 	loc := time.UTC
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 5, h, m, 0, 0, loc) }
 	for _, tc := range []struct {
-		q       core.QuietHours
+		q       domain.QuietHours
 		t       time.Time
 		quiet   bool
 		endHour int
@@ -255,9 +255,9 @@ func TestQuietHoursWindows(t *testing.T) {
 		{overnight, at(23, 0), true, 8},
 		{overnight, at(7, 59), true, 8},
 		{overnight, at(8, 0), false, 0},
-		{core.QuietHours{Start: 13 * time.Hour, End: 14 * time.Hour}, at(13, 30), true, 14},
-		{core.QuietHours{Start: 13 * time.Hour, End: 14 * time.Hour}, at(14, 0), false, 0},
-		{core.QuietHours{}, at(3, 0), false, 0},
+		{domain.QuietHours{Start: 13 * time.Hour, End: 14 * time.Hour}, at(13, 30), true, 14},
+		{domain.QuietHours{Start: 13 * time.Hour, End: 14 * time.Hour}, at(14, 0), false, 0},
+		{domain.QuietHours{}, at(3, 0), false, 0},
 	} {
 		end, quiet := quietEnd(tc.q, tc.t)
 		if quiet != tc.quiet || (quiet && end.Hour() != tc.endHour) {
@@ -269,7 +269,7 @@ func TestQuietHoursWindows(t *testing.T) {
 // A message the pusher could not show is recorded as failed with why, and
 // whoever asked for it gets the error.
 func TestNotifyRecordsAFailedSend(t *testing.T) {
-	h := newSenderHarness(t, core.QuietHours{})
+	h := newSenderHarness(t, domain.QuietHours{})
 	h.pusher.err = errors.New("notification center refused")
 	_, err := h.sender.Notify(context.Background(), domain.Notification{Title: "t", Body: "b"})
 	if err == nil || !strings.Contains(err.Error(), "notification center refused") {

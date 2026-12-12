@@ -10,7 +10,6 @@ import (
 
 	einotool "github.com/cloudwego/eino/components/tool"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -63,7 +62,7 @@ func newKnowledgeToolsForTest(t *testing.T) (*fakeVault, map[string]einotool.Bas
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := KnowledgeToolDeps{Vault: vault, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: settings.Fixed(core.Settings{Location: loc})}
+	deps := KnowledgeToolDeps{Vault: vault, Context: fixedArtifactContext{runID: "run_9", sessionID: "thread_1", callID: "call_1"}, Settings: settings.Fixed(domain.Settings{Location: loc})}
 	tools := map[string]einotool.BaseTool{}
 	for name, build := range map[string]func(KnowledgeToolDeps) (einotool.BaseTool, error){
 		"knowledge_write":  buildKnowledgeWriteTool,
@@ -137,8 +136,8 @@ func TestKnowledgeToolErrors(t *testing.T) {
 
 type brokenSettings struct{}
 
-func (brokenSettings) Settings(context.Context) (core.Settings, error) {
-	return core.Settings{}, errors.New("settings table is locked")
+func (brokenSettings) Settings(context.Context) (domain.Settings, error) {
+	return domain.Settings{}, errors.New("settings table is locked")
 }
 
 // A tool reads the owner's time zone before it writes, so a failed read

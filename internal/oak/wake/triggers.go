@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/presence"
 	"github.com/ycvk/acorn/internal/oak/watch"
 	"github.com/ycvk/acorn/internal/skills"
 )
@@ -33,7 +33,7 @@ type PanelFeeder interface {
 type dueTrigger struct {
 	trigger  skills.PackageTrigger
 	state    core.TriggerState
-	schedule *presence.CronSchedule
+	schedule *cron.CronSchedule
 }
 
 // firedTrigger is a firing's new events, for delivery.
@@ -46,7 +46,7 @@ type firedTrigger struct {
 // fires each due trigger once for its slot, then delivers the new events of
 // immediate triggers. Triggers of one skill fire one after another; skills
 // fire side by side, so a round waits for the slowest skill.
-func (s *Scheduler) fireTriggers(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) fireTriggers(ctx context.Context, now time.Time, settings domain.Settings) error {
 	due, syncErr := s.syncTriggers(ctx, now, settings.Location)
 	if len(due) == 0 {
 		return syncErr
@@ -117,7 +117,7 @@ func (s *Scheduler) syncTriggers(ctx context.Context, now time.Time, loc *time.L
 	var errs []error
 	for _, t := range triggers {
 		inUse[t.ID()] = true
-		schedule, err := presence.ParseCron(t.Schedule)
+		schedule, err := cron.ParseCron(t.Schedule)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("trigger %s schedule: %w", t.ID(), err))
 			continue
@@ -227,7 +227,7 @@ func (s *Scheduler) recordTriggerItems(ctx context.Context, id string, items []s
 
 // retryAt is the first slot after a failed trigger's backoff: the gap between
 // its slots, doubled per failure up to a day, as watches wait.
-func (s *Scheduler) retryAt(schedule *presence.CronSchedule, next, now time.Time, failures int, loc *time.Location) (time.Time, error) {
+func (s *Scheduler) retryAt(schedule *cron.CronSchedule, next, now time.Time, failures int, loc *time.Location) (time.Time, error) {
 	after, err := schedule.Next(next)
 	if err != nil {
 		return time.Time{}, err
@@ -246,7 +246,7 @@ func (s *Scheduler) retryAt(schedule *presence.CronSchedule, next, now time.Time
 // wakeForTrigger starts a run with an immediate trigger's new events in the
 // skill's thread, created on its first run. Over the daily limit, or when the
 // run cannot start, the events wait for the briefing.
-func (s *Scheduler) wakeForTrigger(ctx context.Context, t skills.PackageTrigger, events []core.TriggerEvent, now time.Time, settings core.Settings) error {
+func (s *Scheduler) wakeForTrigger(ctx context.Context, t skills.PackageTrigger, events []core.TriggerEvent, now time.Time, settings domain.Settings) error {
 	allowed, done, err := s.withinBudget(ctx, "trigger "+t.ID(), now, settings)
 	if err != nil || !allowed {
 		return err

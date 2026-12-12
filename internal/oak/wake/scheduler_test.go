@@ -152,24 +152,24 @@ type harness struct {
 	// workstation is where follow-ups are checked.
 	workstation *fakeWorkstation
 	// settings are what the owner saved; each tick reads them.
-	settings core.Settings
+	settings domain.Settings
 }
 
-func (h *harness) Settings(context.Context) (core.Settings, error) { return h.settings, nil }
+func (h *harness) Settings(context.Context) (domain.Settings, error) { return h.settings, nil }
 
 func newHarness(t *testing.T, limit int) *harness {
 	t.Helper()
-	return newHarnessWith(t, limit, core.DailyTime{})
+	return newHarnessWith(t, limit, domain.DailyTime{})
 }
 
-func newHarnessWith(t *testing.T, limit int, briefing core.DailyTime) *harness {
+func newHarnessWith(t *testing.T, limit int, briefing domain.DailyTime) *harness {
 	t.Helper()
 	loc, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &harness{runs: &fakeRuns{}, watches: newMemWatches(), news: &fakeNews{}, workstation: newFakeWorkstation(), now: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC),
-		settings: core.Settings{Location: loc, WakeDailyLimit: limit, WakeDailyTokens: 300000, Briefing: briefing}}
+		settings: domain.Settings{Location: loc, WakeDailyLimit: limit, WakeDailyTokens: 300000, Briefing: briefing}}
 	h.data, err = store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

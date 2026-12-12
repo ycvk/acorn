@@ -32,7 +32,7 @@ type Pusher interface {
 
 // quietEnd returns when the quiet window q containing t ends, and whether t
 // is inside a quiet window at all.
-func quietEnd(q core.QuietHours, t time.Time) (time.Time, bool) {
+func quietEnd(q domain.QuietHours, t time.Time) (time.Time, bool) {
 	if q.Start == q.End {
 		return time.Time{}, false
 	}
@@ -62,7 +62,7 @@ type SenderConfig struct {
 	Actions  PendingActionReader
 	Pusher   Pusher
 	Clock    func() time.Time
-	Settings core.SettingsReader
+	Settings domain.SettingsReader
 }
 
 // Sender records every notification and delivers it now or, inside quiet

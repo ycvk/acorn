@@ -30,7 +30,7 @@ type agentRunnerRequest struct {
 	Persona     string
 	FailedCalls *failedToolCalls
 	// Settings are the owner's settings the run started with.
-	Settings core.Settings
+	Settings core.RunSettings
 	Reports  *subRunReportMiddleware
 }
 

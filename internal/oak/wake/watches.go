@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -24,7 +23,7 @@ const (
 // checkWatches fetches the due watches. New items of digest watches wait for
 // the briefing; new items of immediate watches wake the agent in the watch's
 // conversation while the daily limit allows, and otherwise wait too.
-func (s *Scheduler) checkWatches(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) checkWatches(ctx context.Context, now time.Time, settings domain.Settings) error {
 	due, err := s.cfg.Watches.ListDueWatches(ctx, now, maxChecksPerTick)
 	if err != nil {
 		return fmt.Errorf("list due watches: %w", err)
@@ -58,7 +57,7 @@ func (s *Scheduler) checkWatches(ctx context.Context, now time.Time, settings co
 	return errors.Join(errs...)
 }
 
-func (s *Scheduler) wakeForWatch(ctx context.Context, w domain.Watch, items []domain.WatchItem, now time.Time, settings core.Settings) error {
+func (s *Scheduler) wakeForWatch(ctx context.Context, w domain.Watch, items []domain.WatchItem, now time.Time, settings domain.Settings) error {
 	allowed, done, err := s.withinBudget(ctx, fmt.Sprintf("watch #%d", w.ID), now, settings)
 	if err != nil || !allowed {
 		return err // the items stay pending for the briefing

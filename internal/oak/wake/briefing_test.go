@@ -58,7 +58,7 @@ func (h *harness) previousBriefing(t *testing.T, at time.Time) {
 }
 
 func TestBriefingSkipsWithoutMaterialAndKeepsTheSlot(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	ctx := context.Background()
 	h.previousBriefing(t, h.now.Add(-20*time.Hour))
 	// Facts that take effect later in the week are context, never material.
@@ -80,7 +80,7 @@ func TestBriefingSkipsWithoutMaterialAndKeepsTheSlot(t *testing.T) {
 }
 
 func TestBriefingCarriesCommitmentsMemoryAndNotes(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	ctx := context.Background()
 	h.previousBriefing(t, h.now.Add(-20*time.Hour))
 	h.commit(t, "交房租", h.now.Add(6*time.Hour), "")
@@ -122,7 +122,7 @@ func TestBriefingCarriesCommitmentsMemoryAndNotes(t *testing.T) {
 }
 
 func TestBriefingFactTakingEffectTodayIsMaterial(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	h.previousBriefing(t, h.now.Add(-20*time.Hour))
 	// Valid since 08:00 today, an hour before the briefing.
 	h.fact(t, "today", "今天开始每天跑步", h.now.Add(-21*time.Hour), h.now.Add(-time.Hour))
@@ -141,7 +141,7 @@ func TestBriefingFactTakingEffectTodayIsMaterial(t *testing.T) {
 // The night reflection's conclusion is Acorn's own bookkeeping; it stays in
 // the Thoughts thread.
 func TestBriefingLeavesTheNightReflectionOut(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	ctx := context.Background()
 	if err := h.data.ClaimRoutine(ctx, "night", "2026-10-05", h.now.Add(-5*time.Hour)); err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestBriefingLeavesTheNightReflectionOut(t *testing.T) {
 }
 
 func TestTicksReadTheBriefingTimeTheOwnerSavedLast(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 9 * time.Hour})
 	ctx := context.Background()
 	h.at(8, 30)
 	h.tick(t)

@@ -15,7 +15,6 @@ import (
 
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/store"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -54,7 +53,7 @@ func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.Too
 	}
 	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{
 		Service: client, Files: db, FollowUps: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
-		Settings: settings.Fixed(core.Settings{Location: time.UTC}), Clock: func() time.Time { return followUpNow },
+		Settings: fixedRunSettings{Location: time.UTC}, Clock: func() time.Time { return followUpNow },
 		MaxOutputBytes: 4096, MaxSendBytes: maxSend,
 	})
 	if err != nil {

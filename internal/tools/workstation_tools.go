@@ -42,7 +42,7 @@ type WorkstationToolsConfig struct {
 	Files          core.ThreadFiles
 	FollowUps      domain.FollowUpStore
 	Context        core.ToolCallContextBridge
-	Settings       core.SettingsReader
+	Settings       core.RunSettingsReader
 	Clock          func() time.Time
 	MaxOutputBytes int
 	MaxSendBytes   int64

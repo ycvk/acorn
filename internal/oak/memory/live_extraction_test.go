@@ -87,7 +87,7 @@ func TestMemoryLiveExtractionLeavesTasksToTheirConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock := time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)
-	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: model, ModelName: provider.Model, Embedder: embed, Index: index, Count: counter.CountText, Clock: func() time.Time { return clock }, Settings: settings.Fixed(core.Settings{Location: time.UTC})})
+	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: model, ModelName: provider.Model, Embedder: embed, Index: index, Count: counter.CountText, Clock: func() time.Time { return clock }, Settings: settings.Fixed(domain.Settings{Location: time.UTC})})
 	if err != nil {
 		t.Fatal(err)
 	}

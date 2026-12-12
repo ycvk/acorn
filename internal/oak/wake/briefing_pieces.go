@@ -27,7 +27,7 @@ const (
 // it starts the pieces about the briefing's focus, once, and pushes the
 // briefing, once, when those pieces have ended or pieceWait has passed, and
 // not before the owner's briefing time.
-func (s *Scheduler) advanceBriefings(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) advanceBriefings(ctx context.Context, now time.Time, settings domain.Settings) error {
 	open, err := s.cfg.News.OpenBriefings(ctx, now.Add(-domain.NewsRetention))
 	if err != nil {
 		return err
@@ -85,7 +85,7 @@ func (s *Scheduler) startPieces(ctx context.Context, briefing domain.OpenBriefin
 // claimPush reports whether this tick is to push a briefing: the owner's
 // briefing time has come, none of its pieces is still being written or
 // pieceWait has passed since it finished, and this call claimed the push.
-func (s *Scheduler) claimPush(ctx context.Context, briefing domain.OpenBriefing, now time.Time, settings core.Settings) (bool, error) {
+func (s *Scheduler) claimPush(ctx context.Context, briefing domain.OpenBriefing, now time.Time, settings domain.Settings) (bool, error) {
 	at, err := briefingTime(briefing.Slot, settings)
 	if err != nil {
 		return false, err
@@ -108,7 +108,7 @@ func (s *Scheduler) claimPush(ctx context.Context, briefing domain.OpenBriefing,
 }
 
 // briefingTime is the owner's briefing time on the day of a briefing's slot.
-func briefingTime(slot string, settings core.Settings) (time.Time, error) {
+func briefingTime(slot string, settings domain.Settings) (time.Time, error) {
 	day, err := time.ParseInLocation("2006-01-02", slot, settings.Location)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("briefing slot %q: %w", slot, err)

@@ -9,6 +9,7 @@ import (
 	"github.com/ycvk/acorn/internal/config"
 	"github.com/ycvk/acorn/internal/core"
 	mcpprovider "github.com/ycvk/acorn/internal/mcp"
+	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/knowledge"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/news"
@@ -47,7 +48,7 @@ type containerRuntimeDeps struct {
 
 // buildNotifier returns the notification sender, or nil and the reason
 // notifications are off.
-func buildNotifier(db *store.Store, owner core.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
+func buildNotifier(db *store.Store, owner domain.SettingsReader, options buildOptions) (*notify.Sender, string, error) {
 	if options.pusher == nil {
 		return nil, "no notification outlet", nil
 	}

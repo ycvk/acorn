@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/components/embedding"
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -33,7 +32,7 @@ type Config struct {
 	Clock     func() time.Time
 	// Settings gives the owner's time zone and the memory and autonomous
 	// token budgets at each call.
-	Settings core.SettingsReader
+	Settings domain.SettingsReader
 	// Owner says how extracted facts refer to the owner; an unnamed owner
 	// is "owner".
 	Owner OwnerReader

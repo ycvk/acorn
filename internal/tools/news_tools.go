@@ -171,7 +171,7 @@ func buildNewsSearchTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				return NewsSearchOutput{}, fmt.Errorf("news_search: %w", err)
 			}
 			out := NewsSearchOutput{Stories: make([]NewsStoryOutput, 0, len(stories))}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return NewsSearchOutput{}, fmt.Errorf("news_search: %w", err)
 			}
@@ -232,7 +232,7 @@ func buildNewsSourceTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			default:
 				return WatchOutput{}, fmt.Errorf("news_source: action %q must be promote or stop", input.Action)
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return WatchOutput{}, fmt.Errorf("news_source: %w", err)
 			}
@@ -380,7 +380,7 @@ func listNewsSections(ctx context.Context, deps WatchToolDeps) (NewsSectionsOutp
 		return NewsSectionsOutput{}, fmt.Errorf("news_sections: %w", err)
 	}
 	out := NewsSectionsOutput{Sections: make([]NewsSectionOutput, 0, len(sections))}
-	loc, err := ownerLocation(ctx, deps.Settings)
+	loc, err := ownerZone(ctx, deps.Settings)
 	if err != nil {
 		return NewsSectionsOutput{}, fmt.Errorf("news_sections: %w", err)
 	}

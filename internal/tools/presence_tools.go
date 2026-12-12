@@ -9,15 +9,12 @@ import (
 	"time"
 
 	einotool "github.com/cloudwego/eino/components/tool"
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/presence"
 )
 
-const localTimeLayout = "2006-01-02 Mon 15:04"
-
-// ownerLocation reads the owner's time zone as it is now.
-func ownerLocation(ctx context.Context, settings core.SettingsReader) (*time.Location, error) {
+// ownerZone reads the owner's time zone as it is now.
+func ownerZone(ctx context.Context, settings domain.SettingsReader) (*time.Location, error) {
 	current, err := settings.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -54,7 +51,7 @@ func buildScheduleWakeTool(deps PresenceToolDeps) (einotool.BaseTool, error) {
 				return ScheduleWakeOutput{}, errors.New("schedule_wake: no current conversation to wake in")
 			}
 			now := deps.Clock()
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return ScheduleWakeOutput{}, fmt.Errorf("schedule_wake: %w", err)
 			}
@@ -86,10 +83,10 @@ func resolveWakeTime(input ScheduleWakeInput, now time.Time, loc *time.Location)
 	if at != "" && in != "" {
 		return time.Time{}, errors.New("give either at or in, not both")
 	}
-	var schedule *presence.CronSchedule
+	var schedule *cron.CronSchedule
 	if recurrence != "" {
 		var err error
-		if schedule, err = presence.ParseCron(recurrence); err != nil {
+		if schedule, err = cron.ParseCron(recurrence); err != nil {
 			return time.Time{}, fmt.Errorf("recurrence: %w", err)
 		}
 	}

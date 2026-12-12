@@ -37,7 +37,7 @@ func (h *harness) focusBriefing(t *testing.T, finished time.Time) {
 // A briefing that starts early has its focus written about at once, and is
 // pushed once when the owner's time has come and no piece is being written.
 func TestABriefingIsPushedOnceItsPiecesEndAndItsTimeHasCome(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{At: 9 * time.Hour})
 	h.at(8, 56)
 	h.focusBriefing(t, h.now.Add(-30*time.Second))
 	notifier := &fakeNotifier{}
@@ -73,7 +73,7 @@ func TestABriefingIsPushedOnceItsPiecesEndAndItsTimeHasCome(t *testing.T) {
 
 // A piece that takes longer than pieceWait does not hold the push back.
 func TestABriefingIsPushedWhenAPieceTakesTooLong(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{At: 9 * time.Hour})
 	h.at(9, 2)
 	finished := h.now
 	h.focusBriefing(t, finished)
@@ -98,7 +98,7 @@ func TestABriefingIsPushedWhenAPieceTakesTooLong(t *testing.T) {
 // goes without a piece; any other failure to start one is reported, and
 // neither is tried again.
 func TestAStoryWhosePieceCannotStartGoesWithout(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{At: 9 * time.Hour})
 	h.at(9, 2)
 	h.focusBriefing(t, h.now)
 	h.runs.pieceFail = map[int64]error{1: fmt.Errorf("%w: thread_story", core.ErrThreadBusy)}
@@ -107,7 +107,7 @@ func TestAStoryWhosePieceCannotStartGoesWithout(t *testing.T) {
 		t.Fatalf("pieces started = %v", h.runs.pieces)
 	}
 
-	other := newHarnessWith(t, 20, core.DailyTime{At: 9 * time.Hour})
+	other := newHarnessWith(t, 20, domain.DailyTime{At: 9 * time.Hour})
 	other.at(9, 2)
 	other.focusBriefing(t, other.now)
 	other.runs.pieceFail = map[int64]error{1: errors.New("execution not ready")}
@@ -124,7 +124,7 @@ func TestAStoryWhosePieceCannotStartGoesWithout(t *testing.T) {
 
 // A briefing found long after it finished is pushed without pieces.
 func TestAnOldBriefingGetsNoPieces(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{At: 9 * time.Hour})
 	h.at(22, 0)
 	h.focusBriefing(t, h.now.Add(-pieceWindow-time.Minute))
 	notifier := &fakeNotifier{}
@@ -137,7 +137,7 @@ func TestAnOldBriefingGetsNoPieces(t *testing.T) {
 
 // The briefing starts briefingLead before the owner's time.
 func TestTheBriefingStartsBeforeTheOwnersTime(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 9 * time.Hour})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 9 * time.Hour})
 	h.commit(t, "today", time.Date(2026, 10, 5, 18, 0, 0, 0, h.settings.Location), "")
 	h.at(8, 54)
 	h.tick(t)
@@ -150,7 +150,7 @@ func TestTheBriefingStartsBeforeTheOwnersTime(t *testing.T) {
 		t.Fatalf("briefing at 08:55 = %v", h.runs.starts)
 	}
 
-	midnight := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 2 * time.Minute})
+	midnight := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 2 * time.Minute})
 	midnight.commit(t, "today", time.Date(2026, 10, 5, 18, 0, 0, 0, midnight.settings.Location), "")
 	midnight.at(0, 0)
 	midnight.tick(t)

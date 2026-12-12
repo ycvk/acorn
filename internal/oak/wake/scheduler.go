@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/cron"
 	"github.com/ycvk/acorn/internal/oak/domain"
-	"github.com/ycvk/acorn/internal/oak/presence"
 	"github.com/ycvk/acorn/internal/oak/watch"
 )
 
@@ -75,7 +75,7 @@ type Config struct {
 	Clock       func() time.Time
 	// Settings gives each tick the owner's time zone, the times of the
 	// briefing and the reflections, and the wake budget.
-	Settings core.SettingsReader
+	Settings domain.SettingsReader
 	// Backups reports when the newest backup snapshot was taken, for the
 	// briefing's health check; nil when backups are off.
 	Backups  func() (time.Time, error)
@@ -272,7 +272,7 @@ func (s *Scheduler) tickMain(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (s *Scheduler) wake(ctx context.Context, item domain.Commitment, now time.Time, settings core.Settings) error {
+func (s *Scheduler) wake(ctx context.Context, item domain.Commitment, now time.Time, settings domain.Settings) error {
 	allowed, done, err := s.withinBudget(ctx, fmt.Sprintf("commitment #%d", item.ID), now, settings)
 	if err != nil || !allowed {
 		return err
@@ -280,7 +280,7 @@ func (s *Scheduler) wake(ctx context.Context, item domain.Commitment, now time.T
 	defer done()
 	var next time.Time
 	if strings.TrimSpace(item.Recurrence) != "" {
-		schedule, err := presence.ParseCron(item.Recurrence)
+		schedule, err := cron.ParseCron(item.Recurrence)
 		if err != nil {
 			return fmt.Errorf("recurrence: %w", err)
 		}
@@ -342,7 +342,7 @@ func (s *Scheduler) linkedConcern(ctx context.Context, id string) (*domain.Memor
 // withinBudget reports whether one more autonomous wake fits today's budget.
 // When it does, the budget stays held until the caller calls done, once it
 // recorded the wake's wake.fired event or gave up starting it.
-func (s *Scheduler) withinBudget(ctx context.Context, subject string, now time.Time, settings core.Settings) (allowed bool, done func(), err error) {
+func (s *Scheduler) withinBudget(ctx context.Context, subject string, now time.Time, settings domain.Settings) (allowed bool, done func(), err error) {
 	s.budget.Lock()
 	allowed, err = s.budgetLeft(ctx, subject, now, settings)
 	if err != nil || !allowed {
@@ -352,7 +352,7 @@ func (s *Scheduler) withinBudget(ctx context.Context, subject string, now time.T
 	return true, s.budget.Unlock, nil
 }
 
-func (s *Scheduler) budgetLeft(ctx context.Context, subject string, now time.Time, settings core.Settings) (bool, error) {
+func (s *Scheduler) budgetLeft(ctx context.Context, subject string, now time.Time, settings domain.Settings) (bool, error) {
 	local := now.In(settings.Location)
 	midnight := core.Midnight(local, settings.Location)
 	count, err := s.cfg.Store.CountWakesSince(ctx, midnight)

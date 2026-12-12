@@ -79,7 +79,7 @@ type Config struct {
 	Pages     PageReader
 	Count     func(context.Context, string) (int, error)
 	Clock     func() time.Time
-	Settings  core.SettingsReader
+	Settings  domain.SettingsReader
 	Ready     func() error
 }
 
@@ -184,7 +184,7 @@ func ignoreLost(err error) error {
 	return err
 }
 
-func (p *Processor) sort(ctx context.Context, batch domain.NewsBatch, now time.Time, settings core.Settings) error {
+func (p *Processor) sort(ctx context.Context, batch domain.NewsBatch, now time.Time, settings domain.Settings) error {
 	// Every section is offered: an issue can carry news for any of them.
 	sections, err := p.cfg.Store.ListNewsSections(ctx)
 	if err != nil {
@@ -273,7 +273,7 @@ func oneLine(s string) string {
 }
 
 // generate calls the model within the news budget and records what it used.
-func (p *Processor) generate(ctx context.Context, input string, settings core.Settings) (string, error) {
+func (p *Processor) generate(ctx context.Context, input string, settings domain.Settings) (string, error) {
 	n, err := p.cfg.Count(ctx, sortInstruction+"\n"+input)
 	if err != nil {
 		return "", err

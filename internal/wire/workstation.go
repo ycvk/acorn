@@ -26,7 +26,7 @@ type workstationStore interface {
 // buildWorkstationTools connects the shell, job, follow_up, files and
 // send_file tools to the configured workstation, or disables them with the
 // reason when none is configured.
-func buildWorkstationTools(cfg *config.Config, client *workstation.Client, db workstationStore, bridge core.ToolCallContextBridge, settings core.SettingsReader, clock func() time.Time) tools.WorkstationToolsConfig {
+func buildWorkstationTools(cfg *config.Config, client *workstation.Client, db workstationStore, bridge core.ToolCallContextBridge, settings core.RunSettingsReader, clock func() time.Time) tools.WorkstationToolsConfig {
 	out := tools.WorkstationToolsConfig{
 		Files:          db,
 		FollowUps:      db,

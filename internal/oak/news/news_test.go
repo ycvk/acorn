@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/store"
@@ -60,10 +59,10 @@ type fixture struct {
 	proc     *Processor
 	clock    time.Time
 	ids      map[string]int64
-	settings core.Settings
+	settings domain.Settings
 }
 
-func (f *fixture) Settings(context.Context) (core.Settings, error) { return f.settings, nil }
+func (f *fixture) Settings(context.Context) (domain.Settings, error) { return f.settings, nil }
 
 func newFixture(t *testing.T, dailyTokens int) *fixture {
 	t.Helper()
@@ -76,7 +75,7 @@ func newFixture(t *testing.T, dailyTokens int) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{store: db, model: &scriptedModel{}, clock: testNow, ids: map[string]int64{}, settings: core.Settings{Location: loc, NewsDailyTokens: dailyTokens}}
+	f := &fixture{store: db, model: &scriptedModel{}, clock: testNow, ids: map[string]int64{}, settings: domain.Settings{Location: loc, NewsDailyTokens: dailyTokens}}
 	f.proc, err = New(Config{
 		Store: db, Model: f.model, ModelName: "test-model",
 		Pages: fixedPages{"https://daily.test/2026-10-22": "## 1. DeepSeek 开源推理框架 ★★★★★\n链接 https://a.test/deepseek\n## 2. 停火谈判进入第二轮 ★★★"},

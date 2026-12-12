@@ -234,7 +234,7 @@ func story(id int64, section, title string, score int, first time.Time, developm
 }
 
 func TestBriefingOffersSortedStoriesBySection(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	ctx := context.Background()
 	// On 2026-10-28 the briefing copied the action line of the day before
 	// from its previous briefing; only the news and the focus are carried.
@@ -322,7 +322,7 @@ func TestBriefingOffersSortedStoriesBySection(t *testing.T) {
 }
 
 func TestBriefingGoesOnWhenNewsFails(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	h.section(t, "国际", 1, "")
 	down := h.newsWatch(t, "BBC", "国际", domain.WatchActive)
 	item := h.pendingItem(down, "found-earlier")
@@ -348,7 +348,7 @@ func TestBriefingGoesOnWhenNewsFails(t *testing.T) {
 }
 
 func TestBriefingWithoutStoriesOrOtherMaterialIsSkipped(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	h.section(t, "国际", 1, "")
 	h.newsWatch(t, "BBC", "国际", domain.WatchActive)
 	if err := h.sched.Tick(context.Background()); err != nil {
@@ -360,7 +360,7 @@ func TestBriefingWithoutStoriesOrOtherMaterialIsSkipped(t *testing.T) {
 }
 
 func TestBriefingTakesTheWatchesInTurns(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
 	busy := h.watch(t, "busy", domain.WatchModeDigest)
 	var titles []string
 	for i := range 120 {

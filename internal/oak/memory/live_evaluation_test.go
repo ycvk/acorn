@@ -139,7 +139,7 @@ func TestMemoryLiveEvaluation(t *testing.T) {
 	}
 	stage := "ingestion"
 	var providerCalls []evalProviderCall
-	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: measuredEvaluationModel{inner: model, stage: &stage, calls: &providerCalls}, ModelName: provider.Model, Embedder: measuredEvaluationEmbedding{inner: embed, stage: &stage, calls: &providerCalls}, Index: index, Count: counter.CountText, Clock: func() time.Time { return clock }, Settings: settings.Fixed(core.Settings{Location: time.UTC})})
+	engine, err := memory.New(memory.Config{Store: db, Owner: db, Model: measuredEvaluationModel{inner: model, stage: &stage, calls: &providerCalls}, ModelName: provider.Model, Embedder: measuredEvaluationEmbedding{inner: embed, stage: &stage, calls: &providerCalls}, Index: index, Count: counter.CountText, Clock: func() time.Time { return clock }, Settings: settings.Fixed(domain.Settings{Location: time.UTC})})
 	if err != nil {
 		t.Fatal(err)
 	}

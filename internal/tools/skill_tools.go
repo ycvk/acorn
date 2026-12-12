@@ -29,12 +29,23 @@ type SkillPackageReader interface {
 
 // SkillToolDeps are what the skill tools need. Without Packages, skill_inspect
 // is disabled for PackagesDisabledReason.
+const localTimeLayout = "2006-01-02 Mon 15:04"
+
+// ownerLocation reads the owner's time zone as it is now.
+func ownerLocation(ctx context.Context, settings core.RunSettingsReader) (*time.Location, error) {
+	current, err := settings.RunSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return current.Location, nil
+}
+
 type SkillToolDeps struct {
 	Library                SkillLibrary
 	Packages               SkillPackageReader
 	PackagesDisabledReason string
 	Context                core.ToolCallContextBridge
-	Settings               core.SettingsReader
+	Settings               core.RunSettingsReader
 }
 
 // SkillWriteInput is the input of skill_write.

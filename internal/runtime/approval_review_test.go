@@ -134,7 +134,7 @@ func gateTool(t *testing.T, name string, ran *[]string, job func(string, *workst
 		Files:          struct{ threadFiles }{},
 		FollowUps:      struct{ domain.FollowUpStore }{},
 		Context:        artifactToolBridge{},
-		Settings:       struct{ core.SettingsReader }{},
+		Settings:       struct{ core.RunSettingsReader }{},
 		Clock:          time.Now,
 		MaxOutputBytes: 1 << 16,
 		MaxSendBytes:   1 << 20,

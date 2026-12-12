@@ -28,7 +28,7 @@ type KnowledgeVault interface {
 type KnowledgeToolDeps struct {
 	Vault    KnowledgeVault
 	Context  core.ToolCallContextBridge
-	Settings core.SettingsReader
+	Settings domain.SettingsReader
 }
 
 const (
@@ -105,7 +105,7 @@ func buildKnowledgeWriteTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) 
 	return inferLocalTool("knowledge_write",
 		"Create a note in the knowledge base, or replace a note's whole body. Every write is kept as a new revision.",
 		func(ctx context.Context, input KnowledgeWriteInput) (KnowledgeWriteOutput, error) {
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeWriteOutput{}, fmt.Errorf("knowledge_write: %w", err)
 			}
@@ -128,7 +128,7 @@ func buildKnowledgeEditTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
 	return inferLocalTool("knowledge_edit",
 		"Change parts of an existing note by replacing pieces of its body. Use it to add to or correct a note without rewriting it.",
 		func(ctx context.Context, input KnowledgeEditInput) (KnowledgeWriteOutput, error) {
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeWriteOutput{}, fmt.Errorf("knowledge_edit: %w", err)
 			}
@@ -147,7 +147,7 @@ func buildKnowledgeReadTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return KnowledgeReadOutput{}, fmt.Errorf("knowledge_read: %w", err)
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeReadOutput{}, fmt.Errorf("knowledge_read: %w", err)
 			}
@@ -179,7 +179,7 @@ func buildKnowledgeSearchTool(deps KnowledgeToolDeps) (einotool.BaseTool, error)
 			if err != nil {
 				return KnowledgeHitsOutput{}, fmt.Errorf("knowledge_search: %w", err)
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeHitsOutput{}, fmt.Errorf("knowledge_search: %w", err)
 			}
@@ -199,7 +199,7 @@ func buildKnowledgeListTool(deps KnowledgeToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return KnowledgeHitsOutput{}, fmt.Errorf("knowledge_list: %w", err)
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return KnowledgeHitsOutput{}, fmt.Errorf("knowledge_list: %w", err)
 			}

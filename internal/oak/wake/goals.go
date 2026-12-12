@@ -19,7 +19,7 @@ const (
 
 // continueGoals starts the next run of each active goal whose conversation
 // is idle, and ends the goals whose runs ran out or whose last run failed.
-func (s *Scheduler) continueGoals(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) continueGoals(ctx context.Context, now time.Time, settings domain.Settings) error {
 	goals, err := s.cfg.Goals.ActiveGoals(ctx)
 	if err != nil {
 		return fmt.Errorf("list goals: %w", err)
@@ -36,7 +36,7 @@ func (s *Scheduler) continueGoals(ctx context.Context, now time.Time, settings c
 // continueGoal waits while the conversation has a run going, an owner
 // message waiting or a follow-up waiting. A run that Acorn stopped by
 // restarting is no failure of the goal.
-func (s *Scheduler) continueGoal(ctx context.Context, g domain.Goal, now time.Time, settings core.Settings) error {
+func (s *Scheduler) continueGoal(ctx context.Context, g domain.Goal, now time.Time, settings domain.Settings) error {
 	latest, err := s.cfg.RunRecords.LoadLatestRunForSession(ctx, g.SessionID)
 	if err != nil {
 		return err

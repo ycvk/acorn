@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/workstation"
 )
@@ -22,7 +21,7 @@ type Workstation interface {
 // checkFollowUps wakes the agent for each waiting follow-up whose condition
 // holds or whose deadline passed, once its conversation is idle and the wake
 // fits the day's budget.
-func (s *Scheduler) checkFollowUps(ctx context.Context, now time.Time, settings core.Settings) error {
+func (s *Scheduler) checkFollowUps(ctx context.Context, now time.Time, settings domain.Settings) error {
 	if err := s.cfg.FollowUps.RecoverFollowUpClaims(ctx, now); err != nil {
 		return fmt.Errorf("recover follow-up claims: %w", err)
 	}
@@ -39,7 +38,7 @@ func (s *Scheduler) checkFollowUps(ctx context.Context, now time.Time, settings 
 	return errors.Join(errs...)
 }
 
-func (s *Scheduler) followUp(ctx context.Context, f domain.FollowUp, now time.Time, settings core.Settings) error {
+func (s *Scheduler) followUp(ctx context.Context, f domain.FollowUp, now time.Time, settings domain.Settings) error {
 	reason, err := s.followUpReason(ctx, f, now, settings)
 	if err != nil || reason == "" {
 		return err
@@ -76,7 +75,7 @@ func (s *Scheduler) followUp(ctx context.Context, f domain.FollowUp, now time.Ti
 // followUpReason says what happened once the follow-up should wake the
 // agent, and is empty while it waits. Past the deadline it wakes the agent
 // with how things stand, also when checking failed.
-func (s *Scheduler) followUpReason(ctx context.Context, f domain.FollowUp, now time.Time, settings core.Settings) (string, error) {
+func (s *Scheduler) followUpReason(ctx context.Context, f domain.FollowUp, now time.Time, settings domain.Settings) (string, error) {
 	if s.cfg.Workstation == nil {
 		if now.Before(f.DeadlineAt) {
 			return "", nil

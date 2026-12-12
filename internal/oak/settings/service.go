@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 // UsageReader reads what the daily budgets have used since a time.
@@ -23,12 +24,12 @@ type UsageReader interface {
 // Service reads and saves the owner's settings. It reads the store every
 // time, so a save from another process applies at the next read.
 type Service struct {
-	store core.SettingsStore
+	store domain.SettingsStore
 	usage UsageReader
 	clock func() time.Time
 }
 
-func NewService(store core.SettingsStore, usage UsageReader, clock func() time.Time) (*Service, error) {
+func NewService(store domain.SettingsStore, usage UsageReader, clock func() time.Time) (*Service, error) {
 	if store == nil || usage == nil || clock == nil {
 		return nil, errors.New("settings service: store, usage and clock are required")
 	}
@@ -36,12 +37,21 @@ func NewService(store core.SettingsStore, usage UsageReader, clock func() time.T
 }
 
 // Settings returns the settings as they apply now.
-func (s *Service) Settings(ctx context.Context) (core.Settings, error) {
+func (s *Service) Settings(ctx context.Context) (domain.Settings, error) {
 	values, _, err := s.values(ctx)
 	if err != nil {
-		return core.Settings{}, err
+		return domain.Settings{}, err
 	}
 	return values.resolve()
+}
+
+// RunSettings returns the time zone and approval rules as they apply now.
+func (s *Service) RunSettings(ctx context.Context) (core.RunSettings, error) {
+	current, err := s.Settings(ctx)
+	if err != nil {
+		return core.RunSettings{}, err
+	}
+	return core.RunSettings{Location: current.Location, Approval: current.Approval}, nil
 }
 
 // Current is the settings as the App and the CLI show them. Customized lists
@@ -90,7 +100,7 @@ type Change struct {
 // puts back in line today's work it deferred to tomorrow.
 func (s *Service) Save(ctx context.Context, change Change) (Current, error) {
 	if len(change.Set) == 0 && len(change.Reset) == 0 {
-		return Current{}, fmt.Errorf("%w: nothing to save", core.ErrSettingInvalid)
+		return Current{}, fmt.Errorf("%w: nothing to save", domain.ErrSettingInvalid)
 	}
 	old, _, err := s.values(ctx)
 	if err != nil {
@@ -99,7 +109,7 @@ func (s *Service) Save(ctx context.Context, change Change) (Current, error) {
 	now := s.clock()
 	// decode replaces a setting's value without writing into old's slices.
 	next := old
-	stored := core.SettingsChange{At: now}
+	stored := domain.SettingsChange{At: now}
 	var errs []error
 	for _, key := range slices.Sorted(maps.Keys(change.Set)) {
 		f, err := fieldFor(key)
@@ -108,7 +118,7 @@ func (s *Service) Save(ctx context.Context, change Change) (Current, error) {
 			continue
 		}
 		if slices.Contains(change.Reset, key) {
-			errs = append(errs, fmt.Errorf("%w: %s is both set and reset", core.ErrSettingInvalid, key))
+			errs = append(errs, fmt.Errorf("%w: %s is both set and reset", domain.ErrSettingInvalid, key))
 			continue
 		}
 		if err := decode(f, &next, change.Set[key]); err != nil {
@@ -119,7 +129,7 @@ func (s *Service) Save(ctx context.Context, change Change) (Current, error) {
 		if err != nil {
 			return Current{}, fmt.Errorf("encode %s: %w", key, err)
 		}
-		stored.Save = append(stored.Save, core.StoredSetting{Key: key, Value: string(value), UpdatedAt: now})
+		stored.Save = append(stored.Save, domain.StoredSetting{Key: key, Value: string(value), UpdatedAt: now})
 	}
 	base := defaults()
 	for _, key := range change.Reset {
@@ -160,7 +170,7 @@ func Parse(key string, args []string) (json.RawMessage, error) {
 	switch f.kind {
 	case kindText:
 		if len(args) != 1 {
-			return nil, fmt.Errorf("%w: %s takes one value", core.ErrSettingInvalid, key)
+			return nil, fmt.Errorf("%w: %s takes one value", domain.ErrSettingInvalid, key)
 		}
 		value = args[0]
 	case kindList:
@@ -172,15 +182,15 @@ func Parse(key string, args []string) (json.RawMessage, error) {
 		case 2:
 			value = Window{Start: args[0], End: args[1]}
 		default:
-			return nil, fmt.Errorf("%w: %s takes a start and an end, or nothing to turn it off", core.ErrSettingInvalid, key)
+			return nil, fmt.Errorf("%w: %s takes a start and an end, or nothing to turn it off", domain.ErrSettingInvalid, key)
 		}
 	case kindCount:
 		if len(args) != 1 {
-			return nil, fmt.Errorf("%w: %s takes one whole number", core.ErrSettingInvalid, key)
+			return nil, fmt.Errorf("%w: %s takes one whole number", domain.ErrSettingInvalid, key)
 		}
 		n, err := strconv.Atoi(args[0])
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s takes one whole number, got %q", core.ErrSettingInvalid, key, args[0])
+			return nil, fmt.Errorf("%w: %s takes one whole number, got %q", domain.ErrSettingInvalid, key, args[0])
 		}
 		value = n
 	}
@@ -203,7 +213,7 @@ func (s *Service) values(ctx context.Context) (Values, []string, error) {
 	}
 	customized := make([]string, 0, len(stored))
 	for _, f := range fields {
-		if slices.ContainsFunc(stored, func(s core.StoredSetting) bool { return s.Key == f.key }) {
+		if slices.ContainsFunc(stored, func(s domain.StoredSetting) bool { return s.Key == f.key }) {
 			customized = append(customized, f.key)
 		}
 	}

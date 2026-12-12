@@ -17,7 +17,7 @@ import (
 func TestThePortraitIsQueuedOnceADayAtTheNightTime(t *testing.T) {
 	h := newHarness(t, 20)
 	local := h.now.In(h.settings.Location)
-	h.settings.Night = core.DailyTime{At: time.Duration(local.Hour()+1) * time.Hour}
+	h.settings.Night = domain.DailyTime{At: time.Duration(local.Hour()+1) * time.Hour}
 	queued := func() []string {
 		t.Helper()
 		jobs, err := h.data.ReadyMemoryJobs(context.Background(), h.now, domain.PortraitOperation, 10)
@@ -250,7 +250,7 @@ func TestWanderReleasesItsSlotWhenTheConversationIsGone(t *testing.T) {
 
 func TestNightRunsInThoughtsAndWanderInTheConcernsConversation(t *testing.T) {
 	h := newHarness(t, 20)
-	h.settings.Night, h.settings.Wander = core.DailyTime{Enabled: true, At: 3 * time.Hour}, []time.Duration{10 * time.Hour, 15 * time.Hour}
+	h.settings.Night, h.settings.Wander = domain.DailyTime{Enabled: true, At: 3 * time.Hour}, []time.Duration{10 * time.Hour, 15 * time.Hour}
 	oldThought(t, h)
 	for range 2 {
 		if err := h.sched.Tick(context.Background()); err != nil {
@@ -283,7 +283,7 @@ func TestNightRunsInThoughtsAndWanderInTheConcernsConversation(t *testing.T) {
 
 func TestEmptyNightKeepsItsSlot(t *testing.T) {
 	h := newHarness(t, 20)
-	h.settings.Night = core.DailyTime{Enabled: true, At: 0}
+	h.settings.Night = domain.DailyTime{Enabled: true, At: 0}
 	if err := h.sched.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -297,8 +297,8 @@ func TestEmptyNightKeepsItsSlot(t *testing.T) {
 }
 
 func TestTokenBudgetDefersCommitmentSkipsNightAndAllowsBriefing(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{Enabled: true, At: 0})
-	h.settings.Night = core.DailyTime{Enabled: true, At: 0}
+	h := newHarnessWith(t, 20, domain.DailyTime{Enabled: true, At: 0})
+	h.settings.Night = domain.DailyTime{Enabled: true, At: 0}
 	h.settings.WakeDailyTokens = 100
 	h.store.tokens = 150
 	h.store.usageAt = h.now
@@ -348,7 +348,7 @@ func TestRoutinePreparationFailureReleasesClaim(t *testing.T) {
 
 func TestRoutineConcurrentTicksStartOnce(t *testing.T) {
 	h := newHarness(t, 20)
-	h.settings.Night = core.DailyTime{Enabled: true, At: 0}
+	h.settings.Night = domain.DailyTime{Enabled: true, At: 0}
 	oldThought(t, h)
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
@@ -368,7 +368,7 @@ func TestRoutineConcurrentTicksStartOnce(t *testing.T) {
 }
 
 func TestZeroTokenBudgetAllowsAutonomousWake(t *testing.T) {
-	h := newHarnessWith(t, 20, core.DailyTime{})
+	h := newHarnessWith(t, 20, domain.DailyTime{})
 	h.settings.WakeDailyTokens = 0
 	h.store.tokens = 10000000
 	h.store.usageAt = h.now
@@ -383,7 +383,7 @@ func TestZeroTokenBudgetAllowsAutonomousWake(t *testing.T) {
 
 func TestNightListsSkillsTheAgentWroteOrLoaded(t *testing.T) {
 	h := newHarness(t, 20)
-	h.settings.Night = core.DailyTime{Enabled: true, At: 0}
+	h.settings.Night = domain.DailyTime{Enabled: true, At: 0}
 	// Tool call events carry the wall clock time.
 	h.now = time.Now().UTC().Add(time.Minute)
 	ctx := context.Background()
@@ -438,7 +438,7 @@ func TestNightReviewsNewsSourcesOnSundayAndAfterATrialWeek(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, 20)
-			h.settings.Night = core.DailyTime{Enabled: true, At: 0}
+			h.settings.Night = domain.DailyTime{Enabled: true, At: 0}
 			h.now = tc.now
 			h.news.stats = tc.stats
 			if tc.reactions {

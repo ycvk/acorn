@@ -41,7 +41,7 @@ func (f *RunnerFactory) New(ctx context.Context, req RunnerBuildRequest) (*Activ
 	if err != nil {
 		return nil, err
 	}
-	settings, err := f.deps.Settings.Settings(ctx)
+	settings, err := f.deps.Settings.RunSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ type runCapabilities struct {
 	skillDir string
 }
 
-func (f *RunnerFactory) newAgentRunner(ctx context.Context, req RunnerBuildRequest, chatModel einomodel.AgenticModel, capabilities *runCapabilities, settings core.Settings) (*ActiveRunner, error) {
+func (f *RunnerFactory) newAgentRunner(ctx context.Context, req RunnerBuildRequest, chatModel einomodel.AgenticModel, capabilities *runCapabilities, settings core.RunSettings) (*ActiveRunner, error) {
 	current, err := f.deps.Persona.Persona(ctx)
 	if err != nil {
 		return nil, err

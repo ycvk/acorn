@@ -37,7 +37,7 @@ type WatchToolDeps struct {
 	Checker  WatchChecker
 	Context  core.ToolCallContextBridge
 	Clock    func() time.Time
-	Settings core.SettingsReader
+	Settings domain.SettingsReader
 }
 
 const defaultWatchEvery = time.Hour
@@ -126,7 +126,7 @@ func buildWatchCreateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			if err := deps.Checker.Validate(kind, target, selector); err != nil {
 				return WatchCreateOutput{}, fmt.Errorf("watch_create: %w", err)
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return WatchCreateOutput{}, fmt.Errorf("watch_create: %w", err)
 			}
@@ -197,7 +197,7 @@ func buildWatchUpdateTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 			if err != nil {
 				return WatchOutput{}, err
 			}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return WatchOutput{}, fmt.Errorf("watch_update: %w", err)
 			}
@@ -303,7 +303,7 @@ func buildWatchListTool(deps WatchToolDeps) (einotool.BaseTool, error) {
 				counts[item.WatchID]++
 			}
 			out := WatchListOutput{Watches: make([]WatchOutput, 0, len(watches))}
-			loc, err := ownerLocation(ctx, deps.Settings)
+			loc, err := ownerZone(ctx, deps.Settings)
 			if err != nil {
 				return WatchListOutput{}, fmt.Errorf("watch_list: %w", err)
 			}

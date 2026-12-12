@@ -9,23 +9,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
+	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 type memStore struct {
-	saved   map[string]core.StoredSetting
-	changes []core.SettingsChange
+	saved   map[string]domain.StoredSetting
+	changes []domain.SettingsChange
 }
 
-func (m *memStore) StoredSettings(context.Context) ([]core.StoredSetting, error) {
-	var out []core.StoredSetting
+func (m *memStore) StoredSettings(context.Context) ([]domain.StoredSetting, error) {
+	var out []domain.StoredSetting
 	for _, s := range m.saved {
 		out = append(out, s)
 	}
 	return out, nil
 }
 
-func (m *memStore) SaveSettings(_ context.Context, change core.SettingsChange) error {
+func (m *memStore) SaveSettings(_ context.Context, change domain.SettingsChange) error {
 	for _, s := range change.Save {
 		m.saved[s.Key] = s
 	}
@@ -46,7 +46,7 @@ func (noUsage) MemoryUsageSince(_ context.Context, _ time.Time, budget string) (
 
 func newService(t *testing.T) (*Service, *memStore) {
 	t.Helper()
-	store := &memStore{saved: map[string]core.StoredSetting{}}
+	store := &memStore{saved: map[string]domain.StoredSetting{}}
 	service, err := NewService(store, noUsage{}, func() time.Time { return time.Date(2026, 10, 22, 17, 0, 0, 0, time.UTC) })
 	if err != nil {
 		t.Fatal(err)
@@ -64,10 +64,10 @@ func set(pairs ...string) Change {
 
 func TestDefaultsMatchWhatTheStarterConfigOnceHad(t *testing.T) {
 	d := Defaults()
-	if d.Location.String() != "UTC" || d.Briefing != (core.DailyTime{Enabled: true, At: 8 * time.Hour}) || d.Night != (core.DailyTime{Enabled: true, At: 3 * time.Hour}) || len(d.Wander) != 0 {
+	if d.Location.String() != "UTC" || d.Briefing != (domain.DailyTime{Enabled: true, At: 8 * time.Hour}) || d.Night != (domain.DailyTime{Enabled: true, At: 3 * time.Hour}) || len(d.Wander) != 0 {
 		t.Fatalf("schedule defaults = %+v", d)
 	}
-	if d.QuietHours != (core.QuietHours{Start: 23 * time.Hour, End: 8 * time.Hour}) || d.MaxPushesPerHour != 6 {
+	if d.QuietHours != (domain.QuietHours{Start: 23 * time.Hour, End: 8 * time.Hour}) || d.MaxPushesPerHour != 6 {
 		t.Fatalf("notify defaults = %+v", d)
 	}
 	if d.WakeDailyLimit != 20 || d.WakeDailyTokens != 0 || d.MemoryDailyTokens != 100000 || d.NewsDailyTokens != 100000 {
@@ -109,7 +109,7 @@ func TestSaveChecksEverySettingAndSavesNoneOnAFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			service, store := newService(t)
 			_, err := service.Save(context.Background(), set(KeyNewsDailyTokens, `50000`, tc.key, tc.value))
-			if !errors.Is(err, core.ErrSettingInvalid) || !strings.Contains(err.Error(), tc.want) {
+			if !errors.Is(err, domain.ErrSettingInvalid) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Save = %v, want %q", err, tc.want)
 			}
 			if len(store.changes) != 0 {
@@ -121,7 +121,7 @@ func TestSaveChecksEverySettingAndSavesNoneOnAFailure(t *testing.T) {
 	if _, err := service.Save(context.Background(), set(KeyApprovalAllow, `["*"]`)); err != nil {
 		t.Fatalf("allow may match ask_operator: %v", err)
 	}
-	if _, err := service.Save(context.Background(), Change{}); !errors.Is(err, core.ErrSettingInvalid) {
+	if _, err := service.Save(context.Background(), Change{}); !errors.Is(err, domain.ErrSettingInvalid) {
 		t.Fatalf("an empty change = %v", err)
 	}
 	if _, err := service.Save(context.Background(), Change{Set: set(KeyBriefingAt, `"07:00"`).Set, Reset: []string{KeyBriefingAt}}); err == nil || !strings.Contains(err.Error(), "both set and reset") {
@@ -160,8 +160,8 @@ func TestSavedValuesAreTidiedAndReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Location.String() != "Asia/Singapore" || resolved.Briefing != (core.DailyTime{Enabled: true, At: 9 * time.Hour}) || resolved.Night.Enabled ||
-		!slices.Equal(resolved.Wander, []time.Duration{9*time.Hour + 30*time.Minute, 15 * time.Hour}) || resolved.QuietHours != (core.QuietHours{}) {
+	if resolved.Location.String() != "Asia/Singapore" || resolved.Briefing != (domain.DailyTime{Enabled: true, At: 9 * time.Hour}) || resolved.Night.Enabled ||
+		!slices.Equal(resolved.Wander, []time.Duration{9*time.Hour + 30*time.Minute, 15 * time.Hour}) || resolved.QuietHours != (domain.QuietHours{}) {
 		t.Fatalf("settings = %+v", resolved)
 	}
 	current, err = service.Save(ctx, Change{Reset: []string{KeyBriefingAt, KeyWanderAt}})
@@ -233,7 +233,7 @@ func TestParseReadsCommandLineValues(t *testing.T) {
 		{KeyNewsDailyTokens, []string{"lots"}},
 		{"owner.name", []string{"x"}},
 	} {
-		if _, err := Parse(tc.key, tc.args); !errors.Is(err, core.ErrSettingInvalid) {
+		if _, err := Parse(tc.key, tc.args); !errors.Is(err, domain.ErrSettingInvalid) {
 			t.Fatalf("Parse(%s, %q) = %v", tc.key, tc.args, err)
 		}
 	}

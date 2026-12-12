@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/memory"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -95,7 +94,7 @@ func TestMemoryCandidateIndexPreservesExactTopFive(t *testing.T) {
 			}
 			return 0
 		})
-		e, err := memory.New(memory.Config{Store: db, Owner: db, Model: capacityModel{}, ModelName: "unused", Embedder: capacityEmbedding(query), Index: index, Count: func(_ context.Context, s string) (int, error) { return len(s) / 2, nil }, Clock: time.Now, Settings: settings.Fixed(core.Settings{Location: time.UTC})})
+		e, err := memory.New(memory.Config{Store: db, Owner: db, Model: capacityModel{}, ModelName: "unused", Embedder: capacityEmbedding(query), Index: index, Count: func(_ context.Context, s string) (int, error) { return len(s) / 2, nil }, Clock: time.Now, Settings: settings.Fixed(domain.Settings{Location: time.UTC})})
 		if err != nil {
 			t.Fatal(err)
 		}

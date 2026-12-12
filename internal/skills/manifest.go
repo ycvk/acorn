@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ycvk/acorn/internal/core"
-	"github.com/ycvk/acorn/internal/oak/presence"
+	"github.com/ycvk/acorn/internal/cron"
 )
 
 // ManifestFileName is the optional file at a package's root that declares
@@ -146,7 +146,7 @@ func checkTrigger(t Trigger) (Trigger, error) {
 	case t.Timeout < 0 || t.Timeout > MaxTriggerTimeoutSeconds:
 		return Trigger{}, fmt.Errorf("trigger %s: timeout must be between 1 and %d seconds, not %d", t.Name, MaxTriggerTimeoutSeconds, t.Timeout)
 	}
-	if _, err := presence.ParseCron(t.Schedule); err != nil {
+	if _, err := cron.ParseCron(t.Schedule); err != nil {
 		return Trigger{}, fmt.Errorf("trigger %s schedule: %w", t.Name, err)
 	}
 	return t, nil

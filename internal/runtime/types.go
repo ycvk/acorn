@@ -94,5 +94,5 @@ type RuntimeDeps struct {
 	Describer ApprovalDescriber
 	Clock     func() time.Time
 	// Settings gives each run the owner's time zone and approval rules.
-	Settings core.SettingsReader
+	Settings core.RunSettingsReader
 }

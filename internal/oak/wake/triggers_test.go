@@ -79,7 +79,7 @@ func packageTrigger(skill, name string, deliver skills.Deliver) skills.PackageTr
 	return skills.PackageTrigger{Trigger: skills.Trigger{Name: name, Schedule: "*/30 * * * *", Run: "scripts/check.py", Deliver: deliver}, Skill: skill, Revision: 1, Hash: "hash"}
 }
 
-func newTriggerHarness(t *testing.T, limit int, briefing core.DailyTime, triggers ...skills.PackageTrigger) (*harness, *fakeTriggers) {
+func newTriggerHarness(t *testing.T, limit int, briefing domain.DailyTime, triggers ...skills.PackageTrigger) (*harness, *fakeTriggers) {
 	t.Helper()
 	h := newHarnessWith(t, limit, briefing)
 	f := &fakeTriggers{triggers: triggers, outputs: map[string][][]skills.Event{}, items: map[string][][]skills.Item{}, viewData: map[string][]map[string]any{}, failures: map[string]error{}}
@@ -101,7 +101,7 @@ func (h *harness) at(hour, minute int) {
 }
 
 func TestTriggerSlotsFireOnceAndQuietCommandsCallNoModel(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
 	h.at(9, 7)
 	h.tick(t) // schedules the first slot, 09:30
 	if f.firedCount() != 0 {
@@ -137,7 +137,7 @@ func TestTriggerSlotsFireOnceAndQuietCommandsCallNoModel(t *testing.T) {
 }
 
 func TestImmediateTriggerEventsRunOncePerNewKey(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
 	f.outputs["price-watch/price"] = [][]skills.Event{
 		{{Key: "price-120", Text: "BTC crossed 120k"}},
 		{{Key: "price-120", Text: "BTC crossed 120k"}, {Key: "price-130", Text: "BTC crossed 130k"}},
@@ -178,7 +178,7 @@ func TestImmediateTriggerEventsRunOncePerNewKey(t *testing.T) {
 }
 
 func TestTriggerEventsOverBudgetAndDigestWaitForTheBriefing(t *testing.T) {
-	h, f := newTriggerHarness(t, 0, core.DailyTime{Enabled: true, At: 8 * time.Hour},
+	h, f := newTriggerHarness(t, 0, domain.DailyTime{Enabled: true, At: 8 * time.Hour},
 		packageTrigger("price-watch", "price", skills.DeliverImmediate),
 		packageTrigger("issues", "weekly", skills.DeliverDigest))
 	f.outputs["price-watch/price"] = [][]skills.Event{{{Key: "price-120", Text: "BTC crossed 120k"}}}
@@ -216,7 +216,7 @@ func TestTriggerEventsOverBudgetAndDigestWaitForTheBriefing(t *testing.T) {
 }
 
 func TestTriggerFailingAfterFiveFailuresWithBackoff(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{Enabled: true, At: 8 * time.Hour}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{Enabled: true, At: 8 * time.Hour}, packageTrigger("price-watch", "price", skills.DeliverImmediate))
 	f.failures["price-watch/price"] = errors.New("the command exited with status 1: connection refused")
 	h.at(9, 7)
 	h.tick(t)
@@ -270,7 +270,7 @@ func TestTriggerFailingAfterFiveFailuresWithBackoff(t *testing.T) {
 func TestRetiredSkillsAndMissingSecretsStopTriggers(t *testing.T) {
 	locked := packageTrigger("issues", "weekly", skills.DeliverDigest)
 	locked.Missing = []string{"GITHUB_TOKEN"}
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate), locked)
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("price-watch", "price", skills.DeliverImmediate), locked)
 	h.at(9, 7)
 	h.tick(t)
 	h.at(9, 30)
@@ -294,7 +294,7 @@ func TestRetiredSkillsAndMissingSecretsStopTriggers(t *testing.T) {
 // panel rejects counts as the trigger's failure while the events printed with
 // it still count.
 func TestViewDataFeedsPanelsWithoutAModel(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("repo-releases", "check", skills.DeliverImmediate))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("repo-releases", "check", skills.DeliverImmediate))
 	f.viewData["repo-releases/check"] = []map[string]any{{"latest": "v0.9.21"}, {"latest": "v0.9.22"}}
 	h.at(9, 7)
 	h.tick(t)
@@ -323,7 +323,7 @@ func TestViewDataFeedsPanelsWithoutAModel(t *testing.T) {
 }
 
 func TestTriggerItemsFeedTheNewsSourcesThatFollowIt(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("hot-lists", "zhihu", skills.DeliverDigest))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("hot-lists", "zhihu", skills.DeliverDigest))
 	ctx := context.Background()
 	f.items["hot-lists/zhihu"] = [][]skills.Item{
 		{{Key: "q0", Title: "无人跟随"}},
@@ -386,7 +386,7 @@ func (b *blockingTriggers) Fire(ctx context.Context, t skills.PackageTrigger) (s
 // Triggers fire in a loop of their own: while one runs for long, the rest of
 // the scheduler keeps ticking.
 func TestALongTriggerDoesNotHoldUpTheScheduler(t *testing.T) {
-	h, f := newTriggerHarness(t, 20, core.DailyTime{}, packageTrigger("jikeyun", "daily", skills.DeliverDigest))
+	h, f := newTriggerHarness(t, 20, domain.DailyTime{}, packageTrigger("jikeyun", "daily", skills.DeliverDigest))
 	h.at(9, 7)
 	h.tick(t) // schedules the first slot, 09:30
 	h.at(9, 30)
