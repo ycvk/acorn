@@ -2,7 +2,6 @@ package wire
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -79,55 +79,6 @@ func (h *pushHarness) open(t *testing.T, cfg *oakconfig.Config) *Container {
 // briefingOff keeps the morning briefing out of tests about commitments.
 var briefingOff = ownerSettings{settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`}
 
-func toolCallChunk(callID, name string, args any) string {
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		panic(err)
-	}
-	chunk, err := json.Marshal(map[string]any{
-		"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "fake",
-		"choices": []any{map[string]any{
-			"index": 0,
-			"delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
-				"index": 0, "id": callID, "type": "function",
-				"function": map[string]any{"name": name, "arguments": string(encoded)},
-			}}},
-			"finish_reason": nil,
-		}},
-	})
-	if err != nil {
-		panic(err)
-	}
-	return sseChunks(string(chunk), toolCallsFinish)
-}
-
-func textReply(text string) string {
-	chunk, err := json.Marshal(map[string]any{
-		"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "fake",
-		"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": text}, "finish_reason": nil}},
-	})
-	if err != nil {
-		panic(err)
-	}
-	return sseChunks(string(chunk), stopFinish)
-}
-
-func requestMessages(request map[string]any) []map[string]any {
-	raw, _ := request["messages"].([]any)
-	out := make([]map[string]any, 0, len(raw))
-	for _, item := range raw {
-		msg, _ := item.(map[string]any)
-		out = append(out, msg)
-	}
-	return out
-}
-
-func (f *fakeOpenAI) requestCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.requests)
-}
-
 // waitNewRun waits for a run in threadID other than previousRunID to finish
 // and returns it.
 func waitNewRun(t *testing.T, c *Container, threadID, previousRunID string) *core.RunRecord {
@@ -141,7 +92,7 @@ func waitNewRun(t *testing.T, c *Container, threadID, previousRunID string) *cor
 		if run != nil && run.RunID != previousRunID && (run.Status == core.RunStatusSucceeded || run.Status == core.RunStatusFailed) {
 			if run.Status == core.RunStatusFailed {
 				events, _ := c.store.LoadEvents(context.Background(), run.RunID)
-				t.Fatalf("wake run failed: %s", eventKinds(events))
+				t.Fatalf("wake run failed: %s", acorntest.EventKinds(events))
 			}
 			return run
 		}
@@ -155,13 +106,13 @@ func waitNewRun(t *testing.T, c *Container, threadID, previousRunID string) *cor
 func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	start := time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC)
 	harness := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("call_w", "schedule_wake", map[string]string{"in": "72h", "task": "提醒 owner 看 X"}),
-		textReply("好的"),
-		toolCallChunk("call_n", "notify_owner", map[string]string{"title": "提醒", "body": "该看 X 了"}),
-		toolCallChunk("call_s", "settle", map[string]any{"id": 1, "occurrence_id": 1, "action": "done", "source_id": "__notify_source__"}),
-		textReply("已提醒"),
-	}}
+	provider := newModel(
+		acorntest.Call("call_w", "schedule_wake", map[string]string{"in": "72h", "task": "提醒 owner 看 X"}),
+		acorntest.Answer("好的"),
+		acorntest.Call("call_n", "notify_owner", map[string]string{"title": "提醒", "body": "该看 X 了"}),
+		acorntest.Call("call_s", "settle", map[string]any{"id": 1, "occurrence_id": 1, "action": "done", "source_id": "__notify_source__"}),
+		acorntest.Answer("已提醒"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -196,7 +147,7 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	}
 	woken := waitNewRun(t, second, thread.ID, run.ID)
 
-	messages := requestMessages(provider.request(2))
+	messages := acorntest.Messages(provider.Request(2))
 	var sawWakeInput bool
 	for _, msg := range messages {
 		if msg["role"] == "user" && strings.Contains(fmt.Sprint(msg["content"]), "提醒 owner 看 X") {
@@ -250,7 +201,7 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 	if wakes, err := second.store.CountWakesSince(ctx, time.Time{}); err != nil || wakes != 1 {
 		t.Fatalf("wakes = %d err=%v, want exactly one", wakes, err)
 	}
-	if got := provider.requestCount(); got != 5 {
+	if got := len(provider.Requests()); got != 5 {
 		t.Fatalf("model requests = %d, want 5 (no second wake run)", got)
 	}
 }
@@ -258,10 +209,10 @@ func TestCommitmentWakesAfterRestartAndNotifiesOwner(t *testing.T) {
 func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 	start := time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC)
 	harness := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("call_n", "notify_owner", map[string]string{"title": "提醒", "body": "明早看 X"}),
-		textReply("明早提醒你"),
-	}}
+	provider := newModel(
+		acorntest.Call("call_n", "notify_owner", map[string]string{"title": "提醒", "body": "明早看 X"}),
+		acorntest.Answer("明早提醒你"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -277,7 +228,7 @@ func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	waitRunStatus(t, c, run.ID, "completed")
-	if result, _ := toolMessageFor(provider.request(1), "call_n"); !strings.Contains(result, "queued") {
+	if result, _ := acorntest.ToolResult(provider.Request(1), "call_n"); !strings.Contains(result, "queued") {
 		t.Fatalf("notify_owner result = %q, want queued", result)
 	}
 	if sent := harness.pusher.sent(); len(sent) != 0 {
@@ -299,7 +250,7 @@ func TestNotificationInQuietHoursWaitsForTheirEnd(t *testing.T) {
 
 func TestCommitmentOfDeletedThreadWakesInReminders(t *testing.T) {
 	start := time.Date(2026, 10, 5, 10, 0, 0, 0, time.UTC)
-	provider := &fakeOpenAI{replies: []string{textReply("收到")}}
+	provider := newModel(acorntest.Answer("收到"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)

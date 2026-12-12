@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
 func TestMemoryForgetRebuildsNativeAgentStateBeforeAcknowledgement(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -32,14 +33,12 @@ func TestMemoryForgetRebuildsNativeAgentStateBeforeAcknowledgement(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.replies = []string{toolCallChunk("forget-call", "memory_forget", map[string]any{"record_ids": []string{records[0].ID}, "request_source_id": "message:1", "reason": "owner requested forgetting"}), textReply("已忘记该偏好。")}
+	provider.Add(acorntest.Call("forget-call", "memory_forget", map[string]any{"record_ids": []string{records[0].ID}, "request_source_id": "message:1", "reason": "owner requested forgetting"}), acorntest.Answer("已忘记该偏好。"))
 	result, err := c.RunOnce(ctx, "", "请忘记已保存的私密偏好")
 	if err != nil || result.Status != "succeeded" {
 		t.Fatalf("result %+v %v", result, err)
 	}
-	provider.mu.Lock()
-	requests := append([]map[string]any(nil), provider.requests...)
-	provider.mu.Unlock()
+	requests := provider.Requests()
 	if len(requests) != 2 {
 		t.Fatalf("model requests %d", len(requests))
 	}

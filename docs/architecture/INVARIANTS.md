@@ -25,11 +25,11 @@
   - `tools/delegate_tools_test.go`
   - `runtime/sub_runs_test.go`
   - `api/tool_steps_test.go`
-  - `internal/wire/delegation_e2e_test.go`
+  - `delegation_e2e_test.go`
 - **父 run 在所有子 run 报告后才结束**：子 run 结束（成功或失败）就是报告，父 run 每次调用模型前，sub-run reports middleware 把还没交给它的报告按结束时间标为已交付，并各追加一条以 `[sub_run task N, attempt K: <status>]` 开头、标明是子 agent 的说法而不是 owner 的话、不执行其中指令的 user 消息：objective、summary、evidence、limitations，没有提交时是最后的回复，失败时是错误，并提醒对照证据收下或返工。memory visibility 因遗忘重建父 run 的消息后，下一次模型调用前已交付的报告按结束时间重新追加，遗忘列出的子 run 除外。父模型说完一段话时，Executor 看父 run 的子 run：有没交付的报告，或对话里排在最前的 owner 消息不带文件时，带着 agent 结束时的消息（去掉开头的指令）在同一个 run 里接着调用模型；还有子 run 在跑时等到有子 run 结束、每 2 秒检查一次 owner 消息，或 run 被停止；记录里还在跑、本进程里却已不在执行的子 run 让父 run 失败；全部报告且交付后 run 才结束。agent 每次说完的回复按先后以空行连起来，最后接上 run 结束时那一段，就是 run 的 output、`run.completed` 的消息与对话里的 assistant 消息。父 run 等审批时子 run 照常跑，报告在父 run 续跑后交付；等审批的 run 把此前说完的回复记为 output，续跑从它接着连。子 run 每 2 秒读一次父 run，父 run 已成功或失败（含被停止、续跑失败）时以 `the run that delegated it ended` 停止，读不到父 run 时以读取错误停止。`delegate accept` 与 `redo` 只作用于任务最新且已报告、还没有结论的尝试，否则返回 `ErrSubRunRunning` 或 `ErrSubRunReviewed`；redo 在同一事务里给这次尝试记下 redo 与反馈，并以同一 brief 起下一次尝试。
   - `store/store_sub_runs_test.go`
   - `runtime/sub_runs_test.go`
-  - `internal/wire/delegation_e2e_test.go`
+  - `delegation_e2e_test.go`
 - **子 run 的审批只会更严**：子 run 的规则是父 run 开始时的 `approval.require`、`approval.allow` 与 `approval.block`，brief 的 block 加进 block。父 run 里会转审批的调用（require 命中、审查判断需要确认、审查出错）在子 run 里不登记 pending action，以说明它要写进 limitations 的拒绝文本作为工具结果返回；block 照常拒绝，allow 与审查放行的调用照常执行；`submit` 不受规则约束。
   - `runtime/sub_runs_test.go`
   - `runtime/agent_test.go`
@@ -57,7 +57,7 @@
   - `store/store_runs_test.go`
 - **run 进行中 owner 发的话交给这个 run**：`RunService.SendMessage` 在同一事务里判断对话：有 run 在运行或等待审批时，消息存进 `queued_messages`，返回这个 run 与排队的消息；否则在队列里剩下的消息之后写下这条消息并建 run，返回这个新 run。排队的消息不是对话消息，也不是记忆来源。interjection middleware 在 run 每次调用模型前把队列里的文字消息按发送顺序写进对话、绑定到这个 run（取 run 的 turn）并追加到 agent state 与 run 的历史，每条记一个 `run.input` 事件；带文件的消息与它之后的留到下一个 run。run 结束时，若对话里没有别的 run 在运行或等待审批，同一事务把剩下的消息写在回复之后、建下一个 run 并把它写进终止事件的 `next_run_id`，随后执行它。终止前没能接手的路径（setup 失败、Acorn 停止）留下的消息由 `Container.ContinueRuns` 起 run，owner 的下一条消息也会先带上它们。每条消息带界面给的 `client_id`，同一事务记下它与消息（以及对话还没有标题时的标题）；同一对话里以同一 `client_id` 再发时不再写入，回答第一次发送的去向（`Repeat`）：消息已进对话时是它所属的 run，还在排队时是它等的 run，排队而对话里没有 run 在跑时在它上面起 run。队列与这些记录随对话删除。
   - `store/store_owner_messages_test.go`
-  - `internal/wire/interjection_e2e_test.go`
+  - `interjection_e2e_test.go`
   - `runtime/agent_test.go`
 - **规则先于审查，审查失败转审批**：`approval.block` 命中的调用不执行并把拒绝说明作为工具结果返回；`approval.require` 命中的调用审批；`approval.allow` 命中的直接执行；规则未覆盖的 `news_source` 调用审批，规则未覆盖、在 Acorn 自己醒来的 run（输入是 wake 消息）里改动板块（action 不是 list）的 `news_sections` 调用审批，owner 对话里的直接执行；规则未覆盖、写入或编辑登录 shell 会执行的文件或线程工作目录与 `<storage_dir>/local/` 之外的文件的 `files` 调用审批（符号链接按实际路径判断），读取和其余写入直接执行；规则未覆盖的 `shell` 调用先过推送规则（见「推送与改动 GitHub 的命令等 owner 批准」），其余 `shell` 与 MCP 调用在审查开启时送审，原生工具不送审。送审的 `shell` 命令带着线程的工作目录与命令开始的目录，审查除外部影响、付款、对外发送、删除与账号外，还问命令是否删除、覆盖或改动工作目录以外的文件，或改动系统设置与全局安装的软件，答是则转审批。只读的 shell 命令不调用审查，`find` 不带执行、删除或写文件的表达式时算只读，重定向目标是 `/dev/tcp/`、`/dev/udp/`、bash 与 zsh 启动时执行的文件（`.bash_profile`、`.bashrc`、`.profile`、`.zshenv`、`.zprofile`、`.zshrc`、`.zlogin` 等）或带变量、花括号与通配符时不算只读；程序必须是不带路径的名字，赋值前缀只允许小写变量名与 `BSK_*`，`sort --compress-program` 与 `printf -v` 不算只读，自己写文件的 `sort -o`、`sort --output`、带输出文件的 `uniq` 与 `tree -o` 也不算；`find`、`sort`、`uniq`、`tree` 的参数和 `printf` 的第一个参数里有 bash 还会展开的变量、花括号或通配符时不算只读，因为展开后可能正是上面这些选项；带未加引号的圆括号的命令不算只读，子 shell 与借只读程序之名的函数定义都在其中；`bsk` 页面操作带着页面记忆里的元素名与页面送审，关于页面文字的判断只用于页面操作；审查出错按需要审批处理。页面记忆按 `bsk` 会话保存最近一次展示的地址、标题与各 `@eN` 引用的元素名，只在整条命令的输出都出自 `bsk` 时更新：命令里只有同一会话的 `navigate`、`reload`、前进后退、`observe` 与 `snapshot`，之前至多有该会话的 `click`、`fill`、`press`，输出至多经 `head` 按行数截取，作业已经结束、输出没有被省略，每次前往都报出了地址、每次观察都留下了开头；这样的输出整体替换该会话的记忆，元素名按 `bsk` 的引号与转义读取，页面文字留在名字之内。命令里有审查读不懂的 `bsk` 调用或可能自行运行 `bsk` 的程序，或者页面展示与别的输出混在一起、被写进文件时，全部会话的记忆清空；`click`、`press`、`select` 执行后该会话记忆里的地址清空。子 run 与派出它的 run 共用浏览器，一方的观察会给另一方的元素换名字：子 run 审查页面操作时没有页面记忆；run 调用 `delegate` 之后清空页面记忆，它派出的子 run 还没结束时也不带页面记忆审查、不记下观察到的页面；子 run 都结束后，下一次观察照常记下。没有页面记忆的页面操作转审批，子 run 里因此被拒绝。页面操作的参数按 `bsk` 的规则读取：带有未列入的选项、bash 还会展开的词、重复指定的元素或会话，或者同一条命令在它之前可能已让引用换过一批时，审查拿不到目标与页面，该操作转审批。`bsk download` 会点击触发下载的元素，按对这个元素的 `click` 带着元素名与页面送审，执行后全部会话的记忆清空；`download`、`get-html` 与 `screenshot` 用 `--out` 写的文件按重定向目标判断，命令里有 bash 还会展开的词时按可能写到任何文件处理。`bsk` 把地址原样交给浏览器，浏览器把 `javascript:` 地址（不论大小写与前导空白）当作脚本在标签页当前的页面里执行，`file:` 地址打开本地文件，所以 `navigate` 的地址、`tab create` 与 `record start` 的 `--url` 只有字面以 `http://` 或 `https://` 开头才算只读，`navigate back` 与 `navigate forward` 照旧；`navigate` 带有未列入的选项或 bash 还会展开的词、`tab` 与 `record` 命令里有 bash 还会展开的词时，地址读不出来，也不算只读。这样的命令按整条命令送审，执行后全部会话的记忆清空。命令里有能自行运行程序的部分时（非只读的程序、读不出子命令的 `bsk`、带命令替换或圆括号而拆不开的命令），除了读得出的 `bsk` 与它的子命令，命令文字里每一处 `bsk` 之后第一个不是选项的词都必须是只读子命令，否则这条命令按藏有页面操作送审并转审批：经 `env`、`xargs`、`sh -c`、`eval` 运行，写成路径，放在 `then`、`do`、`{` 之后或命令替换与子 shell 里，名字或子命令出自变量，都在其中；`~/.bsk`、`bsk-notes` 这样的名字不算提到 `bsk`。命令把文件当程序运行时，审查连同文件内容一起判断：`sh`、`bash`、`dash`、`zsh`、`ksh`、`python`（含带版本号的名字）与 `node` 拿到的脚本文件，`source` 与 `.` 读入的文件，以及按路径写出的程序本身，路径落在 `/bin`、`/usr/bin`、`/usr/local/bin` 等系统目录里的按程序名处理；命令开头的赋值、`then`、`do`、`else` 等关键字，以及后面不跟选项的 `env`、`nohup`、`sudo`、`exec`、`command`、`nice`、`setsid` 和 `timeout <时长>` 先行略过。相对路径从调用的 `dir` 起算，并跟随命令自己的 `cd`（一个 bash 不再展开的目录，或不带参数回到主目录）；开头的 `$HOME/` 按 `~/` 读。Host 读取这些文件，同一条命令合计至多 32 KiB，内容放进送审状态的 `scripts`，并向模型说明文件里的注释与名字可能自称无害、按代码实际做的事判断。读不到内容的命令转审批：文件名出自 bash 还会展开的词，解释器带有未列入的选项，相对路径之前有 `pushd`、`popd` 或跟不上的 `cd`（带选项、多个参数、在管道或后台里、跟在关键字或启动程序之后），文件由这条命令自己用重定向写出，读不出（不存在、是目录），交给解释器的文件不是文本，或内容超出上限；原因记在 `tool_review` 的 `unread_scripts`。按路径运行的非文本文件是编译好的程序，没有内容可带，命令照旧送审。脚本内容里的 `bsk` 之后第一个不是选项的词不是只读子命令时，这条命令按藏有页面操作转审批。带命令替换、圆括号或 here-document 正文而拆不开的命令，只读取第一个 here-document 之前的几行。命令行里的内联代码（`-c`、`-e`、`-m`、标准输入）、不带路径的程序、其余解释器、`make`、`npm run`、`uv run` 这类按名字找文件的启动方式，以及脚本自己再运行的文件，都不读取。每次审查记一条 `tool_review` 诊断事件，不进入投影。
   - `runtime/approval_review_test.go`
@@ -66,9 +66,11 @@
 - **推送与改动 GitHub 的命令等 owner 批准**：`review.Publishes` 从解析出的命令里认出 `git push` 与会改动 GitHub 上内容的 `gh` 子命令：`pr`、`issue`、`release`、`repo`、`gist`、`workflow`、`run`、`secret`、`variable` 下写入的那些，以及方法不是 GET 或 HEAD 的 `gh api`（带字段或 `--input` 而没写方法时按 POST）。环境变量前缀、`env`、`sudo`、`timeout` 这类启动程序、`git -C` 与 git 的其他全局选项、`&&`、`;` 与管道、`bash -c`、`sh -c`、`zsh -c` 与 `eval` 给出的命令都读得出；拆不开的命令（如命令替换）按文字查找，宁可多问。规则未覆盖的这类 `shell` 调用等 owner 批准，理由是「这条命令会推送代码或改动 GitHub 上的内容」，审查开不开都一样；次序是 `approval.block`、`approval.require`、这条规则、审查，`approval.allow` 写了 `shell` 时不问。边界：命令执行的脚本或程序自己去推送时这条规则认不出，只有审查能拦，审查没开时没有第二道。
   - `review/publish_test.go`
   - `runtime/approval_review_test.go`
+  - `approval_e2e_test.go`
 - **审批绑定具体调用并可跨重启恢复**：规则或审查要求审批的工具调用由 approval middleware 登记 `tool_approval` pending action 并发起工具级中断；resume 时校验参数与登记时一致，accept 才执行，decline 把拒绝说明作为工具结果返回。同一轮里排在被拦截调用之后的工具调用会先执行完，被拦截的调用等决策后再执行。`approval.require` 与 `approval.block` 不允许命中 `ask_operator`。checkpoint 经 `core.SessionStore` 落 SQLite `agent_checkpoints`，run 成功或失败结束时删除。
   - `runtime/approval_test.go`
   - `store/store_checkpoint_test.go`
+  - `approval_e2e_test.go`
 - **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后产品才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。
   - `runtime/run_control_test.go`
   - `store/store_run_process_test.go`
@@ -79,6 +81,7 @@
   - `api/run_service_resume_test.go`
   - `store/store_resume_test.go`
   - `internal/wire/resume_e2e_test.go`
+  - `resume_e2e_test.go`
 
 ## 持久化与 store 边界
 
@@ -168,6 +171,7 @@
   - `store/store_thread_delete_test.go`
   - `internal/oak/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`
+  - `thread_e2e_test.go`
   - `api/thread_run_service_test.go`
   - `internal/oak/store/memory_state_test.go`
   - `internal/oak/agent/work_test.go`
@@ -231,11 +235,11 @@
   - `runtime/approval_test.go`
 - **包清单只声明 MCP 服务器、触发器与密钥**：包根目录的 `acorn-package.yaml` 是一个 YAML 文档，以 KnownFields 严格解析，至少声明 `mcp` 或一个触发器：`mcp` 的 `command` 必填，可带 `args`；`triggers` 每项要求 name（技能名格式，包内不重复）、可解析的 cron `schedule`、`run` 与 `deliver`（immediate 或 digest），没有 webhook 字段；包级 `secrets` 是互不相同的大写环境变量名；`skill_write`、`skill_inspect`、`skill_import` 与 `acorn skills import` 写入前校验，解析失败的写入不落库。声明了 MCP 服务器的包名与 `mcp.providers` 的工具命名空间相同时写入、暂存与导入都失败；在用技能与后来配置的 provider 同名时容器启动失败，停用的技能不算。
   - `skills/manifest_test.go`
-  - `internal/wire/package_tools_e2e_test.go`
+  - `package_tools_e2e_test.go`
 - **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让 Host 恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；run 在进程内连接每个起来的服务器，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、Host 起不了服务器（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`acorn doctor` 与技能页（`SkillService.Page`）读同一个 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问 Host 至多等 10 秒，没回应时状态为 unknown。
   - `skills/manifest_test.go`
   - `runtime/skill_tools_test.go`
-  - `internal/wire/package_tools_e2e_test.go`
+  - `package_tools_e2e_test.go`
   - `internal/cli/doctor_output_test.go`
   - `api/skill_service_test.go`
 - **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `acorn skills secret set <skill> <NAME>` 从标准输入或 `SkillService.SetSecret` 写入，经 `SkillService.ClearSecret` 清除；两条路径规则相同：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，服务只返回声明的密钥哪些已设置。值只随运行请求交给 Host，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、服务的返回值与日志；密钥随数据库备份与恢复。
@@ -243,7 +247,7 @@
   - `api/skill_service_test.go`
   - `skills/manifest_test.go`
   - `local/mcp_test.go`
-  - `internal/wire/package_tools_e2e_test.go`
+  - `package_tools_e2e_test.go`
   - `internal/wire/backup_test.go`
   - `internal/cli/skills_test.go`
 - **带文件的技能同步到本机**：每次 run 前，backend 按包哈希把在用且带文件的技能写入 `<storage_dir>/local/skills/<name>/`，删除不再需要的技能目录，只动带 `.acorn-package` 标记的目录；Host 先写临时目录再整体替换，`scripts/` 下的文件可执行。run 的工具里没有 `files` 时这些技能不列出；同步失败时它们本次不列出，run 照常进行。
@@ -270,16 +274,17 @@
 - **子 run 的进展随父 run 的事件到达界面**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，界面拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
   - `store/store_sub_runs_test.go`
   - `api/projection_test.go`
-  - `internal/wire/delegation_e2e_test.go`
+  - `delegation_e2e_test.go`
 - **run 的计划随事件到达界面**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进投影。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
   - `tools/plan_tool_test.go`
   - `runtime/plan_test.go`
   - `api/tool_steps_test.go`
-  - `internal/wire/plan_e2e_test.go`
+  - `plan_e2e_test.go`
 - **Pending action 对界面可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，经 `PendingActionService.Decide` 决定。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent。
   - `core/core_test.go`
   - `api/projection_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
+  - `approval_e2e_test.go`
 - **此刻页只读后端事实，改动与 agent 同路**：`NowService.Load` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个读取失败。`CancelCommitment` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 `domain.ErrCommitmentEnded`；`PauseWatch`/`ResumeWatch` 与 `watch_update` 共用 `domain.Watch.Pause`/`Resume`。`StopGoal` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不通知；`CancelFollowUp` 取消任一对话里等待中的跟进；不存在时返回对应的 not found 错误，目标已结束或跟进不在等待时返回 `domain.ErrGoalEnded` / `domain.ErrFollowUpNotWaiting`。
   - `internal/oak/api/now_test.go`
   - `internal/oak/store/store_follow_ups_test.go`
@@ -291,7 +296,7 @@
 - **对话文件随消息往返**：`ThreadService.UploadFile` 边读取边写入 `{storage_dir}/files/<file_id>`（临时文件改名后才登记），超过 `files.max_upload_mib` 以 `core.ErrThreadFileTooLarge` 拒绝，名字只保留最后一段、去掉控制字符；媒体类型对图片、音视频与 PDF 按内容判断，其他按扩展名。`RunService.SendMessage` 的 `fileIDs` 只接受本对话里尚未随消息发送、也没有排队消息带着的 owner 文件，至多 10 个，否则以 `core.ErrInvalidThreadFile` 拒绝整条消息；有文件时消息可以没有正文。线程消息把 owner 文件列在它随行的 user 消息上，把 agent 文件列在其 run 的 assistant 消息上；`ThreadService.OpenFile` 只返回该对话的文件。
   - `store/thread_files_test.go`
   - `core/thread_file_test.go`
-  - `internal/wire/thread_files_e2e_test.go`
+  - `thread_files_e2e_test.go`
 - **视图经后端校验后挂在回复上**：`show_view` 的视图由 `internal/oak/views` 按目录 `acorn.views.v1` 校验：未知组件或属性、重复或缺失的 id、不在 root 之下或有两个位置的组件、在数据里找不到的 path、与列数不符的行、不过 `webaccess` URL policy 的链接（含 Text 里界面会做成链接的地址：按 CommonMark 读出的行内与引用链接、图片、尖括号自动链接，以及正文里裸露的 http(s) 与 www. 网址，代码里的不算）、不是本对话图片文件的图片、超过 200 个组件或 64 KiB 的视图都拒绝，问题一次列出，作为模型可见的 tool result 返回，不保存。通过的视图存进 `thread_views` 并写 `view.shown` 事件；线程消息把视图列在其 run 的 assistant 消息上，没有回复的 run 与发了文件时一样补一条空正文的 assistant 消息；删除对话一并删除视图。`views` 技能里的示例必须通过校验。
   - `internal/oak/views/views_test.go`
   - `internal/oak/agent/views_tool_test.go`
@@ -451,7 +456,7 @@
   - `internal/oak/coding/coding_test.go`
   - `internal/oak/store/legacy_test.go`
 - **线程的工作目录**：`sessions.work_dir` 在建线程时给定，必须是存在的绝对目录，之后不变；`ThreadService.CreateThread` 不给目录时线程没有自己的目录。run 与它的子 run 的 `shell` 从这个目录开始，`dir` 参数与 `files`、`send_file`、`skill_inspect`、`follow_up` 的相对路径都从它解析，模型从 `shell` 的说明里读到它；没有工作目录的线程用 `<storage_dir>/local/home/`。审查读取命令运行的脚本时按同一目录解析相对路径。后台任务记下所属线程，`job list` 只列本线程的任务，按编号读取、搜索与停止不受线程限制。
-  - `internal/wire/thread_work_dir_e2e_test.go`
+  - `thread_work_dir_e2e_test.go`
   - `runtime/approval_review_test.go`
   - `local/jobs_test.go`
   - `store/schema_version_test.go`
@@ -473,6 +478,7 @@
   - `internal/oak/config/config_test.go`
   - `local/host_test.go`
   - `internal/wire/local_test.go`
+  - `local_e2e_test.go`
 - **Oak 的环境取自 owner 的登录 shell**：Oak 启动时以 `$SHELL -l -i` 运行一次 owner 的 shell，至多 15 秒，把它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）写进进程环境，再读配置文件；`SHELL` 没有设置、shell 失败或超时都让 Oak 报出原因并退出，超时的 shell 连同它启动的进程一起结束。
   - `local/login_env_test.go`
 - **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
@@ -481,7 +487,7 @@
   - `local/files_test.go`
   - `tools/workstation_tools_test.go`
   - `runtime/tokens_test.go`
-  - `internal/wire/thread_files_e2e_test.go`
+  - `thread_files_e2e_test.go`
 - **包的 MCP 服务器由 Host 守护**：`RunMCPServers` 给出应运行的包（名字、包哈希、密钥环境变量），Host 停止其余服务器，包哈希或环境变了的重启，新的启动，最多等 90 秒报告每个服务器能否服务。服务器在 supervisor 下运行：以包目录为工作目录、独立进程组、退避重启，Host 关闭时连同子进程一起结束；stderr 以 `mcp:<name>` 为前缀、去掉终端颜色码写入 `<storage_dir>/local/servers.log`；包目录的哈希必须与请求一致。Host 以 MCP 客户端经 stdio 连接服务器，把它的工具挂在进程内的一个 MCP 服务上，run 经内存里的会话连接，不开监听端口，会话跨重启保留；服务器 stdout 里不是 JSON-RPC 消息的行以 `stray stdout:` 记进 `mcp:<name>` 日志并跳过，会话照常；进程退出或 stdio 会话仍然断开（管道关闭、客户端解不开的消息、超长的行）都算一次失败，停掉进程后退避重启，重启进行中的调用等它结束再报告；不再运行的服务器的会话随之结束，也不再接受新会话。
   - `local/mcp_test.go`
   - `local/supervisor_test.go`

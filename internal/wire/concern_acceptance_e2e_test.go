@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -21,7 +22,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`})
@@ -34,9 +35,9 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		provider.add(
-			toolCallChunk("create_"+matter.key, "concern", map[string]string{"action": "create", "title": matter.title, "reason": "owner 交代持续跟进", "source_id": "__input_source__"}),
-			textReply("好的，我会持续跟进。"),
+		provider.Add(
+			acorntest.Call("create_"+matter.key, "concern", map[string]string{"action": "create", "title": matter.title, "reason": "owner 交代持续跟进", "source_id": "__input_source__"}),
+			acorntest.Answer("好的，我会持续跟进。"),
 		)
 		if _, err := startOwnerRun(ctx, c, thread.ID, "帮我"+matter.title); err != nil {
 			t.Fatal(err)
@@ -60,14 +61,14 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	}
 	wander := func(key string, at time.Time, args map[string]any, reply string) map[string]any {
 		t.Helper()
-		before := provider.requestCount()
-		provider.add(toolCallChunk("advance_"+key, "concern", args), textReply(reply))
+		before := len(provider.Requests())
+		provider.Add(acorntest.Call("advance_"+key, "concern", args), acorntest.Answer(reply))
 		h.clock.Set(at)
 		if err := c.wake.Tick(ctx); err != nil {
 			t.Fatal(err)
 		}
 		latest[key] = waitNewRun(t, c, threads[key], latest[key]).RunID
-		return provider.request(before)
+		return provider.Request(before)
 	}
 	advance := func(item domain.MemoryConcern, reason string) map[string]any {
 		return map[string]any{"action": "active", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": reason, "source_id": "__input_source__"}
@@ -75,12 +76,12 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 
 	a := concern("a")
 	request := wander("a", time.Date(2026, 10, 12, 2, 0, 0, 0, time.UTC), advance(a, "读完 v1.4 的发布说明，下一步看 v1.5"), "A 第一次推进：读完了 v1.4 的发布说明。")
-	if text := requestText(request); !strings.Contains(text, "[wander 2026-10-12 10:00] Advance concern "+a.ID+" rev 1") {
+	if text := acorntest.Text(request); !strings.Contains(text, "[wander 2026-10-12 10:00] Advance concern "+a.ID+" rev 1") {
 		t.Fatalf("first slot did not advance A in its conversation:\n%s", text)
 	}
 	b := concern("b")
 	request = wander("b", time.Date(2026, 10, 12, 7, 0, 0, 0, time.UTC), advance(b, "B 还没有新版本"), "B 第一次推进：还没有新版本。")
-	if text := requestText(request); !strings.Contains(text, "[wander 2026-10-12 15:00] Advance concern "+b.ID+" rev 1") || strings.Contains(text, "A 第一次推进") {
+	if text := acorntest.Text(request); !strings.Contains(text, "[wander 2026-10-12 15:00] Advance concern "+b.ID+" rev 1") || strings.Contains(text, "A 第一次推进") {
 		t.Fatalf("second slot did not advance B in its own conversation:\n%s", text)
 	}
 
@@ -88,7 +89,7 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	next := advance(a, "v1.5 的不兼容变更已列出")
 	next["review_at"] = "2026-10-20T10:00:00+08:00"
 	request = wander("a", time.Date(2026, 10, 13, 2, 0, 0, 0, time.UTC), next, "A 第二次推进：列出了 v1.5 的不兼容变更。")
-	text := requestText(request)
+	text := acorntest.Text(request)
 	if !strings.Contains(text, "[wander 2026-10-13 10:00] Advance concern "+a.ID+" rev 2 [active]: 跟进 A 项目的发布\nLatest reason: 读完 v1.4 的发布说明") || !strings.Contains(text, "A 第一次推进：读完了 v1.4 的发布说明。") {
 		t.Fatalf("the second advance of A did not continue from the first:\n%s", text)
 	}
@@ -101,12 +102,12 @@ func TestWanderAdvancesEachConcernInTheConversationItCameFrom(t *testing.T) {
 	if len(now.Concerns) != 1 || now.Concerns[0].ID != a.ID {
 		t.Fatalf("now page concerns after deleting B's conversation = %+v", now.Concerns)
 	}
-	calls := provider.requestCount()
+	calls := len(provider.Requests())
 	h.clock.Set(time.Date(2026, 10, 13, 7, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != calls {
+	if len(provider.Requests()) != calls {
 		t.Fatal("a slot advanced something after B's conversation was deleted while A waits for review")
 	}
 	if concerns, err := c.store.ListConcerns(ctx, false); err != nil || len(concerns) != 1 || concerns[0].ID != a.ID {
@@ -124,7 +125,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["10:00", "15:00"]`}, ownerSettings{settings.KeyApprovalRequire: `["shell"]`})
@@ -137,9 +138,9 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	const outcome = "一份 Markdown，列出 v1.4 到 v1.5 的不兼容变更和升级步骤"
-	provider.add(
-		toolCallChunk("create", "concern", map[string]string{"action": "create", "title": "整理 X 近几个版本的变化", "outcome": outcome, "reason": "owner 交代整理成文档", "source_id": "__input_source__"}),
-		textReply("好的，我会整理好发给你。"),
+	provider.Add(
+		acorntest.Call("create", "concern", map[string]string{"action": "create", "title": "整理 X 近几个版本的变化", "outcome": outcome, "reason": "owner 交代整理成文档", "source_id": "__input_source__"}),
+		acorntest.Answer("好的，我会整理好发给你。"),
 	)
 	if _, err := startOwnerRun(ctx, c, thread.ID, "把 X 近几个版本的变化整理成一份 Markdown"); err != nil {
 		t.Fatal(err)
@@ -161,18 +162,18 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	doc := filepath.Join(dir, "changes.md")
 
 	// The first slot writes the first part in the concern's work directory.
-	before := provider.requestCount()
-	provider.add(
-		toolCallChunk("write", "files", map[string]string{"action": "write", "path": doc, "content": "# X 的版本变化\n\n## v1.4\n- 移除旧配置项\n"}),
-		toolCallChunk("advance_1", "concern", map[string]any{"action": "active", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "整理完 v1.4，下一步是 v1.5", "source_id": "__input_source__"}),
-		textReply("v1.4 整理完了，写在 changes.md 里。"),
+	before := len(provider.Requests())
+	provider.Add(
+		acorntest.Call("write", "files", map[string]string{"action": "write", "path": doc, "content": "# X 的版本变化\n\n## v1.4\n- 移除旧配置项\n"}),
+		acorntest.Call("advance_1", "concern", map[string]any{"action": "active", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "整理完 v1.4，下一步是 v1.5", "source_id": "__input_source__"}),
+		acorntest.Answer("v1.4 整理完了，写在 changes.md 里。"),
 	)
 	h.clock.Set(time.Date(2026, 10, 12, 2, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	latest = waitNewRun(t, c, thread.ID, latest).RunID
-	if text := requestText(provider.request(before)); !strings.Contains(text, "Advance concern "+item.ID+" rev 1 [active]: 整理 X 近几个版本的变化\nOutcome: "+outcome+"\nLatest reason: owner 交代整理成文档\nReview at: not set\nWork directory: "+dir+"/") {
+	if text := acorntest.Text(provider.Request(before)); !strings.Contains(text, "Advance concern "+item.ID+" rev 1 [active]: 整理 X 近几个版本的变化\nOutcome: "+outcome+"\nLatest reason: owner 交代整理成文档\nReview at: not set\nWork directory: "+dir+"/") {
 		t.Fatalf("first advance input:\n%s", text)
 	}
 	if written, err := os.ReadFile(filepath.Join(dir, "changes.md")); err != nil || !strings.Contains(string(written), "## v1.4") {
@@ -184,13 +185,13 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	}
 
 	// The second slot's command waits for approval, then the advance delivers.
-	provider.add(
-		toolCallChunk("append", "shell", map[string]string{"command": "printf '\\n## v1.5\\n- 配置改为 YAML，升级时先运行 x migrate\\n' >> " + doc}),
-		toolCallChunk("deliver", "send_file", map[string]string{"path": doc, "name": "X 版本变化.md"}),
-		toolCallChunk("push", "notify_owner", map[string]string{"title": "X 的版本变化整理好了", "body": "文档已发在对话里"}),
-		toolCallChunk("self_resolve", "concern", map[string]any{"action": "resolved", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "文档已交付", "source_id": "__notify_source__"}),
-		toolCallChunk("wait", "concern", map[string]any{"action": "waiting", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "X 版本变化.md 已发在本对话里，等 owner 确认", "source_id": "__notify_source__", "review_at": "2026-10-15T10:00:00+08:00"}),
-		textReply("整理好了，文档发在上面。"),
+	provider.Add(
+		acorntest.Call("append", "shell", map[string]string{"command": "printf '\\n## v1.5\\n- 配置改为 YAML，升级时先运行 x migrate\\n' >> " + doc}),
+		acorntest.Call("deliver", "send_file", map[string]string{"path": doc, "name": "X 版本变化.md"}),
+		acorntest.Call("push", "notify_owner", map[string]string{"title": "X 的版本变化整理好了", "body": "文档已发在对话里"}),
+		acorntest.Call("self_resolve", "concern", map[string]any{"action": "resolved", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "文档已交付", "source_id": "__notify_source__"}),
+		acorntest.Call("wait", "concern", map[string]any{"action": "waiting", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "X 版本变化.md 已发在本对话里，等 owner 确认", "source_id": "__notify_source__", "review_at": "2026-10-15T10:00:00+08:00"}),
+		acorntest.Answer("整理好了，文档发在上面。"),
 	)
 	h.clock.Set(time.Date(2026, 10, 12, 7, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
@@ -218,7 +219,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	if written, err := os.ReadFile(filepath.Join(dir, "changes.md")); err != nil || !strings.Contains(string(written), "## v1.4") || !strings.Contains(string(written), "## v1.5") {
 		t.Fatalf("work file after the second advance = %q, %v", written, err)
 	}
-	if refused := toolResult(t, provider.request(provider.requestCount()-2), "self_resolve"); !strings.Contains(refused, "only by the owner's confirmation") {
+	if refused := toolResult(t, provider.Request(len(provider.Requests())-2), "self_resolve"); !strings.Contains(refused, "only by the owner's confirmation") {
 		t.Fatalf("the agent resolved its own delivery: %q", refused)
 	}
 	item = concern()
@@ -251,19 +252,19 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 	}
 
 	// A waiting concern is left alone until its review time.
-	calls := provider.requestCount()
+	calls := len(provider.Requests())
 	h.clock.Set(time.Date(2026, 10, 13, 2, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != calls {
+	if len(provider.Requests()) != calls {
 		t.Fatal("a slot advanced the delivered concern before its review time")
 	}
 
 	// The owner confirms in the conversation.
-	provider.add(
-		toolCallChunk("confirm", "concern", map[string]any{"action": "resolved", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "owner 确认了文档", "source_id": "__input_source__"}),
-		textReply("好的，这件事结了。"),
+	provider.Add(
+		acorntest.Call("confirm", "concern", map[string]any{"action": "resolved", "id": item.ID, "revision": item.Revision, "title": item.Title, "reason": "owner 确认了文档", "source_id": "__input_source__"}),
+		acorntest.Answer("好的，这件事结了。"),
 	)
 	if _, err := startOwnerRun(ctx, c, thread.ID, "看过了，可以"); err != nil {
 		t.Fatal(err)
@@ -285,7 +286,7 @@ func TestWanderDeliversAnOutcomeThatOnlyTheOwnerResolves(t *testing.T) {
 // other concerns and the rest of ~/work stay.
 func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -302,9 +303,9 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		provider.add(
-			toolCallChunk("create_"+matter.key, "concern", map[string]string{"action": "create", "title": matter.title, "outcome": "一份 Markdown", "reason": "owner 交代整理成文档", "source_id": "__input_source__"}),
-			textReply("好的，我来整理。"),
+		provider.Add(
+			acorntest.Call("create_"+matter.key, "concern", map[string]string{"action": "create", "title": matter.title, "outcome": "一份 Markdown", "reason": "owner 交代整理成文档", "source_id": "__input_source__"}),
+			acorntest.Answer("好的，我来整理。"),
 		)
 		if _, err := startOwnerRun(ctx, c, thread.ID, "帮我"+matter.title); err != nil {
 			t.Fatal(err)
@@ -336,7 +337,7 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 	}
 
 	deleteThread(t, c, threads["b"])
-	provider.add(textReply("在。"))
+	provider.Add(acorntest.Answer("在。"))
 	if _, err := startOwnerRun(ctx, c, threads["a"], "在吗"); err != nil {
 		t.Fatal(err)
 	}
@@ -349,16 +350,4 @@ func TestDeletedConversationTakesItsConcernWorkOffTheWorkstation(t *testing.T) {
 			t.Fatalf("work file in %s after the delete = %q, %v", dir, got, err)
 		}
 	}
-}
-
-// requestText joins the text of every message in a model request.
-func requestText(request map[string]any) string {
-	var b strings.Builder
-	for _, msg := range requestMessages(request) {
-		if msg["content"] != nil {
-			b.WriteString(chatContentText(msg["content"]))
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
 }

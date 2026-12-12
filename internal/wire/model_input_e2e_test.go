@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
@@ -28,7 +29,7 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 11, 8, 0, 0, 0, time.UTC)
 	clock := &testClock{now: start}
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff, ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`})
@@ -83,7 +84,7 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 		map[string]any{"id": "root", "component": "Column", "children": []any{"ask"}},
 		map[string]any{"id": "ask", "component": "Button", "label": "我是不是每天早上喝咖啡？", "action": map[string]any{"name": "ask_habit", "context": map[string]any{"drink": map[string]any{"path": "/drink"}}}},
 	}, "data": map[string]any{"drink": "咖啡"}}
-	provider.add(toolCallChunk("call_view", "show_view", view), textReply("早上好。"))
+	provider.Add(acorntest.Call("call_view", "show_view", view), acorntest.Answer("早上好。"))
 	first, err := startOwnerRun(ctx, c, thread, "早上好")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +95,7 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 		t.Fatalf("views = %+v, %v", shown, err)
 	}
 	clock.Set(start.Add(5 * time.Minute))
-	provider.add(toolCallChunk("call_recall", "recall", map[string]any{"query": "早上喝咖啡", "from": "2026-10-01T00:00:00Z", "to": "2026-10-12T00:00:00Z", "as_of": "2026-10-11T08:05:00Z", "known_at": "2026-10-11T08:05:00Z"}), textReply("是的，你每天早上喝咖啡。"))
+	provider.Add(acorntest.Call("call_recall", "recall", map[string]any{"query": "早上喝咖啡", "from": "2026-10-01T00:00:00Z", "to": "2026-10-12T00:00:00Z", "as_of": "2026-10-11T08:05:00Z", "known_at": "2026-10-11T08:05:00Z"}), acorntest.Answer("是的，你每天早上喝咖啡。"))
 	pressed, err := c.Services().Views.SendViewAction(ctx, thread, shown[0].ID, views.ActionRequest{ComponentID: "ask"})
 	if err != nil {
 		t.Fatal(err)
@@ -102,21 +103,19 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	second := pressed.Run
 	waitRunStatus(t, c, second.ID, "completed")
 
-	repo := newGitRepo(t)
+	repo := acorntest.NewGitRepo(t)
 	coded, err := c.Services().Coding.OpenThread(ctx, oakapi.OpenThreadRequest{Repo: repo})
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.add(textReply("先看看 README。"))
+	provider.Add(acorntest.Answer("先看看 README。"))
 	third, err := startOwnerRun(ctx, c, coded.Thread.ID, "给 README 加一段安装说明")
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitRunStatus(t, c, third.ID, "completed")
 
-	provider.mu.Lock()
-	requests := append([]map[string]any(nil), provider.requests...)
-	provider.mu.Unlock()
+	requests := provider.Requests()
 	if len(requests) != 5 {
 		t.Fatalf("model requests %d, want 5", len(requests))
 	}
@@ -132,10 +131,10 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 			tools = append(tools, name)
 		}
 		fmt.Fprintf(&b, "tools: %s\n", strings.Join(tools, " "))
-		for _, msg := range requestMessages(request) {
+		for _, msg := range acorntest.Messages(request) {
 			text := ""
 			if msg["content"] != nil {
-				text = chatContentText(msg["content"])
+				text = acorntest.ContentText(msg["content"])
 			}
 			fmt.Fprintf(&b, "--- %v\n%s\n", msg["role"], text)
 			calls, _ := msg["tool_calls"].([]any)

@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/core"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
@@ -87,7 +87,7 @@ func streamedReply(parts ...string) string {
 		}
 		chunks = append(chunks, string(chunk))
 	}
-	return sseChunks(append(chunks, stopFinish)...)
+	return acorntest.Stream(append(chunks, acorntest.StopFinish)...)
 }
 
 // uiScenarios are the runs the window's tests replay, each in a thread of
@@ -107,11 +107,11 @@ var uiScenarios = []struct {
 	}},
 	{"tools", func(t *testing.T) uiRecording {
 		c, _, thread := openScenario(t,
-			toolCallChunk("plan", "plan", map[string]any{"steps": []map[string]string{{"label": "看看文件", "status": "running"}, {"label": "改样式", "status": "pending"}}}),
-			toolCallChunk("look", "shell", map[string]any{"command": "printf 'a.css\\n'"}),
-			toolCallChunk("broken", "files", map[string]any{"action": "read", "path": "missing.css"}),
-			toolCallChunk("write", "files", map[string]any{"action": "write", "path": "a.css", "content": "button { margin: auto; }\n"}),
-			textReply("样式改好了。"),
+			acorntest.Call("plan", "plan", map[string]any{"steps": []map[string]string{{"label": "看看文件", "status": "running"}, {"label": "改样式", "status": "pending"}}}),
+			acorntest.Call("look", "shell", map[string]any{"command": "printf 'a.css\\n'"}),
+			acorntest.Call("broken", "files", map[string]any{"action": "read", "path": "missing.css"}),
+			acorntest.Call("write", "files", map[string]any{"action": "write", "path": "a.css", "content": "button { margin: auto; }\n"}),
+			acorntest.Answer("样式改好了。"),
 		)
 		run, err := startOwnerRun(context.Background(), c, thread, "改一下样式")
 		if err != nil {
@@ -122,7 +122,7 @@ var uiScenarios = []struct {
 	}},
 	{"approval", func(t *testing.T) uiRecording {
 		c, _, thread := openScenarioWith(t, func(t *testing.T, url string) *oakconfig.Config { return writeApprovalTestConfig(t, url) },
-			sseChunks(recallCallStream, toolCallsFinish), textReply("查过了。"))
+			acorntest.Stream(recallCallStream, acorntest.ToolCallsFinish), acorntest.Answer("查过了。"))
 		ctx := context.Background()
 		run, err := startOwnerRun(ctx, c, thread, "查一下 probe")
 		if err != nil {
@@ -138,46 +138,42 @@ var uiScenarios = []struct {
 		return recordThread(t, c, thread, run.ID)
 	}},
 	{"interjection", func(t *testing.T) uiRecording {
-		gate := make(chan struct{})
-		var once sync.Once
-		t.Cleanup(func() { once.Do(func() { close(gate) }) })
-		c, provider, thread := openScenario(t, toolCallChunk("look", "shell", map[string]any{"command": "true"}), textReply("好，也改了颜色。"))
-		provider.mu.Lock()
-		provider.gates = map[int]chan struct{}{0: gate}
-		provider.mu.Unlock()
+		c, provider, thread := openScenario(t, acorntest.Call("look", "shell", map[string]any{"command": "true"}), acorntest.Answer("好，也改了颜色。"))
+		release := provider.Hold(0)
+		t.Cleanup(release)
 		ctx := context.Background()
 		run, err := startOwnerRun(ctx, c, thread, "改按钮")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for provider.requestCount() == 0 {
+		for len(provider.Requests()) == 0 {
 			time.Sleep(5 * time.Millisecond)
 		}
 		sendMessage(t, c, thread, "顺便把颜色也改了", sendQueued)
-		once.Do(func() { close(gate) })
+		release()
 		waitRunStatus(t, c, run.ID, "completed")
 		return recordThread(t, c, thread, run.ID)
 	}},
 	{"sub_run", func(t *testing.T) uiRecording {
-		provider := &routedOpenAI{respond: func(request map[string]any) string {
-			if isSubRunRequest(request) {
-				if slices.ContainsFunc(requestMessages(request), func(m map[string]any) bool { return m["role"] == "tool" }) {
-					return textReply("交回了")
+		provider := acorntest.NewRoutedModel(func(request map[string]any) string {
+			if acorntest.IsSubRun(request) {
+				if slices.ContainsFunc(acorntest.Messages(request), func(m map[string]any) bool { return m["role"] == "tool" }) {
+					return acorntest.Answer("交回了")
 				}
-				return toolCallChunk("submit", "submit", map[string]any{"summary": "三处用了旧按钮"})
+				return acorntest.Call("submit", "submit", map[string]any{"summary": "三处用了旧按钮"})
 			}
-			calls := modelCalls(request)
+			calls := acorntest.ToolCalls(request)
 			switch {
 			case countCalls(calls, "delegate", "start", 0) == 0:
-				return toolCallChunk("start", "delegate", map[string]any{"action": "start", "objective": "找出用旧按钮的页面"})
-			case strings.Contains(userTexts(request), "[sub_run task 1, attempt 1: succeeded]") && countCalls(calls, "delegate", "accept", 1) == 0:
-				return toolCallChunk("accept", "delegate", map[string]any{"action": "accept", "task": 1})
+				return acorntest.Call("start", "delegate", map[string]any{"action": "start", "objective": "找出用旧按钮的页面"})
+			case strings.Contains(acorntest.UserText(request), "[sub_run task 1, attempt 1: succeeded]") && countCalls(calls, "delegate", "accept", 1) == 0:
+				return acorntest.Call("accept", "delegate", map[string]any{"action": "accept", "task": 1})
 			case countCalls(calls, "delegate", "accept", 1) == 1:
-				return textReply("三处页面用了旧按钮。")
+				return acorntest.Answer("三处页面用了旧按钮。")
 			default:
-				return textReply("等它回来。")
+				return acorntest.Answer("等它回来。")
 			}
-		}}
+		})
 		server := httptest.NewServer(provider)
 		t.Cleanup(server.Close)
 		c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, "", briefingOff), Options{})
@@ -217,7 +213,7 @@ var uiScenarios = []struct {
 			t.Fatal(err)
 		}
 		waitRunStatus(t, c, stopped.ID, "failed")
-		provider.add(textReply("好，不跑了。"))
+		provider.Add(acorntest.Answer("好，不跑了。"))
 		next, err := startOwnerRun(ctx, c, thread, "先不跑了")
 		if err != nil {
 			t.Fatal(err)
@@ -227,11 +223,11 @@ var uiScenarios = []struct {
 	}},
 	{"question", func(t *testing.T) uiRecording {
 		c, _, thread := openScenario(t,
-			toolCallChunk("ask", "ask_operator", map[string]any{
+			acorntest.Call("ask", "ask_operator", map[string]any{
 				"title": "按钮的位置", "question": "登录按钮放在哪一边？",
 				"options": []map[string]string{{"id": "center", "label": "居中"}, {"id": "right", "label": "靠右"}},
 			}),
-			textReply("好，放右边。"))
+			acorntest.Answer("好，放右边。"))
 		ctx := context.Background()
 		run, err := startOwnerRun(ctx, c, thread, "调一下登录按钮")
 		if err != nil {
@@ -250,7 +246,7 @@ var uiScenarios = []struct {
 		return recordThread(t, c, thread, run.ID)
 	}},
 	{"resume", func(t *testing.T) uiRecording {
-		provider := &fakeOpenAI{replies: []string{sleepCall("build")}}
+		provider := newModel(sleepCall("build"))
 		server := httptest.NewServer(provider)
 		t.Cleanup(server.Close)
 		cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -267,7 +263,7 @@ var uiScenarios = []struct {
 			t.Fatal(err)
 		}
 		cutWhileInShell(t, first, thread.ID)
-		provider.add(toolCallChunk("jobs", "job", map[string]any{"action": "list"}), textReply("构建被打断了，重新跑完了。"))
+		provider.Add(acorntest.Call("jobs", "job", map[string]any{"action": "list"}), acorntest.Answer("构建被打断了，重新跑完了。"))
 		second := reopen(t, cfg)
 		t.Cleanup(func() { _ = second.Close() })
 		resumed := waitNewRun(t, second, thread.ID, cut.ID)
@@ -276,14 +272,14 @@ var uiScenarios = []struct {
 }
 
 // openScenario opens a container on the scripted replies with a thread.
-func openScenario(t *testing.T, replies ...string) (*Container, *fakeOpenAI, string) {
+func openScenario(t *testing.T, replies ...string) (*Container, *acorntest.Model, string) {
 	t.Helper()
 	return openScenarioWith(t, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) }, replies...)
 }
 
-func openScenarioWith(t *testing.T, configure func(*testing.T, string) *oakconfig.Config, replies ...string) (*Container, *fakeOpenAI, string) {
+func openScenarioWith(t *testing.T, configure func(*testing.T, string) *oakconfig.Config, replies ...string) (*Container, *acorntest.Model, string) {
 	t.Helper()
-	provider := &fakeOpenAI{replies: replies}
+	provider := newModel(replies...)
 	server := httptest.NewServer(provider)
 	t.Cleanup(server.Close)
 	c, err := NewContainer(context.Background(), configure(t, server.URL), Options{})

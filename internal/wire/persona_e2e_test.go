@@ -6,11 +6,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ycvk/acorn/acorntest"
 )
 
 func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -26,13 +28,11 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 	if _, err := c.Persona().Save(ctx, "你是小橡，说话像老朋友。", seeded.Revision); err != nil {
 		t.Fatal(err)
 	}
-	provider.replies = []string{textReply("嗨。")}
+	provider.Add(acorntest.Answer("嗨。"))
 	if result, err := c.RunOnce(ctx, "", "打个招呼"); err != nil || result.Status != "succeeded" {
 		t.Fatalf("result %+v %v", result, err)
 	}
-	provider.mu.Lock()
-	requests := append([]map[string]any(nil), provider.requests...)
-	provider.mu.Unlock()
+	requests := provider.Requests()
 	if len(requests) != 1 {
 		t.Fatalf("model requests %d", len(requests))
 	}
@@ -49,10 +49,10 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 	}
 	first, _ := messages[0].(map[string]any)
 	last, _ := messages[len(messages)-1].(map[string]any)
-	if first["role"] != "system" || strings.Contains(chatContentText(first["content"]), "你是小橡") {
+	if first["role"] != "system" || strings.Contains(acorntest.ContentText(first["content"]), "你是小橡") {
 		t.Fatalf("the instruction must not carry the persona: %v", first)
 	}
-	if last["role"] != "system" || chatContentText(last["content"]) != "你是小橡，说话像老朋友。" {
+	if last["role"] != "system" || acorntest.ContentText(last["content"]) != "你是小橡，说话像老朋友。" {
 		t.Fatalf("the model call must end with the persona: %v", last)
 	}
 

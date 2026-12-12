@@ -12,7 +12,7 @@ import (
 )
 
 func TestDeletingANoteForgetsIt(t *testing.T) {
-	server := httptest.NewServer(&fakeOpenAI{})
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {

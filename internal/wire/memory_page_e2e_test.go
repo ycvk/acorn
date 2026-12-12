@@ -16,7 +16,7 @@ import (
 
 func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	ctx := context.Background()
-	server := httptest.NewServer(&fakeOpenAI{})
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, ""), Options{})
 	if err != nil {

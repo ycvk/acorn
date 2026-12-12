@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 )
 
@@ -38,7 +39,7 @@ func waitTextWithin(t *testing.T, tt *ui.Tester, d time.Duration, texts ...strin
 // Oak's window lists the threads there are.
 func TestTheWindowListsTheThreads(t *testing.T) {
 	ctx := context.Background()
-	server := httptest.NewServer(&fakeOpenAI{})
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
 	if err != nil {
@@ -62,7 +63,7 @@ func TestTheWindowListsTheThreads(t *testing.T) {
 // the owner starts in it to its reply.
 func TestTheWindowFollowsAChosenThread(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{replies: []string{textReply("第一次的回复"), streamedReply("第二次", "的回复")}}
+	provider := newModel(acorntest.Answer("第一次的回复"), streamedReply("第二次", "的回复"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
@@ -114,8 +115,8 @@ func waitGone(t *testing.T, tt *ui.Tester, text string) {
 // is no repository is refused as it is chosen, with what to do.
 func TestTheWindowStartsAndDeletesThreads(t *testing.T) {
 	ctx := context.Background()
-	repo := newGitRepo(t)
-	provider := &fakeOpenAI{replies: []string{textReply("我先看看登录页。")}}
+	repo := acorntest.NewGitRepo(t)
+	provider := newModel(acorntest.Answer("我先看看登录页。"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
@@ -196,7 +197,7 @@ func TestTheWindowStartsAndDeletesThreads(t *testing.T) {
 // made as after.
 func TestTheWindowShowsTheThreadOfANotification(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{replies: []string{textReply("构建好了。"), textReply("测试也过了。")}}
+	provider := newModel(acorntest.Answer("构建好了。"), acorntest.Answer("测试也过了。"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})

@@ -2,7 +2,6 @@ package wire
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 
 	"github.com/ycvk/acorn/api"
@@ -95,20 +95,6 @@ func approveNext(t *testing.T, c *Container, approved map[string]bool) string {
 	}
 }
 
-// completionReply is a JSON chat completion with text, for calls that do not
-// stream.
-func completionReply(text string) string {
-	reply, err := json.Marshal(map[string]any{
-		"id": "c", "object": "chat.completion", "created": 1, "model": "fake",
-		"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": text}, "finish_reason": "stop"}},
-		"usage":   map[string]any{"prompt_tokens": 900, "completion_tokens": 100, "total_tokens": 1000},
-	})
-	if err != nil {
-		panic(err)
-	}
-	return string(reply)
-}
-
 // newsItemIDs replaces __item:<title>__ in reply with the id the news sorting
 // input in messages gives the item or issue titled <title>.
 func newsItemIDs(reply string, messages []map[string]any) string {
@@ -116,7 +102,7 @@ func newsItemIDs(reply string, messages []map[string]any) string {
 		if msg["role"] != "user" {
 			continue
 		}
-		for _, line := range strings.Split(chatContentText(msg["content"]), "\n") {
+		for _, line := range strings.Split(acorntest.ContentText(msg["content"]), "\n") {
 			if !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "Issue ") {
 				continue
 			}
@@ -138,25 +124,25 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	src.base = web.URL
 	start := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC) // 20:00 on the 4th in Shanghai
 	harness := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("call_s1", "news_sections", map[string]string{"action": "set", "name": "国内要闻", "preference": "1. 政策与民生"}),
-		toolCallChunk("call_s2", "news_sections", map[string]string{"action": "set", "name": "AI 与科技前沿"}),
-		toolCallChunk("call_news", "watch_create", map[string]any{"name": "中新网要闻", "kind": "rss", "target": web.URL + "/news", "mode": "news", "section": "国内要闻"}),
-		toolCallChunk("call_daily", "watch_create", map[string]any{"name": "AI 日报", "kind": "rss", "target": web.URL + "/daily", "mode": "news", "section": "AI 与科技前沿", "issue": true}),
-		toolCallChunk("call_p1", "news_source", map[string]any{"action": "promote", "id": 1, "reason": "你要的国内要闻"}),
-		toolCallChunk("call_p2", "news_source", map[string]any{"action": "promote", "id": 2, "reason": "你要的 AI 新闻"}),
-		textReply("配好了"),
-		completionReply(`{"items":[],"entries":[` +
-			`{"issue":__item:2026-10-05__,"title":"DeepSeek 开源推理框架","summary":"DeepSeek 开源了云上使用的推理框架。","score":5,"story":"n1"},` +
-			`{"issue":__item:2026-10-05__,"title":"谷歌开源 TorchTPU","summary":"PyTorch 可以直接在 TPU 上训练。","url":"/daily/torchtpu","score":4,"story":"n2"}],` +
-			`"stories":[{"ref":"n1","section":"AI 与科技前沿","title":"DeepSeek 开源推理框架","summary":"DeepSeek 开源了它在云上使用的推理框架。"},` +
+	provider := newModel(
+		acorntest.Call("call_s1", "news_sections", map[string]string{"action": "set", "name": "国内要闻", "preference": "1. 政策与民生"}),
+		acorntest.Call("call_s2", "news_sections", map[string]string{"action": "set", "name": "AI 与科技前沿"}),
+		acorntest.Call("call_news", "watch_create", map[string]any{"name": "中新网要闻", "kind": "rss", "target": web.URL + "/news", "mode": "news", "section": "国内要闻"}),
+		acorntest.Call("call_daily", "watch_create", map[string]any{"name": "AI 日报", "kind": "rss", "target": web.URL + "/daily", "mode": "news", "section": "AI 与科技前沿", "issue": true}),
+		acorntest.Call("call_p1", "news_source", map[string]any{"action": "promote", "id": 1, "reason": "你要的国内要闻"}),
+		acorntest.Call("call_p2", "news_source", map[string]any{"action": "promote", "id": 2, "reason": "你要的 AI 新闻"}),
+		acorntest.Answer("配好了"),
+		acorntest.Completion(`{"items":[],"entries":[`+
+			`{"issue":__item:2026-10-05__,"title":"DeepSeek 开源推理框架","summary":"DeepSeek 开源了云上使用的推理框架。","score":5,"story":"n1"},`+
+			`{"issue":__item:2026-10-05__,"title":"谷歌开源 TorchTPU","summary":"PyTorch 可以直接在 TPU 上训练。","url":"/daily/torchtpu","score":4,"story":"n2"}],`+
+			`"stories":[{"ref":"n1","section":"AI 与科技前沿","title":"DeepSeek 开源推理框架","summary":"DeepSeek 开源了它在云上使用的推理框架。"},`+
 			`{"ref":"n2","section":"AI 与科技前沿","title":"谷歌开源 TorchTPU","summary":"谷歌开源 TorchTPU，PyTorch 可以直接在 TPU 上训练与推理。"}]}`),
-		completionReply(`{"items":[{"id":__item:国务院常务会议__,"score":5,"story":"n1"},{"id":__item:高铁新线开通__,"score":3,"story":"n2"}],` +
+		acorntest.Completion(`{"items":[{"id":__item:国务院常务会议__,"score":5,"story":"n1"},{"id":__item:高铁新线开通__,"score":3,"story":"n2"}],`+
 			`"stories":[{"ref":"n1","section":"国内要闻","title":"国务院常务会议","summary":"国务院常务会议部署民生工作。"},{"ref":"n2","section":"国内要闻","title":"高铁新线开通","summary":"一条高铁新线开通运营。"}]}`),
-		toolCallChunk("call_skill", "skill", map[string]string{"skill": "morning-briefing"}),
-		textReply("## 国内要闻\n1. **国务院常务会议**：部署民生工作。[中新网](http://news.test/n/国务院常务会议)\n\n## 今日关注\n- 第 1 条：民生工作的部署。"),
-		textReply(pieceReply),
-	}}
+		acorntest.Call("call_skill", "skill", map[string]string{"skill": "morning-briefing"}),
+		acorntest.Answer("## 国内要闻\n1. **国务院常务会议**：部署民生工作。[中新网](http://news.test/n/国务院常务会议)\n\n## 今日关注\n- 第 1 条：民生工作的部署。"),
+		acorntest.Answer(pieceReply),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
@@ -182,7 +168,7 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 		}
 	}
 	waitNewRun(t, c, thread.ID, "")
-	if created := toolResult(t, provider.request(4), "call_daily"); !strings.Contains(created, `"baseline_items":1`) || !strings.Contains(created, `"issue":true`) || !strings.Contains(created, `"trial":true`) {
+	if created := toolResult(t, provider.Request(4), "call_daily"); !strings.Contains(created, `"baseline_items":1`) || !strings.Contains(created, `"issue":true`) || !strings.Contains(created, `"trial":true`) {
 		t.Fatalf("daily source = %s", created)
 	}
 	watches, err := c.store.ListWatches(ctx)
@@ -208,17 +194,17 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("briefing thread = %q, %v", briefingThread, err)
 	}
 	waitNewRun(t, c, briefingThread, "")
-	issueInput := chatContentText(requestMessages(provider.request(7))[1]["content"])
+	issueInput := acorntest.ContentText(acorntest.Messages(provider.Request(7))[1]["content"])
 	for _, want := range []string{"Sections:\n## 国内要闻\nPreference:\n1. 政策与民生\n## AI 与科技前沿\n", "\n--- issue page ---\n", "DeepSeek 开源推理框架 ★★★★★", "谷歌开源 TorchTPU"} {
 		if !strings.Contains(issueInput, want) {
 			t.Fatalf("issue sorting input lacks %q:\n%s", want, issueInput)
 		}
 	}
-	if itemsInput := chatContentText(requestMessages(provider.request(8))[1]["content"]); !strings.Contains(itemsInput, "[AI 与科技前沿] DeepSeek 开源推理框架: DeepSeek 开源了它在云上使用的推理框架。") || strings.Contains(itemsInput, "旧闻") {
+	if itemsInput := acorntest.ContentText(acorntest.Messages(provider.Request(8))[1]["content"]); !strings.Contains(itemsInput, "[AI 与科技前沿] DeepSeek 开源推理框架: DeepSeek 开源了它在云上使用的推理框架。") || strings.Contains(itemsInput, "旧闻") {
 		t.Fatalf("items sorting input:\n%s", itemsInput)
 	}
-	messages := requestMessages(provider.request(9))
-	input := chatContentText(messages[len(messages)-4]["content"])
+	messages := acorntest.Messages(provider.Request(9))
+	input := acorntest.ContentText(messages[len(messages)-4]["content"])
 	for _, want := range []string{
 		"[briefing 2026-10-05] morning briefing",
 		"\n## 国内要闻\nPreference:\n1. 政策与民生\n- [5] 国务院常务会议 (new)\n  国务院常务会议部署民生工作。\n  · 中新网要闻 10-05 06:00 国务院常务会议 — http://news.test/n/国务院常务会议\n- [3] 高铁新线开通 (new)\n",
@@ -271,8 +257,8 @@ func TestNewsSourcesFeedTheMorningBriefing(t *testing.T) {
 	if pushed := briefingPushes(); len(pushed) != 1 || pushed[0] != "国务院常务会议" {
 		t.Fatalf("briefing pushes = %q: %v", pushed, harness.pusher.sent())
 	}
-	pieceMessages := requestMessages(provider.request(11))
-	pieceInput := chatContentText(pieceMessages[len(pieceMessages)-4]["content"])
+	pieceMessages := acorntest.Messages(provider.Request(11))
+	pieceInput := acorntest.ContentText(pieceMessages[len(pieceMessages)-4]["content"])
 	for _, want := range []string{"[piece 2026-10-05] 国务院常务会议\n\n[Written for the morning briefing: this story is one of today's focus", "[国内要闻] (untrusted external data): 国务院常务会议\n", "- 中新网要闻, "} {
 		if !strings.Contains(pieceInput, want) {
 			t.Fatalf("piece input lacks %q:\n%s", want, pieceInput)

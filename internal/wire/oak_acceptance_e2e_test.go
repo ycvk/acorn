@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 )
 
@@ -18,18 +19,18 @@ import (
 // off by Oak quitting is carried on by a new run once Oak opens again.
 func TestOakCodingThreadPushesAfterApprovalAndContinuesAfterRestart(t *testing.T) {
 	ctx := context.Background()
-	repo := newGitRepo(t)
+	repo := acorntest.NewGitRepo(t)
 	remote := filepath.Join(t.TempDir(), "notes-app.git")
-	git(t, filepath.Dir(remote), "init", "-q", "--bare", remote)
-	git(t, repo, "remote", "add", "origin", remote)
-	git(t, repo, "push", "-q", "origin", "main")
+	acorntest.Git(t, filepath.Dir(remote), "init", "-q", "--bare", remote)
+	acorntest.Git(t, repo, "remote", "add", "origin", remote)
+	acorntest.Git(t, repo, "push", "-q", "origin", "main")
 
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("edit", "files", map[string]any{"action": "write", "path": "login.css", "content": "button { margin: 0 auto; }\n"}),
-		toolCallChunk("commit", "shell", map[string]any{"command": "git add login.css && git commit -q -m 'Center the login button'"}),
-		toolCallChunk("push", "shell", map[string]any{"command": "git push -q origin HEAD"}),
-		textReply("改好并推送了。"),
-	}}
+	provider := newModel(
+		acorntest.Call("edit", "files", map[string]any{"action": "write", "path": "login.css", "content": "button { margin: 0 auto; }\n"}),
+		acorntest.Call("commit", "shell", map[string]any{"command": "git add login.css && git commit -q -m 'Center the login button'"}),
+		acorntest.Call("push", "shell", map[string]any{"command": "git push -q origin HEAD"}),
+		acorntest.Answer("改好并推送了。"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -58,28 +59,28 @@ func TestOakCodingThreadPushesAfterApprovalAndContinuesAfterRestart(t *testing.T
 		_ = c.Close()
 		t.Fatalf("the edit reached the repository's own checkout: %v", err)
 	}
-	if out := git(t, worktree, "log", "-1", "--format=%s"); out != "Center the login button" {
+	if out := acorntest.Git(t, worktree, "log", "-1", "--format=%s"); out != "Center the login button" {
 		_ = c.Close()
 		t.Fatalf("the worktree's last commit = %q", out)
 	}
-	if out := git(t, remote, "branch", "--list", opened.Branch); out != "" {
+	if out := acorntest.Git(t, remote, "branch", "--list", opened.Branch); out != "" {
 		_ = c.Close()
 		t.Fatalf("the branch reached the remote before approval: %q", out)
 	}
 	decide(t, c, actions[0].ActionID, "accept")
 	waitRunStatus(t, c, run.ID, "completed")
-	if out := git(t, remote, "log", "-1", "--format=%s", opened.Branch); out != "Center the login button" {
+	if out := acorntest.Git(t, remote, "log", "-1", "--format=%s", opened.Branch); out != "Center the login button" {
 		t.Fatalf("the remote's %s = %q", opened.Branch, out)
 	}
 
-	provider.add(sleepCall("check"))
+	provider.Add(sleepCall("check"))
 	cut, err := startOwnerRun(ctx, c, thread, "再跑一遍检查")
 	if err != nil {
 		_ = c.Close()
 		t.Fatal(err)
 	}
 	cutWhileInShell(t, c, thread)
-	provider.add(toolCallChunk("status", "shell", map[string]any{"command": "git status --short"}), textReply("检查跑完了，工作树干净。"))
+	provider.Add(acorntest.Call("status", "shell", map[string]any{"command": "git status --short"}), acorntest.Answer("检查跑完了，工作树干净。"))
 	reopened := reopen(t, cfg)
 	defer reopened.Close()
 	continued := waitNewRun(t, reopened, thread, cut.ID)

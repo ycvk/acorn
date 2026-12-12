@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
 )
@@ -19,8 +20,8 @@ import (
 // side by side, as it was and is, on request.
 func TestTheDiffTabShowsTheChanges(t *testing.T) {
 	ctx := context.Background()
-	repo := newGitRepo(t)
-	server := httptest.NewServer(&fakeOpenAI{})
+	repo := acorntest.NewGitRepo(t)
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	c, err := NewContainer(ctx, writeTestConfig(t, server.URL, "", briefingOff), Options{})
 	if err != nil {

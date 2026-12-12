@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/views"
@@ -26,10 +27,10 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 		"article": "https://example.com/long-read",
 		"next":    []any{map[string]any{"id": "a", "label": "写摘要"}, map[string]any{"id": "b", "label": "设个提醒"}},
 	}}
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("offer", "show_view", next),
-		textReply("读完了，接下来想怎么处理？"),
-	}}
+	provider := newModel(
+		acorntest.Call("offer", "show_view", next),
+		acorntest.Answer("读完了，接下来想怎么处理？"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -52,9 +53,9 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 	}
 	viewID := shownViews[0].ID
 	// The run the button starts updates the view the first run showed.
-	provider.add(
-		toolCallChunk("mark", "update_view", map[string]any{"view_id": viewID, "title": "读完之后（已整理）"}),
-		textReply("整理好了"),
+	provider.Add(
+		acorntest.Call("mark", "update_view", map[string]any{"view_id": viewID, "title": "读完之后（已整理）"}),
+		acorntest.Answer("整理好了"),
 	)
 	runs := c.Services().Views
 	press := func(viewID string, req views.ActionRequest) error {
@@ -72,7 +73,7 @@ func TestViewActionsComeBackAsTheOwnersMessage(t *testing.T) {
 	waitRunStatus(t, c, sent.Run.ID, "completed")
 
 	// The model sees the owner's words and, beside them, which view and action sent them.
-	input := lastOwnerInput(provider.request(2))
+	input := lastOwnerInput(provider.Request(2))
 	for _, want := range []string{"整理成笔记", `[Sent from your view "读完之后" (` + viewID + `) through note: action save_note]`, `Context: {"url":"https://example.com/long-read"}`} {
 		if !strings.Contains(input, want) {
 			t.Fatalf("model input %q\nwant it to contain %q", input, want)

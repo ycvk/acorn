@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
 // The push announces the action and the conversation it waits in.
 func TestInterruptedRunPushesItsPendingAction(t *testing.T) {
 	largeCall := strings.Replace(recallCallStream, "probe", strings.Repeat("probe ", 1200), 1)
-	provider := &fakeOpenAI{replies: []string{sseChunks(largeCall, toolCallsFinish)}}
+	provider := newModel(acorntest.Stream(largeCall, acorntest.ToolCallsFinish))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	harness := newPushHarness(time.Date(2026, 10, 11, 14, 0, 0, 0, time.UTC))
@@ -52,7 +53,7 @@ func TestInterruptedRunPushesItsPendingAction(t *testing.T) {
 // The owner asked for something just now and the run stops for their
 // approval inside quiet hours: the push goes out at once.
 func TestApprovalTheOwnerWaitsForPushesInsideQuietHours(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{sseChunks(recallCallStream, toolCallsFinish)}}
+	provider := newModel(acorntest.Stream(recallCallStream, acorntest.ToolCallsFinish))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	harness := newPushHarness(time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC))

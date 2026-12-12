@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -22,7 +23,7 @@ import (
 func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	ctx := context.Background()
 	h := newPushHarness(time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -34,17 +35,17 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	provider.add(
-		toolCallChunk("goal", "goal", map[string]any{"action": "start", "objective": "把书下好并整理成笔记", "max_runs": 3}),
-		toolCallChunk("download", "shell", map[string]any{"command": "sleep 1; printf 第一章 > book.txt", "wait_seconds": 0}),
-		toolCallChunk("wait", "follow_up", map[string]string{"task": "书下好了就整理", "path": "book.txt"}),
-		textReply("开始下载了，下好我接着整理。"),
+	provider.Add(
+		acorntest.Call("goal", "goal", map[string]any{"action": "start", "objective": "把书下好并整理成笔记", "max_runs": 3}),
+		acorntest.Call("download", "shell", map[string]any{"command": "sleep 1; printf 第一章 > book.txt", "wait_seconds": 0}),
+		acorntest.Call("wait", "follow_up", map[string]string{"task": "书下好了就整理", "path": "book.txt"}),
+		acorntest.Answer("开始下载了，下好我接着整理。"),
 	)
 	if _, err := startOwnerRun(ctx, c, thread.ID, "把这本书下好整理成笔记"); err != nil {
 		t.Fatal(err)
 	}
 	latest := waitNewRun(t, c, thread.ID, "").RunID
-	tools := requestTools(provider.request(0))
+	tools := acorntest.Tools(provider.Request(0))
 	for _, name := range []string{"shell", "job", "follow_up", "files", "send_file"} {
 		if !slices.Contains(tools, name) {
 			t.Fatalf("the run's first model call lacks %s: %v", name, tools)
@@ -56,11 +57,11 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	}
 
 	// Nothing wakes while the download runs; the goal waits for the follow-up.
-	calls := provider.requestCount()
+	calls := len(provider.Requests())
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != calls {
+	if len(provider.Requests()) != calls {
 		t.Fatal("a run started before the file was ready")
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -73,14 +74,14 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	provider.add(textReply("书下好了，接下来整理。"))
+	provider.Add(acorntest.Answer("书下好了，接下来整理。"))
 	for range 2 {
 		if err := c.wake.Tick(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
 	latest = waitNewRun(t, c, thread.ID, latest).RunID
-	woken := requestText(provider.request(calls))
+	woken := acorntest.Text(provider.Request(calls))
 	if !strings.Contains(woken, "[follow_up #1, set 2026-11-03 08:00] 书下好了就整理\nWhat happened: "+filepath.Join(home, "book.txt")+" is ready: 9 bytes, unchanged since the previous check") {
 		t.Fatalf("follow-up run input:\n%s", woken)
 	}
@@ -89,17 +90,17 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	}
 
 	// The goal continues the conversation after the follow-up's run.
-	calls = provider.requestCount()
-	provider.add(
-		toolCallChunk("tell", "notify_owner", map[string]string{"title": "书整理好了", "body": "笔记《第一章》写好了"}),
-		toolCallChunk("done", "goal", map[string]string{"action": "done", "result": "书下好了，笔记《第一章》也写好了"}),
-		textReply("整理好了。"),
+	calls = len(provider.Requests())
+	provider.Add(
+		acorntest.Call("tell", "notify_owner", map[string]string{"title": "书整理好了", "body": "笔记《第一章》写好了"}),
+		acorntest.Call("done", "goal", map[string]string{"action": "done", "result": "书下好了，笔记《第一章》也写好了"}),
+		acorntest.Answer("整理好了。"),
 	)
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, thread.ID, latest)
-	if text := requestText(provider.request(calls)); !strings.Contains(text, "[goal #1, run 1 of 3] Objective: 把书下好并整理成笔记") {
+	if text := acorntest.Text(provider.Request(calls)); !strings.Contains(text, "[goal #1, run 1 of 3] Objective: 把书下好并整理成笔记") {
 		t.Fatalf("goal run input:\n%s", text)
 	}
 	for range 2 {
@@ -114,8 +115,8 @@ func TestLongWorkContinuesUntilTheGoalIsDone(t *testing.T) {
 	if got := sent[0]; got.Title != "书整理好了" || got.Body != "笔记《第一章》写好了" || got.ThreadID != thread.ID {
 		t.Fatalf("push = %+v", got)
 	}
-	if provider.requestCount() != calls+3 {
-		t.Fatalf("model requests = %d, want no run after the goal ended", provider.requestCount())
+	if len(provider.Requests()) != calls+3 {
+		t.Fatalf("model requests = %d, want no run after the goal ended", len(provider.Requests()))
 	}
 	if wakes, err := c.store.CountWakesSince(ctx, time.Time{}); err != nil || wakes != 2 {
 		t.Fatalf("wakes = %d, %v; want the follow-up and the goal run", wakes, err)

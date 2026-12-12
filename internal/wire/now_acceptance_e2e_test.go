@@ -15,7 +15,7 @@ import (
 
 func TestNowPageReadsAndChangesTheStore(t *testing.T) {
 	start := time.Date(2026, 10, 11, 8, 0, 0, 0, time.UTC)
-	server := httptest.NewServer(&fakeOpenAI{})
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
 	clock := &testClock{now: start}

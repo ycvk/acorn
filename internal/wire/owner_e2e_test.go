@@ -6,13 +6,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ycvk/acorn/acorntest"
 )
 
 // The name the owner saves reaches the next run's instruction without a
 // restart, clearing it takes it out again, and a restart keeps it.
 func TestTheNextRunKnowsWhatToCallTheOwner(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeOpenAI{}
+	provider := acorntest.NewRoutedModel(func(map[string]any) string { return acorntest.Answer("好。") })
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -25,16 +27,12 @@ func TestTheNextRunKnowsWhatToCallTheOwner(t *testing.T) {
 	// spare replies and its request is the one carrying its input.
 	runRequest := func(input string) string {
 		t.Helper()
-		provider.mu.Lock()
-		provider.replies = []string{textReply("好。"), textReply("好。"), textReply("好。")}
-		provider.mu.Unlock()
 		if result, err := c.RunOnce(ctx, "", input); err != nil || result.Status != "succeeded" {
 			t.Fatalf("run %q: %+v %v", input, result, err)
 		}
-		provider.mu.Lock()
-		defer provider.mu.Unlock()
-		for i := len(provider.requests) - 1; i >= 0; i-- {
-			body, err := json.Marshal(provider.requests[i])
+		requests := provider.Requests()
+		for i := len(requests) - 1; i >= 0; i-- {
+			body, err := json.Marshal(requests[i])
 			if err != nil {
 				t.Fatal(err)
 			}

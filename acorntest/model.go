@@ -12,12 +12,14 @@ import (
 	"sync"
 )
 
-// Model replays scripted chat completions in request order and records every
-// request body. Streaming requests get an SSE script, the others a JSON
-// completion.
+// Model is a chat completions server for tests: it replays scripted replies
+// in request order, or answers each request from what it carries, and
+// records every request body. Streaming requests get an SSE script, the
+// others a JSON completion.
 type Model struct {
 	mu       sync.Mutex
 	replies  []string
+	respond  func(request map[string]any) string
 	requests []map[string]any
 	// gates holds a reply until the channel for that request is closed.
 	gates   map[int]chan struct{}
@@ -27,6 +29,12 @@ type Model struct {
 // NewModel scripts replies for the first requests.
 func NewModel(replies ...string) *Model {
 	return &Model{replies: replies, gates: map[int]chan struct{}{}}
+}
+
+// NewRoutedModel answers each request with respond, for runs whose model
+// calls interleave.
+func NewRoutedModel(respond func(request map[string]any) string) *Model {
+	return &Model{respond: respond, gates: map[int]chan struct{}{}}
 }
 
 // WithRewrite has rewrite change each reply before it is sent, given the
@@ -43,13 +51,15 @@ func (m *Model) Add(replies ...string) {
 	m.replies = append(m.replies, replies...)
 }
 
-// Hold keeps the reply to request i until the returned function is called.
+// Hold keeps the reply to request i until release is called; calling it
+// again does nothing.
 func (m *Model) Hold(i int) (release func()) {
 	gate := make(chan struct{})
 	m.mu.Lock()
 	m.gates[i] = gate
 	m.mu.Unlock()
-	return func() { close(gate) }
+	var once sync.Once
+	return func() { once.Do(func() { close(gate) }) }
 }
 
 // Request returns the body of request i, or nil before it came.
@@ -93,11 +103,15 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		<-gate
 	}
 	m.mu.Lock()
-	reply, scripted := "", index < len(m.replies)
-	if scripted {
+	reply, scripted := "", index < len(m.replies) || m.respond != nil
+	if index < len(m.replies) {
 		reply = m.replies[index]
 	}
+	respond := m.respond
 	m.mu.Unlock()
+	if respond != nil {
+		reply = respond(request)
+	}
 	if !scripted {
 		http.Error(w, fmt.Sprintf("no scripted reply for request %d", index), http.StatusInternalServerError)
 		return
@@ -118,42 +132,4 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.WriteString(w, reply); err != nil {
 		return
 	}
-}
-
-// Messages returns the messages of a request body.
-func Messages(request map[string]any) []map[string]any {
-	raw, ok := request["messages"].([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]map[string]any, 0, len(raw))
-	for _, item := range raw {
-		if msg, ok := item.(map[string]any); ok {
-			out = append(out, msg)
-		}
-	}
-	return out
-}
-
-// ContentText returns the text of a message's content, a string or a list
-// of blocks.
-func ContentText(content any) string {
-	if text, ok := content.(string); ok {
-		return text
-	}
-	blocks, ok := content.([]any)
-	if !ok {
-		return ""
-	}
-	var text strings.Builder
-	for _, raw := range blocks {
-		block, ok := raw.(map[string]any)
-		if !ok || block["type"] != "text" {
-			continue
-		}
-		if s, ok := block["text"].(string); ok {
-			text.WriteString(s)
-		}
-	}
-	return text.String()
 }

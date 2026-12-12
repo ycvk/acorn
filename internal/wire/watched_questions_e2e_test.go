@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 )
@@ -20,7 +21,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
@@ -31,9 +32,9 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	provider.add(
-		toolCallChunk("watch", "concern", map[string]any{"action": "create", "title": "Qwen 4 发布了吗", "question": true, "reason": "截至 10 月 12 日还没有发布", "source_id": "__input_source__", "review_at": "2026-10-12T06:00:00Z"}),
-		textReply("还没有。这件事我会留意，有变化告诉你。"),
+	provider.Add(
+		acorntest.Call("watch", "concern", map[string]any{"action": "create", "title": "Qwen 4 发布了吗", "question": true, "reason": "截至 10 月 12 日还没有发布", "source_id": "__input_source__", "review_at": "2026-10-12T06:00:00Z"}),
+		acorntest.Answer("还没有。这件事我会留意，有变化告诉你。"),
 	)
 	if _, err := startOwnerRun(ctx, c, thread.ID, "Qwen 4 还没出吗？"); err != nil {
 		t.Fatal(err)
@@ -57,11 +58,11 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	}
 
 	// 15:00: the check runs in its own conversation and finds a new answer.
-	before := provider.requestCount()
-	provider.add(
-		toolCallChunk("look", "news_search", map[string]any{"query": "Qwen 4"}),
-		toolCallChunk("found", "concern", map[string]any{"action": "resolved", "id": question.ID, "revision": question.Revision, "reason": "今天发布了，见 https://example.com/qwen4", "source_id": "__source:news_search__"}),
-		textReply("Qwen 4 发布了吗：有新答案。"),
+	before := len(provider.Requests())
+	provider.Add(
+		acorntest.Call("look", "news_search", map[string]any{"query": "Qwen 4"}),
+		acorntest.Call("found", "concern", map[string]any{"action": "resolved", "id": question.ID, "revision": question.Revision, "reason": "今天发布了，见 https://example.com/qwen4", "source_id": "__source:news_search__"}),
+		acorntest.Answer("Qwen 4 发布了吗：有新答案。"),
 	)
 	h.clock.Set(time.Date(2026, 10, 12, 7, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
@@ -72,7 +73,7 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 		t.Fatalf("checks conversation = %q, %v", checks, err)
 	}
 	waitNewRun(t, c, checks, "")
-	check := requestText(provider.request(before))
+	check := acorntest.Text(provider.Request(before))
 	if !strings.Contains(check, "[questions 2026-10-12 15:00] Check the questions you are watching for the owner") || !strings.Contains(check, "- concern "+question.ID+" rev 1, asked 2026-10-12: Qwen 4 发布了吗\n  Answer so far: 截至 10 月 12 日还没有发布") {
 		t.Fatalf("check input:\n%s", check)
 	}
@@ -94,17 +95,17 @@ func TestAWatchedQuestionIsCheckedAndAnsweredWhereTheOwnerAsked(t *testing.T) {
 	}
 
 	// The next tick wakes the agent where the owner asked.
-	before = provider.requestCount()
-	provider.add(
-		toolCallChunk("tell", "notify_owner", map[string]string{"title": "Qwen 4 发布了吗", "body": "今天发布了"}),
-		toolCallChunk("done", "settle", map[string]any{"id": commitments[0].ID, "occurrence_id": 1, "action": "done", "source_id": "__notify_source__"}),
-		textReply("Qwen 4 今天发布了：https://example.com/qwen4"),
+	before = len(provider.Requests())
+	provider.Add(
+		acorntest.Call("tell", "notify_owner", map[string]string{"title": "Qwen 4 发布了吗", "body": "今天发布了"}),
+		acorntest.Call("done", "settle", map[string]any{"id": commitments[0].ID, "occurrence_id": 1, "action": "done", "source_id": "__notify_source__"}),
+		acorntest.Answer("Qwen 4 今天发布了：https://example.com/qwen4"),
 	)
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, thread.ID, asked.RunID)
-	wake := requestText(provider.request(before))
+	wake := acorntest.Text(provider.Request(before))
 	for _, want := range []string{"A question the owner asked in this conversation, which you were watching for them, has a new answer.", "Found by your check on 2026-10-12: 今天发布了，见 https://example.com/qwen4", "Qwen 4 还没出吗？"} {
 		if !strings.Contains(wake, want) {
 			t.Fatalf("the wake lacks %q:\n%s", want, wake)

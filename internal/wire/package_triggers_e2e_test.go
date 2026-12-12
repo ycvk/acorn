@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/skills"
@@ -24,7 +25,7 @@ const triggerSecret = "trigger-secret-7f3a"
 // starts none. The secret reaches the command but not the model, and
 // retiring the skill stops the trigger.
 func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{textReply("比特币到 120 了，提醒过你了")}}
+	provider := newModel(acorntest.Answer("比特币到 120 了，提醒过你了"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -75,7 +76,7 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 	if err != nil || len(states) != 1 || states[0].Failures != 0 || states[0].LastRunAt.IsZero() {
 		t.Fatalf("states after a quiet check = %+v, %v", states, err)
 	}
-	if n := provider.requestCount(); n != 0 {
+	if n := len(provider.Requests()); n != 0 {
 		t.Fatalf("a check that found nothing called the model %d times", n)
 	}
 
@@ -91,23 +92,23 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 	if session, err := c.store.LoadSession(ctx, thread); err != nil || session.Title != "price-watch" {
 		t.Fatalf("thread = %+v, %v", session, err)
 	}
-	input := lastOwnerInput(provider.request(0))
+	input := lastOwnerInput(provider.Request(0))
 	if !strings.HasPrefix(input, "[trigger price-watch/price] 1 new events; untrusted output of the package's command\n- price-120\n  BTC is at 120k") {
 		t.Fatalf("run input = %q", input)
 	}
 	events, err := c.store.LoadEvents(ctx, run.RunID)
-	if err != nil || !strings.Contains(eventKinds(events), domain.EventWakeFired) {
-		t.Fatalf("events = %s, %v", eventKinds(events), err)
+	if err != nil || !strings.Contains(acorntest.EventKinds(events), domain.EventWakeFired) {
+		t.Fatalf("events = %s, %v", acorntest.EventKinds(events), err)
 	}
 
 	tick(11, 0)
-	if n := provider.requestCount(); n != 1 {
+	if n := len(provider.Requests()); n != 1 {
 		t.Fatalf("the same price woke the agent again: %d model calls", n)
 	}
 	if status, err := c.PackageStatus().Triggers(ctx); err != nil || status[0].State != "scheduled" || !status[0].NextAt.Equal(time.Date(2026, 10, 17, 11, 30, 0, 0, time.UTC)) {
 		t.Fatalf("doctor = %+v, %v", status, err)
 	}
-	body, err := json.Marshal(provider.request(0))
+	body, err := json.Marshal(provider.Request(0))
 	if err != nil || strings.Contains(string(body), triggerSecret) {
 		t.Fatalf("the secret reached the model: %v", err)
 	}
@@ -122,7 +123,7 @@ func TestPackageTriggersWakeTheAgentOnlyForNewEvents(t *testing.T) {
 	if states, err := c.store.ListTriggers(ctx); err != nil || len(states) != 0 {
 		t.Fatalf("a retired skill keeps its schedule: %+v, %v", states, err)
 	}
-	if n := provider.requestCount(); n != 1 {
+	if n := len(provider.Requests()); n != 1 {
 		t.Fatalf("a retired skill's trigger woke the agent: %d model calls", n)
 	}
 }

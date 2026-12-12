@@ -1,13 +1,13 @@
-package wire
+package acorn
 
 import (
 	"context"
 	"fmt"
-	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/core"
 )
@@ -20,38 +20,29 @@ import (
 func TestThePlanOfARunReachesTheApp(t *testing.T) {
 	first := []map[string]any{{"label": "读 A", "status": "running"}, {"label": "读 B", "status": "pending"}, {"label": "写汇总", "status": "pending", "reply": true}}
 	second := []map[string]any{{"label": "读 A", "status": "done", "note": "1/1"}, {"label": "读 B", "status": "running"}, {"label": "写汇总", "status": "pending", "reply": true}}
-	provider := &routedOpenAI{}
-	provider.respond = func(request map[string]any) string {
-		switch calls := modelCalls(request); len(calls) {
+	provider := acorntest.NewRoutedModel(func(request map[string]any) string {
+		switch calls := acorntest.ToolCalls(request); len(calls) {
 		case 0:
-			return toolCallChunk("plan_1", "plan", map[string]any{"steps": first})
+			return acorntest.Call("plan_1", "plan", map[string]any{"steps": first})
 		case 1:
-			return toolCallChunk("plan_2", "plan", map[string]any{"steps": second})
+			return acorntest.Call("plan_2", "plan", map[string]any{"steps": second})
 		default:
-			return textReply("A 和 B 讲了三件事。")
+			return acorntest.Answer("A 和 B 讲了三件事。")
 		}
-	}
-	server := httptest.NewServer(provider)
-	defer server.Close()
-	c, err := NewContainer(context.Background(), writeTestConfig(t, server.URL, ""), Options{})
-	if err != nil {
-		t.Fatalf("container: %v", err)
-	}
-	defer c.Close()
+	})
+	c := openKernel(t, serveModel(t, provider, ""), core.ApprovalRules{})
+	defer closeKernel(t, c)
 	ctx := context.Background()
-	thread, err := c.threads.CreateThread(ctx, "读文章", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	started := sendMessage(t, c, thread.ID, "读一下 A 和 B 再汇总", sendStarted)
+	thread := newThread(t, c, "读文章", "")
+	started := sendMessage(t, c, thread, "读一下 A 和 B 再汇总", sendStarted)
 	waitRunStatusWithin(t, c, started.Run.ID, "completed", 30*time.Second)
 
-	for _, request := range provider.recorded() {
-		if tools := requestTools(request); !slices.Contains(tools, "plan") {
+	for _, request := range provider.Requests() {
+		if tools := acorntest.Tools(request); !slices.Contains(tools, "plan") {
 			t.Fatalf("the run's tools = %v", tools)
 		}
 	}
-	detail, err := c.events.LoadRunEventsForDetail(ctx, started.Run.ID)
+	detail, err := c.Services().Events.LoadRunEventsForDetail(ctx, started.Run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +61,7 @@ func TestThePlanOfARunReachesTheApp(t *testing.T) {
 		t.Fatalf("live plans = %q, want %q", plans, want)
 	}
 
-	listed := listMessages(t, c, thread.ID)
+	listed := listMessages(t, c, thread)
 	if got := messageLines(listed); !slices.Equal(got, []string{"user:读一下 A 和 B 再汇总", "assistant:A 和 B 讲了三件事。"}) {
 		t.Fatalf("messages = %v", got)
 	}

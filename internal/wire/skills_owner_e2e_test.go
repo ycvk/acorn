@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/skills"
 )
@@ -13,12 +14,12 @@ import (
 // TestOwnerRollbackReachesTheNextRun has the agent change a skill, the owner
 // roll the change back, and the next run load the rolled-back content.
 func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("call_skill_1", "skill", map[string]string{"skill": "orders"}),
-		textReply("按新流程导出了"),
-		toolCallChunk("call_skill_2", "skill", map[string]string{"skill": "orders"}),
-		textReply("按原来的流程看了最新订单"),
-	}}
+	provider := newModel(
+		acorntest.Call("call_skill_1", "skill", map[string]string{"skill": "orders"}),
+		acorntest.Answer("按新流程导出了"),
+		acorntest.Call("call_skill_2", "skill", map[string]string{"skill": "orders"}),
+		acorntest.Answer("按原来的流程看了最新订单"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -45,7 +46,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRunStatus(t, c, first.ID, "completed")
-	if loaded := toolResult(t, provider.request(1), "call_skill_1"); !strings.Contains(loaded, changed) {
+	if loaded := toolResult(t, provider.Request(1), "call_skill_1"); !strings.Contains(loaded, changed) {
 		t.Fatalf("the agent's revision was not loaded: %q", loaded)
 	}
 
@@ -73,7 +74,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRunStatus(t, c, second.ID, "completed")
-	if loaded := toolResult(t, provider.request(3), "call_skill_2"); !strings.Contains(loaded, original) || strings.Contains(loaded, changed) {
+	if loaded := toolResult(t, provider.Request(3), "call_skill_2"); !strings.Contains(loaded, original) || strings.Contains(loaded, changed) {
 		t.Fatalf("the next run did not load the rolled-back content: %q", loaded)
 	}
 }

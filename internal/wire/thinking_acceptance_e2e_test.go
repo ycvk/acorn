@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
@@ -22,7 +23,7 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 9, 19, 0, 0, 0, time.UTC)
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `"03:00"`})
@@ -36,11 +37,11 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.replies = []string{
-		withUsage(toolCallChunk("skill", "skill", map[string]string{"skill": "night-reflection"}), 20),
-		withUsage(toolCallChunk("release", "think", map[string]any{"id": records[0].ID, "revision": records[0].Revision, "state": "released", "content": "obsolete idea", "source_id": "message:1", "quote": "night reflection", "reason": "reviewed and no longer useful"}), 20),
-		withUsage(textReply("已放下这个念头。"), 20),
-	}
+	provider.Add(
+		withUsage(acorntest.Call("skill", "skill", map[string]string{"skill": "night-reflection"}), 20),
+		withUsage(acorntest.Call("release", "think", map[string]any{"id": records[0].ID, "revision": records[0].Revision, "state": "released", "content": "obsolete idea", "source_id": "message:1", "quote": "night reflection", "reason": "reviewed and no longer useful"}), 20),
+		withUsage(acorntest.Answer("已放下这个念头。"), 20),
+	)
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestThinkingNightRevisesThoughtWithEvidenceAndRecordsUsage(t *testing.T) {
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != 3 || len(h.pusher.sent()) != 0 {
+	if len(provider.Requests()) != 3 || len(h.pusher.sent()) != 0 {
 		t.Fatal("night repeated or pushed")
 	}
 }
@@ -85,10 +86,10 @@ func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 9, 23, 0, 0, 0, time.UTC)
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("push", "notify_owner", map[string]string{"title": "早安", "body": "今天要交电费"}),
-		textReply("## 今天\n- 18:00 交电费"),
-	}}
+	provider := newModel(
+		acorntest.Call("push", "notify_owner", map[string]string{"title": "早安", "body": "今天要交电费"}),
+		acorntest.Answer("## 今天\n- 18:00 交电费"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings, ownerSettings{settings.KeyNightAt: `""`})
@@ -110,8 +111,8 @@ func TestThinkingBriefingReplyReachesNowAndPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, brief, "")
-	msgs := requestMessages(provider.request(0))
-	input := chatContentText(msgs[len(msgs)-4]["content"])
+	msgs := acorntest.Messages(provider.Request(0))
+	input := acorntest.ContentText(msgs[len(msgs)-4]["content"])
 	if !strings.Contains(input, "Commitments today") || !strings.Contains(input, "交电费") {
 		t.Fatalf("briefing=%s", input)
 	}
@@ -131,7 +132,7 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), now.Day(), 1, 0, 0, 0, time.UTC)
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{withUsage(textReply("first wake"), 150), withUsage(textReply("## 今天\n- 交电费"), 150), withUsage(textReply("next day"), 150)}}
+	provider := newModel(withUsage(acorntest.Answer("first wake"), 150), withUsage(acorntest.Answer("## 今天\n- 交电费"), 150), withUsage(acorntest.Answer("next day"), 150))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyWakeDailyTokens: `100`, settings.KeyBriefingAt: `"08:00"`, settings.KeyNightAt: `""`})
@@ -156,7 +157,7 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.requestCount() != 1 {
+	if len(provider.Requests()) != 1 {
 		t.Fatal("budget did not stop the second wake")
 	}
 	h.clock.Set(start.Add(7 * time.Hour))
@@ -173,7 +174,7 @@ func TestThinkingTokenBudgetAcrossOwnerDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, thread.ID, first.RunID)
-	if provider.requestCount() != 3 {
-		t.Fatalf("calls=%d", provider.requestCount())
+	if len(provider.Requests()) != 3 {
+		t.Fatalf("calls=%d", len(provider.Requests()))
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ycvk/acorn/acorntest"
 )
 
 // TestViewsShowUnderTheReply has the agent get a view rejected with what to
@@ -21,11 +23,11 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 		map[string]any{"id": "root", "component": "Column", "children": []any{"table"}},
 		map[string]any{"id": "table", "component": "Table", "columns": []any{"版本", "要点"}, "rows": map[string]any{"path": "/releases"}},
 	}, "data": map[string]any{"releases": []any{[]any{"v0.9.21", "summarization 可以只清理不压缩"}}}}
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("broken_view", "show_view", broken),
-		toolCallChunk("fixed_view", "show_view", fixed),
-		textReply("整理成了一张表"),
-	}}
+	provider := newModel(
+		acorntest.Call("broken_view", "show_view", broken),
+		acorntest.Call("fixed_view", "show_view", fixed),
+		acorntest.Answer("整理成了一张表"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "")
@@ -43,10 +45,10 @@ func TestViewsShowUnderTheReply(t *testing.T) {
 	run := sendMessage(t, c, thread.ID, "比较一下 eino 最近几个版本", sendStarted)
 	waitRunStatus(t, c, run.Run.ID, "completed")
 
-	if tools := requestTools(provider.request(0)); !slices.Contains(tools, "show_view") || !slices.Contains(tools, "update_view") || slices.Contains(tools, "tool_search") {
+	if tools := acorntest.Tools(provider.Request(0)); !slices.Contains(tools, "show_view") || !slices.Contains(tools, "update_view") || slices.Contains(tools, "tool_search") {
 		t.Fatalf("the run's tools = %v", tools)
 	}
-	if rejected := toolResult(t, provider.request(1), "broken_view"); !strings.Contains(rejected, "/missing") || !strings.Contains(rejected, "finds nothing") {
+	if rejected := toolResult(t, provider.Request(1), "broken_view"); !strings.Contains(rejected, "/missing") || !strings.Contains(rejected, "finds nothing") {
 		t.Fatalf("the model saw %q for the broken view", rejected)
 	}
 

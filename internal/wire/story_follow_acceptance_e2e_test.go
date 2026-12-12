@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 
 	"github.com/ycvk/acorn/core"
@@ -108,7 +109,7 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 	ctx := context.Background()
 	start := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC) // 08:00 in Shanghai
 	h := newPushHarness(start)
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", ownerSettings{settings.KeyTimezone: `"Asia/Shanghai"`, settings.KeyBriefingAt: `""`, settings.KeyNightAt: `""`, settings.KeyWanderAt: `["15:00"]`})
@@ -120,11 +121,11 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 		t.Fatalf("a story nobody asked about = %+v", card)
 	}
 
-	provider.add(textReply("菲律宾央行意外加息 25 个基点，为压住通胀。[BBC](https://bbc.test/b1)"))
-	before := provider.requestCount()
+	provider.Add(acorntest.Answer("菲律宾央行意外加息 25 个基点，为压住通胀。[BBC](https://bbc.test/b1)"))
+	before := len(provider.Requests())
 	discussed := sendStoryMessage(t, c, story.ID, domain.StoryDiscuss, "ask-discuss")
 	run := waitNewRun(t, c, discussed.ThreadID, "")
-	text := requestText(provider.request(before))
+	text := acorntest.Text(provider.Request(before))
 	for _, part := range []string{"展开讲讲：菲律宾央行意外加息", "[Sent from a story on the briefing card: the owner asks you to explain it", snapshot, "https://bbc.test/b1"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("the explain run's request lacks %q:\n%s", part, text)
@@ -137,17 +138,17 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 		t.Fatalf("a story opened once = %+v", card)
 	}
 
-	provider.add(
-		toolCallChunk("follow", "concern", map[string]string{"action": "create", "title": "跟进菲律宾央行加息", "reason": "owner 从早安卡要求跟进", "source_id": "__input_source__", "review_at": "2026-10-13T00:00:00+08:00"}),
-		textReply("好的，之后每天看有没有新进展。"),
+	provider.Add(
+		acorntest.Call("follow", "concern", map[string]string{"action": "create", "title": "跟进菲律宾央行加息", "reason": "owner 从早安卡要求跟进", "source_id": "__input_source__", "review_at": "2026-10-13T00:00:00+08:00"}),
+		acorntest.Answer("好的，之后每天看有没有新进展。"),
 	)
-	before = provider.requestCount()
+	before = len(provider.Requests())
 	followed := sendStoryMessage(t, c, story.ID, domain.StoryFollow, "ask-follow")
 	if followed.ThreadID != discussed.ThreadID || followed.Text != "持续跟进：菲律宾央行意外加息" {
 		t.Fatalf("follow response = %+v", followed)
 	}
 	run = waitNewRun(t, c, followed.ThreadID, run.RunID)
-	if text := requestText(provider.request(before)); !strings.Contains(text, "the owner asks you to keep following it") {
+	if text := acorntest.Text(provider.Request(before)); !strings.Contains(text, "the owner asks you to keep following it") {
 		t.Fatalf("the follow run's request does not ask for a concern:\n%s", text)
 	}
 	if card := cardStory(t, c); !card.Following {
@@ -159,17 +160,17 @@ func TestABriefingStoryOpensItsConversationAndIdleThoughtChecksItWhenFollowed(t 
 	}
 
 	concern := now.Concerns[0]
-	provider.add(
-		toolCallChunk("check", "concern", map[string]any{"action": "active", "id": concern.ID, "revision": 1, "title": concern.Title, "reason": "10-13 查过，没有新进展", "source_id": "__input_source__", "review_at": "2026-10-14T00:00:00+08:00"}),
-		textReply("没有新进展。"),
+	provider.Add(
+		acorntest.Call("check", "concern", map[string]any{"action": "active", "id": concern.ID, "revision": 1, "title": concern.Title, "reason": "10-13 查过，没有新进展", "source_id": "__input_source__", "review_at": "2026-10-14T00:00:00+08:00"}),
+		acorntest.Answer("没有新进展。"),
 	)
-	before = provider.requestCount()
+	before = len(provider.Requests())
 	h.clock.Set(time.Date(2026, 10, 13, 7, 0, 0, 0, time.UTC)) // 15:00 in Shanghai
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, followed.ThreadID, run.RunID)
-	text = requestText(provider.request(before))
+	text = acorntest.Text(provider.Request(before))
 	for _, part := range []string{"[wander 2026-10-13 15:00] Advance concern " + concern.ID, "The owner asked you to keep following this story from the briefing card:\n" + snapshot, "reply in one line and push nothing", "好的，之后每天看有没有新进展。"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("the idle-thought request lacks %q:\n%s", part, text)

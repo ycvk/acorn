@@ -2,13 +2,19 @@ package wire
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/core"
@@ -97,12 +103,6 @@ func runDetail(t *testing.T, c *Container, runID string) *api.RunEventDetail {
 	return detail
 }
 
-// runEvents reads the events of a run its detail shows.
-func runEvents(t *testing.T, c *Container, runID string) []api.RunEvent {
-	t.Helper()
-	return runDetail(t, c, runID).Events
-}
-
 // wantMemoryGone fails unless reading the memory answers it is not there:
 // unknown, or drawn from a source the owner had forgotten.
 func wantMemoryGone(t *testing.T, c *Container, id string) {
@@ -119,21 +119,6 @@ func wantErr(t *testing.T, what string, err, target error) {
 	if !errors.Is(err, target) {
 		t.Fatalf("%s: err = %v, want %v", what, err, target)
 	}
-}
-
-// requestImageURLs lists the image URLs a chat completions request sends.
-func requestImageURLs(request map[string]any) []string {
-	var urls []string
-	for _, msg := range requestMessages(request) {
-		parts, _ := msg["content"].([]any)
-		for _, raw := range parts {
-			part, _ := raw.(map[string]any)
-			if image, ok := part["image_url"].(map[string]any); ok {
-				urls = append(urls, image["url"].(string))
-			}
-		}
-	}
-	return urls
 }
 
 // newPrivateNetworkServer serves handler on this machine's first private
@@ -166,11 +151,99 @@ func newPrivateNetworkServer(t *testing.T, handler http.Handler) *httptest.Serve
 // toolResult finds the tool message answering callID in a model request.
 func toolResult(t *testing.T, request map[string]any, callID string) string {
 	t.Helper()
-	for _, msg := range requestMessages(request) {
+	for _, msg := range acorntest.Messages(request) {
 		if msg["role"] == "tool" && msg["tool_call_id"] == callID {
-			return chatContentText(msg["content"])
+			return acorntest.ContentText(msg["content"])
 		}
 	}
 	t.Fatalf("no tool result for %s in request", callID)
 	return ""
+}
+
+func decodeJSON(t *testing.T, text string, into any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(text), into); err != nil {
+		t.Fatalf("decode %s: %v", text, err)
+	}
+}
+
+// sameDir reports whether got names dir, through its symbolic links or not.
+func sameDir(t *testing.T, got, dir string) bool {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got == dir || got == real
+}
+
+// localDir is <storage_dir>/local, where the kernel's host keeps its files,
+// made so a test can put files there before the container opens.
+func localDir(t *testing.T, cfg *oakconfig.Config) string {
+	t.Helper()
+	dir := filepath.Join(cfg.Runtime.StorageDir, "local")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// agentHome is the agent's own directory, where its relative paths resolve,
+// made so a test can put files there before the container opens.
+func agentHome(t *testing.T, cfg *oakconfig.Config) string {
+	t.Helper()
+	dir := filepath.Join(localDir(t, cfg), "home")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// lastOwnerInput is the text of the last user message a request sends.
+func lastOwnerInput(request map[string]any) string {
+	messages := acorntest.Messages(request)
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i]["role"] == "user" {
+			return acorntest.ContentText(messages[i]["content"])
+		}
+	}
+	return ""
+}
+
+// countCalls counts the calls of a tool with action, on task when it is set.
+func countCalls(calls []acorntest.ToolCall, name, action string, task float64) int {
+	n := 0
+	for _, call := range calls {
+		if call.Name == name && call.Args["action"] == action && (task == 0 || call.Args["task"] == task) {
+			n++
+		}
+	}
+	return n
+}
+
+func messageLines(listed threadMessages) []string {
+	lines := make([]string, len(listed.Items))
+	for i, item := range listed.Items {
+		lines[i] = item.Role + ":" + item.Content.Text
+	}
+	return lines
+}
+
+func waitRunStatusWithin(t *testing.T, c *Container, runID, want string, within time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for {
+		run, err := c.runs.GetRun(context.Background(), runID)
+		if err != nil {
+			t.Fatalf("get run: %v", err)
+		}
+		if run.Status == want {
+			return
+		}
+		if (run.Status == "failed" && want != "failed") || time.Now().After(deadline) {
+			events, err := c.store.LoadEvents(context.Background(), runID)
+			t.Fatalf("run %s status = %s, want %s; events: %s (%v)", runID, run.Status, want, acorntest.EventKinds(events), err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

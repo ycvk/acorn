@@ -3,12 +3,12 @@ package wire
 import (
 	"context"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
 	oakconfig "github.com/ycvk/acorn/internal/oak/config"
 	oakui "github.com/ycvk/acorn/internal/oak/ui"
@@ -16,7 +16,7 @@ import (
 
 // conversationWindow opens a container on the scripted provider and a
 // window on one thread of it, chosen.
-func conversationWindow(t *testing.T, provider *fakeOpenAI, configure func(*testing.T, string) *oakconfig.Config) (*Container, *ui.Tester, string) {
+func conversationWindow(t *testing.T, provider *acorntest.Model, configure func(*testing.T, string) *oakconfig.Config) (*Container, *ui.Tester, string) {
 	t.Helper()
 	server := httptest.NewServer(provider)
 	t.Cleanup(server.Close)
@@ -72,11 +72,11 @@ func untracked(t *testing.T, tt *ui.Tester) {
 // calls show as steps, and a step opens on what it was called with and what
 // it returned.
 func TestTheConversationShowsRepliesAndSteps(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{
+	provider := newModel(
 		streamedReply("我先", "看看登录页。"),
-		toolCallChunk("look", "shell", map[string]any{"command": "printf ok"}),
-		textReply("看完了。"),
-	}}
+		acorntest.Call("look", "shell", map[string]any{"command": "printf ok"}),
+		acorntest.Answer("看完了。"),
+	)
 	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "看看登录页")
 	waitText(t, tt, "看看登录页", "我先看看登录页。")
@@ -92,7 +92,7 @@ func TestTheConversationShowsRepliesAndSteps(t *testing.T) {
 // A call that waits for the owner shows as a card; approving it lets the
 // run go on to its end.
 func TestTheConversationAsksForApproval(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{sseChunks(recallCallStream, toolCallsFinish), textReply("查过了。")}}
+	provider := newModel(acorntest.Stream(recallCallStream, acorntest.ToolCallsFinish), acorntest.Answer("查过了。"))
 	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeApprovalTestConfig(t, url) })
 	say(t, tt, "查一下 probe")
 	waitText(t, tt, "recall 等你批准", "等你决定")
@@ -108,13 +108,8 @@ func TestTheConversationAsksForApproval(t *testing.T) {
 // A message the owner sends while a run goes waits for it, then joins the
 // conversation once the run takes it.
 func TestTheConversationTakesMessagesWhileARunGoes(t *testing.T) {
-	gate := make(chan struct{})
-	var once sync.Once
-	release := func() { once.Do(func() { close(gate) }) }
-	provider := &fakeOpenAI{
-		replies: []string{toolCallChunk("look", "shell", map[string]any{"command": "true"}), textReply("好，颜色也改了。")},
-		gates:   map[int]chan struct{}{0: gate},
-	}
+	provider := newModel(acorntest.Call("look", "shell", map[string]any{"command": "true"}), acorntest.Answer("好，颜色也改了。"))
+	release := provider.Hold(0)
 	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	// Released before the server closes, which waits for the request held.
 	t.Cleanup(release)
@@ -134,7 +129,7 @@ func TestTheConversationTakesMessagesWhileARunGoes(t *testing.T) {
 // Stop ends the run at work, which then shows as stopped, and stays in the
 // conversation with what it did once the owner writes again.
 func TestTheConversationStopsARun(t *testing.T) {
-	provider := &fakeOpenAI{replies: []string{sleepCall("build")}}
+	provider := newModel(sleepCall("build"))
 	c, tt, thread := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "跑一个很久的任务")
 	waitExactText(t, tt, "停止")
@@ -151,7 +146,7 @@ func TestTheConversationStopsARun(t *testing.T) {
 	if err != nil || latest.Status != core.RunStatusFailed || latest.Error != core.ErrRunStopped.Error() {
 		t.Fatalf("run = %+v, %v", latest, err)
 	}
-	provider.add(textReply("好，不跑了。"))
+	provider.Add(acorntest.Answer("好，不跑了。"))
 	say(t, tt, "先不跑了")
 	waitText(t, tt, "好，不跑了。", "已停止", "◼ shell sleep 30（没跑完）")
 	untracked(t, tt)
@@ -160,14 +155,13 @@ func TestTheConversationStopsARun(t *testing.T) {
 // A run that failed says why in one line and keeps the rest for who asks;
 // Retry sends the owner's message again.
 func TestTheConversationRetriesAFailedRun(t *testing.T) {
-	provider := &fakeOpenAI{}
+	provider := newModel()
 	_, tt, _ := conversationWindow(t, provider, func(t *testing.T, url string) *oakconfig.Config { return writeTestConfig(t, url, "", briefingOff) })
 	say(t, tt, "看看登录页")
 	waitTextWithin(t, tt, 60*time.Second, "失败：[NodeRunError] exceeds max retries", "完整的错误")
 	waitExactText(t, tt, "重试")
-	provider.mu.Lock()
-	provider.replies = append(make([]string, len(provider.requests)), textReply("看完了。"))
-	provider.mu.Unlock()
+	// The failed requests had no reply; the next one gets this.
+	provider.Add(append(make([]string, len(provider.Requests())), acorntest.Answer("看完了。"))...)
 	if err := tt.Click("重试"); err != nil {
 		t.Fatal(err)
 	}

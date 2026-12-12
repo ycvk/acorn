@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
 
 	"github.com/ycvk/acorn/core"
@@ -28,10 +29,10 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		map[string]any{"id": "version", "component": "Text", "variant": "title", "text": map[string]any{"path": "/latest"}},
 		map[string]any{"id": "notes", "component": "Link", "label": "发布说明", "url": map[string]any{"path": "/url"}},
 	}, "data": map[string]any{"latest": "v0.9.21", "url": "https://github.com/cloudwego/eino/releases/tag/v0.9.21"}}
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("latest", "show_view", latest),
-		textReply("eino 现在是 v0.9.21，可以把这个视图固定到今天页"),
-	}}
+	provider := newModel(
+		acorntest.Call("latest", "show_view", latest),
+		acorntest.Answer("eino 现在是 v0.9.21，可以把这个视图固定到今天页"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, "", briefingOff)
@@ -110,7 +111,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 		t.Fatalf("the reply's view as listed = %+v", last.Views)
 	}
 	before := page.Panels[0].UpdatedAt
-	calls := provider.requestCount()
+	calls := len(provider.Requests())
 
 	if err := tick(10, 0); err != nil {
 		t.Fatal(err)
@@ -119,7 +120,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	if !strings.Contains(string(panel.View.Data), `"latest":"v0.9.22"`) || !panel.UpdatedAt.After(before) {
 		t.Fatalf("the panel did not take the new version: %+v", panel)
 	}
-	if n := provider.requestCount(); n != calls {
+	if n := len(provider.Requests()); n != calls {
 		t.Fatalf("feeding the panel called the model %d times", n-calls)
 	}
 
@@ -155,7 +156,7 @@ func TestPinnedPanelsTakeTheirTriggersViewData(t *testing.T) {
 	}
 	_, err = c.Services().Views.PinView(ctx, thread.ID, "view_00000000000000000000000000000000")
 	wantErr(t, "pin an unknown view", err, domain.ErrThreadViewNotFound)
-	if n := provider.requestCount(); n != calls {
+	if n := len(provider.Requests()); n != calls {
 		t.Fatalf("the trigger called the model %d times", n-calls)
 	}
 }

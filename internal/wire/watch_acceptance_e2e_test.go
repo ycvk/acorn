@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/watch"
@@ -74,16 +75,16 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 	defer web.Close()
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC) // 04:00 on the 5th in Shanghai
 	harness := newPushHarness(start)
-	provider := &fakeOpenAI{replies: []string{
-		toolCallChunk("call_feed", "watch_create", map[string]string{"name": "Go blog", "kind": "rss", "target": web.URL + "/feed"}),
-		toolCallChunk("call_price", "watch_create", map[string]string{"name": "phone price", "kind": "web", "target": web.URL + "/phone", "selector": ".price", "mode": "immediate"}),
-		textReply("盯上了"),
-		textReply("手机降价了"),
-		toolCallChunk("call_skill", "skill", map[string]string{"skill": "morning-briefing"}),
-		textReply("## 追踪\nGo 博客有新文章 go1.27。"),
-		textReply("夜思：昨天的技能用法没有问题。"),
-		textReply("第二天的简报"),
-	}}
+	provider := newModel(
+		acorntest.Call("call_feed", "watch_create", map[string]string{"name": "Go blog", "kind": "rss", "target": web.URL + "/feed"}),
+		acorntest.Call("call_price", "watch_create", map[string]string{"name": "phone price", "kind": "web", "target": web.URL + "/phone", "selector": ".price", "mode": "immediate"}),
+		acorntest.Answer("盯上了"),
+		acorntest.Answer("手机降价了"),
+		acorntest.Call("call_skill", "skill", map[string]string{"skill": "morning-briefing"}),
+		acorntest.Answer("## 追踪\nGo 博客有新文章 go1.27。"),
+		acorntest.Answer("夜思：昨天的技能用法没有问题。"),
+		acorntest.Answer("第二天的简报"),
+	)
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
@@ -100,7 +101,7 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNewRun(t, c, thread.ID, "")
-	if created := toolResult(t, provider.request(1), "call_feed"); !strings.Contains(created, `"baseline_items":1`) {
+	if created := toolResult(t, provider.Request(1), "call_feed"); !strings.Contains(created, `"baseline_items":1`) {
 		t.Fatalf("feed watch = %s", created)
 	}
 	watches, err := c.store.ListWatches(ctx)
@@ -114,8 +115,8 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("tick: %v", err)
 	}
 	woken := waitNewRun(t, c, thread.ID, run.ID)
-	wakeInput := requestMessages(provider.request(3))
-	if input := chatContentText(wakeInput[len(wakeInput)-4]["content"]); !strings.HasPrefix(input, "[watch #2 phone price] 1 new") || !strings.Contains(input, "Before: ¥2,999\n  Now: ¥2,799") {
+	wakeInput := acorntest.Messages(provider.Request(3))
+	if input := acorntest.ContentText(wakeInput[len(wakeInput)-4]["content"]); !strings.HasPrefix(input, "[watch #2 phone price] 1 new") || !strings.Contains(input, "Before: ¥2,999\n  Now: ¥2,799") {
 		t.Fatalf("watch wake input = %q", input)
 	}
 	if wakes, err := c.store.CountWakesSince(ctx, time.Time{}); err != nil || wakes != 1 {
@@ -135,8 +136,8 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("briefing thread = %q, %v", briefingThread, err)
 	}
 	waitNewRun(t, c, briefingThread, woken.RunID)
-	briefingInput := requestMessages(provider.request(4))
-	if input := chatContentText(briefingInput[len(briefingInput)-4]["content"]); !strings.HasPrefix(input, "[briefing 2026-10-05] morning briefing") || !strings.Contains(input, "## #1 Go blog (rss, 1 new)\n- go1.27 — https://go.dev/blog/go1.27") {
+	briefingInput := acorntest.Messages(provider.Request(4))
+	if input := acorntest.ContentText(briefingInput[len(briefingInput)-4]["content"]); !strings.HasPrefix(input, "[briefing 2026-10-05] morning briefing") || !strings.Contains(input, "## #1 Go blog (rss, 1 new)\n- go1.27 — https://go.dev/blog/go1.27") {
 		t.Fatalf("briefing input = %q", input)
 	}
 	if out, err := c.store.LatestRoutineOutput(ctx, "briefing"); err != nil || out.ThreadID != briefingThread || out.Text != "## 追踪\nGo 博客有新文章 go1.27。" {
@@ -148,12 +149,12 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 
 	// The next tick pushes the briefing without asking the model: without
 	// news, the first line of its sections.
-	requests := provider.requestCount()
+	requests := len(provider.Requests())
 	harness.clock.Set(time.Date(2026, 10, 5, 3, 0, 0, 0, time.UTC))
 	if err := c.wake.Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
-	if provider.requestCount() != requests {
+	if len(provider.Requests()) != requests {
 		t.Fatal("the briefing ran twice on one day")
 	}
 	sent := harness.pusher.sent()
@@ -182,10 +183,10 @@ func TestWatchesWakeAndFeedTheMorningBriefing(t *testing.T) {
 		t.Fatalf("tick: %v", err)
 	}
 	waitNewRun(t, c, briefingThread, "")
-	second := requestMessages(provider.request(requests + 1))
+	second := acorntest.Messages(provider.Request(requests + 1))
 	var texts []string
 	for _, msg := range second {
-		texts = append(texts, chatContentText(msg["content"]))
+		texts = append(texts, acorntest.ContentText(msg["content"]))
 	}
 	joined := strings.Join(texts, "\n")
 	if !strings.Contains(joined, "[briefing 2026-10-06] morning briefing") || !strings.Contains(joined, "go1.28") {
@@ -206,7 +207,7 @@ func TestBriefingListsReleasesAndFailingWatches(t *testing.T) {
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC)
 	harness := newPushHarness(start)
 	harness.opts.githubAPI = web.URL
-	provider := &fakeOpenAI{replies: []string{textReply("早")}}
+	provider := newModel(acorntest.Answer("早"))
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
@@ -238,8 +239,8 @@ func TestBriefingListsReleasesAndFailingWatches(t *testing.T) {
 		t.Fatalf("briefing thread = %q, %v", briefingThread, err)
 	}
 	waitNewRun(t, c, briefingThread, "")
-	messages := requestMessages(provider.request(0))
-	input := chatContentText(messages[len(messages)-4]["content"])
+	messages := acorntest.Messages(provider.Request(0))
+	input := acorntest.ContentText(messages[len(messages)-4]["content"])
 	for _, want := range []string{"## #1 Go releases (github, 1 new)\n- Go 1.27 — https://github.com/golang/go/releases/tag/go1.27\n  Generic methods.", "Failing watches:\n- #2 shop: web fetch returned HTTP status 500"} {
 		if !strings.Contains(input, want) {
 			t.Fatalf("briefing input lacks %q:\n%s", want, input)
@@ -253,7 +254,7 @@ func TestOwnerEditsDuringACheckStand(t *testing.T) {
 	defer web.Close()
 	start := time.Date(2026, 10, 4, 20, 0, 0, 0, time.UTC)
 	harness := newPushHarness(start)
-	server := httptest.NewServer(&fakeOpenAI{})
+	server := httptest.NewServer(newModel())
 	defer server.Close()
 	cfg := writeTestConfig(t, server.URL, watchTestConfig, watchTestSettings)
 	c := harness.open(t, cfg)
