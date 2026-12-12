@@ -102,6 +102,8 @@ func (c *RunController) Register(runID string, cancel context.CancelCauseFunc) (
 	}, nil
 }
 
+// Interrupt stops the run the owner asked to stop: it is cancelled with
+// core.ErrRunStopped, which becomes its failure.
 func (c *RunController) Interrupt(runID string) error {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
@@ -113,7 +115,7 @@ func (c *RunController) Interrupt(runID string) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", core.ErrRunNotActive, runID)
 	}
-	entry.cancel(nil)
+	entry.cancel(core.ErrRunStopped)
 	return nil
 }
 

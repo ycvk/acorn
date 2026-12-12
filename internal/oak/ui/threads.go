@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	oakapi "github.com/ycvk/acorn/internal/oak/api"
+	"github.com/ycvk/acorn/internal/oak/coding"
 	"github.com/ycvk/acorn/internal/oak/domain"
 )
 
@@ -124,13 +125,17 @@ func (m *model) deleteThread(item ThreadItem, desktop Desktop) error {
 }
 
 // newThreadForm starts a coding thread: in a repository the owner chooses,
-// in a worktree of its own or the checkout, with the owner's first message.
+// checked as they choose it, in a worktree of its own or the checkout, with
+// the owner's first message.
 func newThreadForm(m *model, desktop Desktop, page *ui.Signal[string]) {
 	c := ui.Current()
-	repo := ui.NewSignal("")
+	repo := ui.NewSignal(coding.Repo{})
 	mode := ui.NewSignal(0)
 	first := ui.NewSignal("")
-	formError := ui.NewSignal("")
+	// repoProblem is why the directory chosen last was refused, and
+	// startProblem why the thread did not start; each shows by its control.
+	repoProblem := ui.NewSignal("")
+	startProblem := ui.NewSignal("")
 	busy := ui.NewSignal(false)
 	ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(12)).Children(func() {
 		ui.Text("新线程").Style(s.FontSize(20), s.FontWeight(s.Bold))
@@ -138,34 +143,36 @@ func newThreadForm(m *model, desktop Desktop, page *ui.Signal[string]) {
 			ui.Button("选择仓库…").OnClick(func() {
 				go func() {
 					dir, err := desktop.ChooseDirectory()
+					var chosen coding.Repo
+					if err == nil && dir != "" {
+						chosen, err = m.services.Coding.Repository(m.ctx, dir)
+					}
 					c.Post(func() {
 						switch {
 						case err != nil:
-							formError.Set(err.Error())
+							repoProblem.Set(repoError(dir, err))
 						case dir != "":
-							repo.Set(dir)
-							formError.Set("")
+							repo.Set(chosen)
+							repoProblem.Set("")
 						}
 					})
 				}()
 			})
-			ui.Text(func() string {
-				if repo.Get() == "" {
-					return "还没有选仓库"
-				}
-				return repo.Get()
-			}).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(func() string { return repoLine(repo.Get()) }).Style(s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Show(func() bool { return repoProblem.Get() != "" }, func() {
+			ui.Text(repoProblem).Style(danger)
 		})
 		ui.Segmented(mode, "新建工作树", "在当前检出里").Label("工作方式")
 		ui.TextArea(first).Lines(4, 12).Placeholder("要做什么").Label("第一条消息").Style(s.Width(s.Fill))
-		ui.Show(func() bool { return formError.Get() != "" }, func() {
-			ui.Text(formError).Style(danger)
+		ui.Show(func() bool { return startProblem.Get() != "" }, func() {
+			ui.Text(startProblem).Style(danger)
 		})
 		ui.PrimaryButton("开始").Disabled(func() bool {
-			return busy.Get() || repo.Get() == "" || strings.TrimSpace(first.Get()) == ""
+			return busy.Get() || repo.Get().Top == "" || strings.TrimSpace(first.Get()) == ""
 		}).OnClick(func() {
 			busy.Set(true)
-			dir, here, text := repo.Peek(), mode.Peek() == 1, strings.TrimSpace(first.Peek())
+			dir, here, text := repo.Peek().Top, mode.Peek() == 1, strings.TrimSpace(first.Peek())
 			go func() {
 				id, err := m.openThread(dir, here, text)
 				c.Post(func() {
@@ -174,13 +181,39 @@ func newThreadForm(m *model, desktop Desktop, page *ui.Signal[string]) {
 						m.reloadList()
 						page.Set(id)
 					}
-					if err != nil {
-						formError.Set(err.Error())
+					switch {
+					case err != nil && id != "":
+						startProblem.Set("线程已经建好，第一条消息没有发出去：" + err.Error())
+					case err != nil:
+						startProblem.Set(repoError(dir, err))
 					}
 				})
 			}()
 		})
 	})
+}
+
+// repoLine names the repository chosen and the branch a thread starts from.
+func repoLine(repo coding.Repo) string {
+	switch {
+	case repo.Top == "":
+		return "还没有选仓库"
+	case repo.Branch == "":
+		return repo.Top
+	}
+	return repo.Top + "（" + repo.Branch + "）"
+}
+
+// repoError says why a thread cannot start in dir, and what to do about the
+// two reasons the owner can mend.
+func repoError(dir string, err error) string {
+	switch {
+	case errors.Is(err, coding.ErrNotRepository):
+		return dir + " 不在 git 仓库里，换一个仓库里的目录"
+	case errors.Is(err, coding.ErrNoCommit):
+		return dir + " 的仓库还没有提交，先提交一次再开线程"
+	}
+	return err.Error()
 }
 
 // openThread opens a coding thread in dir, titled by the first line of
@@ -196,7 +229,7 @@ func (m *model) openThread(dir string, here bool, text string) (string, error) {
 		return "", err
 	}
 	if _, err := m.services.Runs.SendMessage(m.ctx, opened.Thread.ID, text, nil, newClientID()); err != nil {
-		return opened.Thread.ID, fmt.Errorf("the thread is open, but the message was not sent: %w", err)
+		return opened.Thread.ID, err
 	}
 	return opened.Thread.ID, nil
 }

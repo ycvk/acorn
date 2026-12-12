@@ -326,17 +326,29 @@ func scanEventRows(rows *sql.Rows, runID string) ([]core.EventRecord, error) {
 	return items, nil
 }
 
-// LoadStepEvents returns the tool.call.* and plan.updated events of the given
-// runs keyed by run id, each in sequence order.
+// stepEventKinds are the kinds of event that tell what a run did step by
+// step: its tool calls, its plan, what it asked the owner and what they
+// decided, and its failure.
+var stepEventKinds = []string{
+	"tool.call.started", "tool.call.succeeded", "tool.call.failed", core.EventPlanUpdated,
+	"tool_approval.pending", "tool_approval.decided",
+	"operator_question.pending", "operator_question.decided",
+	"elicitation.pending", "elicitation.decided",
+	"run.failed",
+}
+
+// LoadStepEvents returns the events of the given runs that tell what each
+// did step by step (stepEventKinds), keyed by run id, each in sequence order.
 func (s *Store) LoadStepEvents(ctx context.Context, runIDs []string) (map[string][]core.EventRecord, error) {
 	placeholders, args := InClause(runIDs)
 	result := map[string][]core.EventRecord{}
 	if len(args) == 0 {
 		return result, nil
 	}
+	kinds, kindArgs := InClause(stepEventKinds)
 	rows, err := s.db.QueryContext(ctx, `SELECT run_id, sequence, kind, payload_json, created_at FROM events
-		WHERE run_id IN (`+placeholders+`) AND kind IN ('tool.call.started', 'tool.call.succeeded', 'tool.call.failed', '`+core.EventPlanUpdated+`')
-		ORDER BY run_id, sequence`, args...)
+		WHERE run_id IN (`+placeholders+`) AND kind IN (`+kinds+`)
+		ORDER BY run_id, sequence`, append(args, kindArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("load step events: %w", err)
 	}

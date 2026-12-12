@@ -170,7 +170,8 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 
 // TestFilesOfARunWithoutAReplyStayInTheThread has the agent send a file and
 // then fail before it replies; the thread still shows the file after the
-// owner's message.
+// owner's message, with the call that sent it and why the run failed, dated
+// by the last thing the run did.
 func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 	// The model has nothing scripted after the tool call, so the run fails before replying.
 	provider := &fakeOpenAI{replies: []string{
@@ -203,8 +204,11 @@ func TestFilesOfARunWithoutAReplyStayInTheThread(t *testing.T) {
 	if reply.Role != "assistant" || reply.ID != run.Run.ID || reply.RunID != run.Run.ID || reply.Content.Text != "" || len(reply.Files) != 1 {
 		t.Fatalf("message after the owner's = %+v", reply)
 	}
-	if sent := reply.Files[0]; sent.Name != "report.txt" || sent.Origin != "agent" || !reply.CreatedAt.Equal(sent.CreatedAt) {
-		t.Fatalf("sent file = %+v", sent)
+	if sent := reply.Files[0]; sent.Name != "report.txt" || sent.Origin != "agent" || reply.CreatedAt.Before(sent.CreatedAt) {
+		t.Fatalf("sent file = %+v, message of %s", sent, reply.CreatedAt)
+	}
+	if len(reply.Steps) != 1 || reply.Steps[0].ToolName != "send_file" || reply.Steps[0].Outcome != api.ToolStepSucceeded || reply.RunError == "" {
+		t.Fatalf("steps = %+v, run error %q", reply.Steps, reply.RunError)
 	}
 }
 

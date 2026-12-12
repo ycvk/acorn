@@ -1,0 +1,210 @@
+{
+  "messages": [
+    {
+      "ID": "1",
+      "ThreadID": "session_1797090148091173000",
+      "Role": "user",
+      "Content": {
+        "Type": "text",
+        "Text": "调一下登录按钮"
+      },
+      "CreatedAt": "2026-12-12T15:42:28.091366Z",
+      "RunID": "run_1797090148091364000",
+      "Steps": null,
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null,
+      "Decisions": null,
+      "RunError": ""
+    },
+    {
+      "ID": "2",
+      "ThreadID": "session_1797090148091173000",
+      "Role": "assistant",
+      "Content": {
+        "Type": "text",
+        "Text": "好，放右边。"
+      },
+      "CreatedAt": "2026-12-12T15:42:28.61431Z",
+      "RunID": "run_1797090148091364000",
+      "Steps": [
+        {
+          "CallID": "ask",
+          "ToolName": "ask_operator",
+          "Summary": "按钮的位置",
+          "Outcome": "succeeded",
+          "Error": ""
+        }
+      ],
+      "Plan": null,
+      "Files": null,
+      "SubRuns": null,
+      "Decisions": [
+        {
+          "ActionID": "action_8a352ae9005d45e8",
+          "Kind": "operator_question",
+          "Subject": "登录按钮放在哪一边？",
+          "Accepted": true,
+          "Answer": "靠右"
+        }
+      ],
+      "RunError": ""
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "run_1797090148091364000",
+      "events": [
+        {
+          "sequence": 1,
+          "run_id": "run_1797090148091364000",
+          "kind": "run.started",
+          "payload": {
+            "input": "调一下登录按钮"
+          },
+          "created_at": "2026-12-12T15:42:28.092186Z"
+        },
+        {
+          "sequence": 3,
+          "run_id": "run_1797090148091364000",
+          "kind": "assistant.delta",
+          "payload": {
+            "assistant_delta": {
+              "message_id": "run_1797090148091364000:assistant:1797090148298681000:1",
+              "role": "assistant",
+              "sequence": 1,
+              "tool_calls": [
+                {
+                  "arguments_json": "{\"options\":[{\"id\":\"center\",\"label\":\"居中\"},{\"id\":\"right\",\"label\":\"靠右\"}],\"question\":\"登录按钮放在哪一边？\",\"title\":\"按钮的位置\"}",
+                  "id": "ask",
+                  "name": "ask_operator"
+                }
+              ]
+            }
+          },
+          "created_at": "2026-12-12T15:42:28.339546Z"
+        },
+        {
+          "sequence": 6,
+          "run_id": "run_1797090148091364000",
+          "kind": "operator_question.pending",
+          "payload": {
+            "action_id": "action_8a352ae9005d45e8",
+            "allow_freeform": false,
+            "options": [
+              {
+                "id": "center",
+                "label": "居中"
+              },
+              {
+                "id": "right",
+                "label": "靠右"
+              }
+            ],
+            "question": "登录按钮放在哪一边？"
+          },
+          "created_at": "2026-12-12T15:42:28.340217Z"
+        },
+        {
+          "sequence": 7,
+          "run_id": "run_1797090148091364000",
+          "kind": "tool.call.started",
+          "payload": {
+            "arguments": "{\"options\":[{\"id\":\"center\",\"label\":\"居中\"},{\"id\":\"right\",\"label\":\"靠右\"}],\"question\":\"登录按钮放在哪一边？\",\"title\":\"按钮的位置\"}",
+            "tool_call_id": "ask",
+            "tool_name": "ask_operator"
+          },
+          "created_at": "2026-12-12T15:42:28.340378Z"
+        },
+        {
+          "sequence": 8,
+          "run_id": "run_1797090148091364000",
+          "kind": "run.interrupted",
+          "payload": {
+            "interrupt": {
+              "context_count": 1,
+              "contexts": [
+                {
+                  "address": "agent:acorn;tool:ask_operator:ask",
+                  "id": "16eb7c6d-8f20-4029-845a-b25851efc5c6",
+                  "info": {
+                    "action_id": "action_8a352ae9005d45e8",
+                    "kind": "operator_question",
+                    "message": "ask_operator is waiting for a human operator answer",
+                    "question": "登录按钮放在哪一边？"
+                  },
+                  "is_root_cause": true
+                }
+              ]
+            }
+          },
+          "created_at": "2026-12-12T15:42:28.347201Z"
+        },
+        {
+          "sequence": 10,
+          "run_id": "run_1797090148091364000",
+          "kind": "operator_question.decided",
+          "payload": {
+            "action_id": "action_8a352ae9005d45e8",
+            "decision": "answer",
+            "question": "登录按钮放在哪一边？",
+            "selected_option_id": "right"
+          },
+          "created_at": "2026-12-12T15:42:28.365251Z"
+        },
+        {
+          "sequence": 11,
+          "run_id": "run_1797090148091364000",
+          "kind": "run.resume_requested",
+          "payload": {
+            "targets": {
+              "16eb7c6d-8f20-4029-845a-b25851efc5c6": {
+                "action": "answer",
+                "action_id": "action_8a352ae9005d45e8",
+                "selected_option_id": "right"
+              }
+            }
+          },
+          "created_at": "2026-12-12T15:42:28.365828Z"
+        },
+        {
+          "sequence": 12,
+          "run_id": "run_1797090148091364000",
+          "kind": "tool.call.succeeded",
+          "payload": {
+            "output": "{\"action_id\":\"action_8a352ae9005d45e8\",\"status\":\"answered\",\"decision\":\"answer\",\"selected_option_id\":\"right\"}",
+            "tool_call_id": "ask",
+            "tool_name": "ask_operator"
+          },
+          "created_at": "2026-12-12T15:42:28.573683Z"
+        },
+        {
+          "sequence": 14,
+          "run_id": "run_1797090148091364000",
+          "kind": "assistant.delta",
+          "payload": {
+            "assistant_delta": {
+              "delta": "好，放右边。",
+              "message_id": "run_1797090148091364000:assistant:1797090148571858000:1",
+              "role": "assistant",
+              "sequence": 1
+            }
+          },
+          "created_at": "2026-12-12T15:42:28.613337Z"
+        },
+        {
+          "sequence": 17,
+          "run_id": "run_1797090148091364000",
+          "kind": "run.completed",
+          "payload": {
+            "message": {
+              "content": "好，放右边。",
+              "role": "assistant"
+            }
+          },
+          "created_at": "2026-12-12T15:42:28.614689Z"
+        }
+      ]
+    }
+  ]
+}

@@ -43,10 +43,15 @@
 - **工具失败可见，主模型调用有界重试**：tool error middleware 把错误转成结果文本时按 call id 记录，projector 对这些调用发 `tool.call.failed`（其余发 `tool.call.succeeded`）。主模型调用失败最多重试 3 次，context 取消不重试；被重试的失败流不记 run 失败，只有成功那次的输出成为 assistant 消息；3 次重试都失败时 run 失败。
   - `internal/runtime/tool_errors_test.go`
   - `internal/runtime/model_retry_test.go`
-- **工具调用对界面只露出名字和摘要**：assistant 消息里的每个工具调用在消息之后发 `tool.call.started`。`tool.call.started`/`succeeded`/`failed` 进入 live 契约，界面只拿到工具名、取自参数的一行摘要（至多 80 字）和截断到 300 字的错误，工具输出留在服务端。消息列表把 run 的这些事件按开始顺序折叠成 assistant 消息的 `steps`。`plan` 工具的调用不进 live 事件，也不进 `steps`。
+- **工具调用在事件里只有名字和摘要，全文按需读取**：assistant 消息里的每个工具调用在消息之后发 `tool.call.started`。`tool.call.started`/`succeeded`/`failed` 进入 live 契约，事件只带工具名、取自参数的一行摘要（至多 80 字）和截断到 300 字的错误。消息列表把 run 的这些事件按开始顺序折叠成 assistant 消息的 `steps`，每步带调用的 id；`ThreadService.StepOutput` 按 run 与调用 id 读出这次调用的参数与输出或错误，参数与输出各截到 20000 字，run 没有做过的调用返回 `core.ErrToolCallNotFound`。`plan` 工具的调用不进 live 事件，也不进 `steps`。
   - `internal/runtime/events_test.go`
   - `internal/api/tool_steps_test.go`
   - `internal/store/store_thread_steps_test.go`
+- **消息列表带上每个 run 做过的事**：assistant 消息除步骤、计划、子任务与发出的文件外，带 owner 在这个 run 里的决定（批准或拒绝的工具、问题与选中的选项或写下的回答、MCP 请求，取自 `*.pending` 与 `*.decided` 事件，还在等的不列）和 run 失败的原因 `RunError`。没有存下回复的 run（失败、被停止或还在进行）只要有其中任一项，就在它最后一条输入之后有一条没有正文的 assistant 消息，id 取 run id。owner 停止的 run 以 `core.ErrRunStopped` 为原因取消，这个原因就是它记下的失败，线程的状态是 `stopped`。
+  - `internal/api/tool_steps_test.go`
+  - `internal/runtime/run_control_test.go`
+  - `internal/wire/ui_events_record_test.go`
+  - `internal/wire/oak_conversation_e2e_test.go`
 - **回复先落库再报完成**：run 成功或失败结束时，Executor 先写 run output 和对应的 assistant 消息，再在同一事务里记下 `run.completed`/`run.failed` 与结束状态；写入失败让 run 返回错误。界面在收到完成事件或看到结束状态后重新加载线程，一定能读到回复。
   - `internal/wire/wake_acceptance_e2e_test.go`
   - `internal/store/store_runs_test.go`
@@ -488,8 +493,9 @@
 - **MyGo 只在窗口与入口里，窗口只经服务**：非测试代码里只有 `internal/oak/ui` 与 `cmd/oak` 导入 MyGo；`internal/oak/ui` 只经 `internal/api` 与 `internal/oak/api` 的服务读写，不导入 `internal/runtime`、两个 store 与 `internal/wire`。`cmd/oak` 取单实例锁、取登录 shell 的环境、读配置、加载终端的原生库、建容器、续跑被打断的 run、启动唤醒调度、记忆与新闻的后台处理和续跑的定时清扫，再开窗口；任何一步失败都在系统对话框里报出原文并以非零状态退出。退出时先停后台工作，再调用 `Container.Close`。
   - `tests/architecture/ui_boundary_test.go`
   - `internal/wire/oak_window_e2e_test.go`
-- **窗口跟着线程的 run 走**：打开的线程先读消息，再从上次的序号跟它最新的 run 的事件，经窗口的主线程并入内容行；run 结束时按 thread 的最新 run 接着跟，并用消息校正一次，只由事件知道的行（owner 的决定、没有回复的 run 的步骤）留下。不认识的事件类型在线程里报错。线程列表每 2 秒读一次，打开的线程最新的 run 换了就去跟。等 owner 的事项来自待处理操作，排队的消息被 run 取走后归入对话；编码线程旁边是差异与终端两个标签，工具调用成功与 run 结束后差异重读。
+- **窗口跟着线程的 run 走**：打开的线程先读消息，再从上次的序号跟它最新的 run 的事件，经窗口的主线程并入内容行；run 结束时按 thread 的最新 run 接着跟，并用消息重排一次。一个 run 的行按种类排：它的输入、计划、步骤、子任务、关于它的记录（等 owner 的事和 owner 的决定）、回复、没跑完的结局（失败、已停止、Oak 退出时停下），跟事件时与从消息读出时顺序和行的 key 都一样，只有视图的记录只由事件知道并在重排时留下。步骤点开后经 `ThreadService.StepOutput` 显示调用的参数与输出；失败的 run 显示原因的第一行，其余点开看，并可以把 owner 的上一条消息再发一次；owner 停止的 run 显示为已停止。不认识的事件类型在线程里报错。线程列表每 2 秒读一次，打开的线程最新的 run 换了就去跟。等 owner 的事项来自待处理操作，排队的消息被 run 取走后归入对话；编码线程旁边是差异与终端两个标签，差异默认合并成一栏、文件列表在上，工具调用成功与 run 结束后差异重读。新建线程时仓库在选定的当下校验，不在 git 仓库里或还没有提交的目录当场拒绝并说明怎么办。
   - `internal/oak/ui/conversation_test.go`
   - `internal/wire/ui_events_record_test.go`
   - `internal/wire/oak_conversation_e2e_test.go`
   - `internal/wire/oak_diff_e2e_test.go`
+  - `internal/wire/oak_window_e2e_test.go`

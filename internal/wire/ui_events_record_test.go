@@ -205,6 +205,50 @@ var uiScenarios = []struct {
 		waitRunStatusWithin(t, c, run.ID, "failed", 60*time.Second)
 		return recordThread(t, c, thread, run.ID)
 	}},
+	{"stopped", func(t *testing.T) uiRecording {
+		c, provider, thread := openScenario(t, sleepCall("build"))
+		ctx := context.Background()
+		stopped, err := startOwnerRun(ctx, c, thread, "跑一下构建")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitInShell(t, c, thread)
+		if err := c.runs.InterruptRun(ctx, stopped.ID); err != nil {
+			t.Fatal(err)
+		}
+		waitRunStatus(t, c, stopped.ID, "failed")
+		provider.add(textReply("好，不跑了。"))
+		next, err := startOwnerRun(ctx, c, thread, "先不跑了")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitRunStatus(t, c, next.ID, "completed")
+		return recordThread(t, c, thread, stopped.ID, next.ID)
+	}},
+	{"question", func(t *testing.T) uiRecording {
+		c, _, thread := openScenario(t,
+			toolCallChunk("ask", "ask_operator", map[string]any{
+				"title": "按钮的位置", "question": "登录按钮放在哪一边？",
+				"options": []map[string]string{{"id": "center", "label": "居中"}, {"id": "right", "label": "靠右"}},
+			}),
+			textReply("好，放右边。"))
+		ctx := context.Background()
+		run, err := startOwnerRun(ctx, c, thread, "调一下登录按钮")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitRunStatus(t, c, run.ID, "interrupted")
+		actions, err := c.pendingAction.List(ctx, 10)
+		if err != nil || len(actions) != 1 {
+			t.Fatalf("pending actions = %+v, %v", actions, err)
+		}
+		answer := api.PendingActionDecisionInput{Decision: core.OperatorQuestionDecisionAnswer, SelectedOptionID: "right"}
+		if _, err := c.pendingAction.Decide(ctx, actions[0].ActionID, answer); err != nil {
+			t.Fatal(err)
+		}
+		waitRunStatus(t, c, run.ID, "completed")
+		return recordThread(t, c, thread, run.ID)
+	}},
 	{"resume", func(t *testing.T) uiRecording {
 		provider := &fakeOpenAI{replies: []string{sleepCall("build")}}
 		server := httptest.NewServer(provider)

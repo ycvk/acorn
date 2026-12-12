@@ -27,6 +27,12 @@ func TestRunControllerInterruptsRegisteredRun(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for run cancellation")
 	}
+	if cause := context.Cause(ctx); !errors.Is(cause, core.ErrRunStopped) {
+		t.Fatalf("the run was cancelled with %v, want core.ErrRunStopped", cause)
+	}
+	if got := stopCause(ctx); !errors.Is(got, core.ErrRunStopped) || stopCause(context.Background()) != nil {
+		t.Fatalf("stop cause = %v, of a run still going %v", got, stopCause(context.Background()))
+	}
 }
 
 func TestRunControllerReturnsErrRunNotActive(t *testing.T) {

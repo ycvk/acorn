@@ -69,6 +69,7 @@ type ElicitationData struct {
 	ActionID        string `json:"action_id"`
 	Message         string `json:"message,omitempty"`
 	RequestedSchema any    `json:"requested_schema,omitempty"`
+	Decision        string `json:"decision,omitempty"`
 }
 
 type OperatorQuestionData struct {

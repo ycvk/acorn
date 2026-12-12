@@ -2,43 +2,48 @@
   "messages": [
     {
       "ID": "1",
-      "ThreadID": "session_1797082700724349000",
+      "ThreadID": "session_1797090142946057000",
       "Role": "user",
       "Content": {
         "Type": "text",
         "Text": "改一下样式"
       },
-      "CreatedAt": "2026-12-12T13:38:20.724566Z",
-      "RunID": "run_1797082700724564000",
+      "CreatedAt": "2026-12-12T15:42:22.946255Z",
+      "RunID": "run_1797090142946254000",
       "Steps": null,
       "Plan": null,
       "Files": null,
-      "SubRuns": null
+      "SubRuns": null,
+      "Decisions": null,
+      "RunError": ""
     },
     {
       "ID": "2",
-      "ThreadID": "session_1797082700724349000",
+      "ThreadID": "session_1797090142946057000",
       "Role": "assistant",
       "Content": {
         "Type": "text",
         "Text": "样式改好了。"
       },
-      "CreatedAt": "2026-12-12T13:38:21.162911Z",
-      "RunID": "run_1797082700724564000",
+      "CreatedAt": "2026-12-12T15:42:23.384665Z",
+      "RunID": "run_1797090142946254000",
       "Steps": [
         {
+          "CallID": "look",
           "ToolName": "shell",
           "Summary": "printf 'a.css\\n'",
           "Outcome": "succeeded",
           "Error": ""
         },
         {
+          "CallID": "broken",
           "ToolName": "files",
           "Summary": "missing.css",
           "Outcome": "failed",
-          "Error": "open <tmp>/TestTheWindowsRecordedRunsAreCurrenttools1620304506/001/state/local/home/missing.css: no such file or directory"
+          "Error": "open <tmp>/TestTheWindowsRecordedRunsAreCurrenttools930998607/001/state/local/home/missing.css: no such file or directory"
         },
         {
+          "CallID": "write",
           "ToolName": "files",
           "Summary": "a.css",
           "Outcome": "succeeded",
@@ -56,29 +61,31 @@
         }
       ],
       "Files": null,
-      "SubRuns": null
+      "SubRuns": null,
+      "Decisions": null,
+      "RunError": ""
     }
   ],
   "runs": [
     {
-      "run_id": "run_1797082700724564000",
+      "run_id": "run_1797090142946254000",
       "events": [
         {
           "sequence": 1,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "run.started",
           "payload": {
             "input": "改一下样式"
           },
-          "created_at": "2026-12-12T13:38:20.725415Z"
+          "created_at": "2026-12-12T15:42:22.947123Z"
         },
         {
           "sequence": 3,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
-              "message_id": "run_1797082700724564000:assistant:1797082700927593000:1",
+              "message_id": "run_1797090142946254000:assistant:1797090143152397000:1",
               "role": "assistant",
               "sequence": 1,
               "tool_calls": [
@@ -90,11 +97,11 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:20.970377Z"
+          "created_at": "2026-12-12T15:42:23.19469Z"
         },
         {
           "sequence": 4,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "plan.updated",
           "payload": {
             "steps": [
@@ -108,15 +115,15 @@
               }
             ]
           },
-          "created_at": "2026-12-12T13:38:20.970573Z"
+          "created_at": "2026-12-12T15:42:23.194909Z"
         },
         {
           "sequence": 9,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
-              "message_id": "run_1797082700724564000:assistant:1797082700927593000:2",
+              "message_id": "run_1797090142946254000:assistant:1797090143152397000:2",
               "role": "assistant",
               "sequence": 1,
               "tool_calls": [
@@ -128,37 +135,37 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:21.013027Z"
+          "created_at": "2026-12-12T15:42:23.23347Z"
         },
         {
           "sequence": 12,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.started",
           "payload": {
             "arguments": "{\"command\":\"printf 'a.css\\\\n'\"}",
             "tool_call_id": "look",
             "tool_name": "shell"
           },
-          "created_at": "2026-12-12T13:38:21.013863Z"
+          "created_at": "2026-12-12T15:42:23.234116Z"
         },
         {
           "sequence": 13,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.succeeded",
           "payload": {
-            "output": "{\"job_id\":\"job-cbb81bb0\",\"state\":\"exited\",\"exit_code\":0,\"seconds\":0,\"output\":\"a.css\\n\",\"output_path\":\"<tmp>/TestTheWindowsRecordedRunsAreCurrenttools1620304506/001/state/local/jobs/job-cbb81bb0/output.log\"}",
+            "output": "{\"job_id\":\"job-8290f315\",\"state\":\"exited\",\"exit_code\":0,\"seconds\":0,\"output\":\"a.css\\n\",\"output_path\":\"<tmp>/TestTheWindowsRecordedRunsAreCurrenttools930998607/001/state/local/jobs/job-8290f315/output.log\"}",
             "tool_call_id": "look",
             "tool_name": "shell"
           },
-          "created_at": "2026-12-12T13:38:21.033383Z"
+          "created_at": "2026-12-12T15:42:23.25593Z"
         },
         {
           "sequence": 14,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
-              "message_id": "run_1797082700724564000:assistant:1797082700927593000:3",
+              "message_id": "run_1797090142946254000:assistant:1797090143152397000:3",
               "role": "assistant",
               "sequence": 1,
               "tool_calls": [
@@ -170,37 +177,37 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:21.076116Z"
+          "created_at": "2026-12-12T15:42:23.297684Z"
         },
         {
           "sequence": 17,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.started",
           "payload": {
             "arguments": "{\"action\":\"read\",\"path\":\"missing.css\"}",
             "tool_call_id": "broken",
             "tool_name": "files"
           },
-          "created_at": "2026-12-12T13:38:21.07688Z"
+          "created_at": "2026-12-12T15:42:23.298394Z"
         },
         {
           "sequence": 18,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.failed",
           "payload": {
-            "error": "open <tmp>/TestTheWindowsRecordedRunsAreCurrenttools1620304506/001/state/local/home/missing.css: no such file or directory",
+            "error": "open <tmp>/TestTheWindowsRecordedRunsAreCurrenttools930998607/001/state/local/home/missing.css: no such file or directory",
             "tool_call_id": "broken",
             "tool_name": "files"
           },
-          "created_at": "2026-12-12T13:38:21.077178Z"
+          "created_at": "2026-12-12T15:42:23.298712Z"
         },
         {
           "sequence": 19,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
-              "message_id": "run_1797082700724564000:assistant:1797082700927593000:4",
+              "message_id": "run_1797090142946254000:assistant:1797090143152397000:4",
               "role": "assistant",
               "sequence": 1,
               "tool_calls": [
@@ -212,47 +219,47 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:21.120605Z"
+          "created_at": "2026-12-12T15:42:23.34368Z"
         },
         {
           "sequence": 22,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.started",
           "payload": {
             "arguments": "{\"action\":\"write\",\"content\":\"button { margin: auto; }\\n\",\"path\":\"a.css\"}",
             "tool_call_id": "write",
             "tool_name": "files"
           },
-          "created_at": "2026-12-12T13:38:21.12128Z"
+          "created_at": "2026-12-12T15:42:23.344321Z"
         },
         {
           "sequence": 23,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "tool.call.succeeded",
           "payload": {
-            "output": "{\"path\":\"<tmp>/TestTheWindowsRecordedRunsAreCurrenttools1620304506/001/state/local/home/a.css\",\"bytes\":25}",
+            "output": "{\"path\":\"<tmp>/TestTheWindowsRecordedRunsAreCurrenttools930998607/001/state/local/home/a.css\",\"bytes\":25}",
             "tool_call_id": "write",
             "tool_name": "files"
           },
-          "created_at": "2026-12-12T13:38:21.121476Z"
+          "created_at": "2026-12-12T15:42:23.344511Z"
         },
         {
           "sequence": 24,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
               "delta": "样式改好了。",
-              "message_id": "run_1797082700724564000:assistant:1797082700927593000:5",
+              "message_id": "run_1797090142946254000:assistant:1797090143152397000:5",
               "role": "assistant",
               "sequence": 1
             }
           },
-          "created_at": "2026-12-12T13:38:21.161881Z"
+          "created_at": "2026-12-12T15:42:23.383387Z"
         },
         {
           "sequence": 27,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "plan.updated",
           "payload": {
             "steps": [
@@ -266,11 +273,11 @@
               }
             ]
           },
-          "created_at": "2026-12-12T13:38:21.162587Z"
+          "created_at": "2026-12-12T15:42:23.384302Z"
         },
         {
           "sequence": 28,
-          "run_id": "run_1797082700724564000",
+          "run_id": "run_1797090142946254000",
           "kind": "run.completed",
           "payload": {
             "message": {
@@ -278,7 +285,7 @@
               "role": "assistant"
             }
           },
-          "created_at": "2026-12-12T13:38:21.163313Z"
+          "created_at": "2026-12-12T15:42:23.385086Z"
         }
       ]
     }

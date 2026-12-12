@@ -15,8 +15,12 @@ import (
 	"strings"
 )
 
-// ErrNotRepository means a directory is not in a git repository.
-var ErrNotRepository = errors.New("not a git repository")
+// ErrNotRepository means a directory is not in a git repository, and
+// ErrNoCommit that its repository has no commit a thread could start from.
+var (
+	ErrNotRepository = errors.New("not a git repository")
+	ErrNoCommit      = errors.New("the repository has no commit")
+)
 
 // Repo is a git repository as a thread opens it: its top directory, the
 // commit HEAD names and the branch checked out, empty when HEAD is detached.
@@ -43,7 +47,7 @@ func Inspect(ctx context.Context, dir string) (Repo, error) {
 	top = strings.TrimSpace(top)
 	head, err := git(ctx, top, "rev-parse", "--verify", "HEAD")
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s has no commit to start from: %w", top, err)
+		return Repo{}, fmt.Errorf("%s: %w: %w", top, ErrNoCommit, err)
 	}
 	branch, err := git(ctx, top, "branch", "--show-current")
 	if err != nil {

@@ -112,6 +112,9 @@ type threadState struct {
 	// again when a run started meanwhile, so it looks once more.
 	following bool
 	again     bool
+	// parts holds, by what it shows, whether a part of the conversation
+	// that opens on request is open.
+	parts map[string]*ui.Signal[bool]
 	// term is the thread's terminal once opened; exited says its shell
 	// ended, and reopened counts the times the owner opened it again.
 	term     *terminal.Terminal
@@ -237,12 +240,22 @@ func (m *model) thread(id string) *threadState {
 		draft:        ui.NewSignal(""),
 		failure:      ui.NewSignal(""),
 		changed:      ui.NewSignal(0),
+		parts:        map[string]*ui.Signal[bool]{},
 		exited:       ui.NewSignal(false),
 		reopened:     ui.NewSignal(0),
 	}
 	m.opened[id] = st
 	m.follow(st)
 	return st
+}
+
+// open is whether the part of the conversation named key is open, closed
+// until the owner opens it.
+func (st *threadState) open(key string) *ui.Signal[bool] {
+	if _, ok := st.parts[key]; !ok {
+		st.parts[key] = ui.NewSignal(false)
+	}
+	return st.parts[key]
 }
 
 // follow starts a goroutine following the thread's runs, or has the one
@@ -277,7 +290,7 @@ func (m *model) followRuns(st *threadState, runID string, seq int64) {
 				if err != nil {
 					return err
 				}
-				m.post(func() { st.conversation.Set(NewConversation(messages, latest)) })
+				m.post(func() { st.conversation.Set(NewConversation(st.conversation.Peek(), messages, latest)) })
 				runID, seq = latest, 0
 			}
 			followed = true

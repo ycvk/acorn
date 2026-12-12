@@ -57,14 +57,26 @@ type CodingThread struct {
 	Mode       string
 }
 
+// Repository reads the git repository dir is in, which a thread opened
+// there starts from. A directory in none is refused with
+// coding.ErrNotRepository, and a repository without a commit with
+// coding.ErrNoCommit.
+func (s *CodingService) Repository(ctx context.Context, dir string) (coding.Repo, error) {
+	repo, err := coding.Inspect(ctx, strings.TrimSpace(dir))
+	if err != nil {
+		return coding.Repo{}, fmt.Errorf("%w: %w", kernel.ErrInvalidRequest, err)
+	}
+	return repo, nil
+}
+
 // OpenThread checks that Repo is in a git repository and starts from its
 // HEAD: it makes the worktree and its branch, or takes the checkout, then
 // creates the thread working there. A worktree made for a thread that could
 // not be created is taken away with its branch.
 func (s *CodingService) OpenThread(ctx context.Context, req OpenThreadRequest) (_ *CodingThread, err error) {
-	repo, err := coding.Inspect(ctx, strings.TrimSpace(req.Repo))
+	repo, err := s.Repository(ctx, req.Repo)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", kernel.ErrInvalidRequest, err)
+		return nil, err
 	}
 	thread := domain.CodingThread{ThreadID: core.NewSessionID(), Repo: repo.Top, BaseCommit: repo.Head, CreatedAt: s.clock().UTC()}
 	if req.Here {

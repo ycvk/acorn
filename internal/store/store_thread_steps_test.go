@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ycvk/acorn/internal/core"
@@ -53,6 +54,10 @@ func TestLatestRepliesAndStepEvents(t *testing.T) {
 		{"tool.call.succeeded", map[string]any{"tool_call_id": "call_1", "tool_name": "web_search", "output": "results"}},
 		{"model.usage", map[string]any{"total_tokens": 10}},
 		{core.EventPlanUpdated, map[string]any{"steps": []any{map[string]any{"label": "找", "status": "done"}, map[string]any{"label": "答", "status": "running"}}}},
+		{"tool_approval.pending", map[string]any{"action_id": "action_1", "tool_name": "shell"}},
+		{"run.interrupted", map[string]any{}},
+		{"tool_approval.decided", map[string]any{"action_id": "action_1", "decision": "accept"}},
+		{"run.failed", map[string]any{"error": "the model failed"}},
 	} {
 		if _, err := store.AppendEvent(ctx, "run_a", e.kind, e.payload); err != nil {
 			t.Fatalf("append %s: %v", e.kind, err)
@@ -62,8 +67,12 @@ func TestLatestRepliesAndStepEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("step events: %v", err)
 	}
-	got := events["run_a"]
-	if len(events) != 1 || len(got) != 3 || got[0].Kind != "tool.call.started" || got[1].Kind != "tool.call.succeeded" || got[2].Kind != core.EventPlanUpdated || got[0].RunID != "run_a" {
+	var kinds []string
+	for _, event := range events["run_a"] {
+		kinds = append(kinds, event.Kind)
+	}
+	want := []string{"tool.call.started", "tool.call.succeeded", core.EventPlanUpdated, "tool_approval.pending", "tool_approval.decided", "run.failed"}
+	if len(events) != 1 || !slices.Equal(kinds, want) || events["run_a"][0].RunID != "run_a" {
 		t.Fatalf("events = %+v", events)
 	}
 }

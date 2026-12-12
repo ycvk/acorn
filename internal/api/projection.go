@@ -108,6 +108,7 @@ func runEventData(kind string, payload map[string]any) (any, error) {
 			ActionID:        topLevelString(payload, "action_id"),
 			Message:         topLevelString(payload, "message"),
 			RequestedSchema: payload["requested_schema"],
+			Decision:        topLevelString(payload, "decision"),
 		}, nil
 	case "operator_question.pending", "operator_question.decided":
 		return projectOperatorQuestionData(payload), nil

@@ -17,7 +17,13 @@ import (
 // window's services read off the main thread.
 func waitText(t *testing.T, tt *ui.Tester, texts ...string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	waitTextWithin(t, tt, 10*time.Second, texts...)
+}
+
+// waitTextWithin runs frames of tt until it shows every text, for at most d.
+func waitTextWithin(t *testing.T, tt *ui.Tester, d time.Duration, texts ...string) {
+	t.Helper()
+	deadline := time.Now().Add(d)
 	for _, text := range texts {
 		for !tt.HasText(text) {
 			if time.Now().After(deadline) {
@@ -105,7 +111,7 @@ func waitGone(t *testing.T, tt *ui.Tester, text string) {
 // The owner starts a thread from the window in a repository they choose:
 // the list groups it under the repository's name, it runs in a worktree of
 // its own, and deleting it takes it and its worktree away. A directory that
-// is no repository is named in the form.
+// is no repository is refused as it is chosen, with what to do.
 func TestTheWindowStartsAndDeletesThreads(t *testing.T) {
 	ctx := context.Background()
 	repo := newGitRepo(t)
@@ -141,21 +147,18 @@ func TestTheWindowStartsAndDeletesThreads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitText(t, tt, chosen)
+	waitText(t, tt, chosen+" 不在 git 仓库里，换一个仓库里的目录", "还没有选仓库")
 	if err := tt.Focus("第一条消息"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("把登录按钮居中")
-	if err := tt.Click("开始"); err != nil {
-		t.Fatal(err)
-	}
-	waitText(t, tt, "not a git repository")
 
 	chosen = repo
 	if err := tt.Click("选择仓库…"); err != nil {
 		t.Fatal(err)
 	}
-	waitText(t, tt, repo)
+	waitText(t, tt, repo+"（main）")
+	waitGone(t, tt, "不在 git 仓库里")
 	if err := tt.Click("开始"); err != nil {
 		t.Fatal(err)
 	}

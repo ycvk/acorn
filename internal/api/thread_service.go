@@ -240,6 +240,10 @@ func (s *ThreadService) projectThread(record core.SessionRecord, latestRun *core
 	if err != nil {
 		return Thread{}, err
 	}
+	// A run the owner stopped is recorded as failed; its thread is not.
+	if latestRun.Status == core.RunStatusFailed && latestRun.Error == core.ErrRunStopped.Error() {
+		state = "stopped"
+	}
 	thread.LatestRunID = latestRun.RunID
 	thread.State = state
 	return thread, nil
@@ -253,12 +257,22 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 	if err != nil {
 		return nil, err
 	}
+	// runIDs are the runs the messages belong to, and lastInput the last
+	// message each run without a stored reply began from or took.
 	runIDs := make([]string, 0, len(records))
 	replied := map[string]bool{}
+	lastInput := map[string]int64{}
 	for _, record := range records {
-		if record.Role == "assistant" && record.RunID != "" {
-			runIDs = append(runIDs, record.RunID)
+		if record.RunID == "" {
+			continue
+		}
+		switch {
+		case record.Role == "assistant":
 			replied[record.RunID] = true
+			runIDs = append(runIDs, record.RunID)
+		case isRunInput(record):
+			lastInput[record.RunID] = record.ID
+			runIDs = append(runIDs, record.RunID)
 		}
 	}
 	stepEvents, err := s.store.LoadStepEvents(ctx, runIDs)
@@ -282,6 +296,26 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 			attached[file.MessageID] = append(attached[file.MessageID], threadFileInfo(file))
 		}
 	}
+	// describe fills the assistant message of a run with what the run did.
+	describe := func(message *Message) error {
+		events := stepEvents[message.RunID]
+		var err error
+		if message.Steps, err = toolSteps(events); err != nil {
+			return err
+		}
+		if message.Plan, err = latestPlan(events); err != nil {
+			return err
+		}
+		if message.Decisions, err = decisions(events); err != nil {
+			return err
+		}
+		if message.RunError, err = runFailure(events); err != nil {
+			return err
+		}
+		message.Files = sent[message.RunID]
+		message.SubRuns = projectSubRuns(delegated[message.RunID])
+		return nil
+	}
 	messages := make([]Message, 0, len(records))
 	for _, record := range records {
 		message, err := projectMessage(record)
@@ -290,20 +324,28 @@ func (s *ThreadService) ListMessages(ctx context.Context, threadID string, limit
 		}
 		switch record.Role {
 		case "assistant":
-			if message.Steps, err = toolSteps(stepEvents[record.RunID]); err != nil {
+			if err := describe(&message); err != nil {
 				return nil, err
 			}
-			if message.Plan, err = latestPlan(stepEvents[record.RunID]); err != nil {
-				return nil, err
-			}
-			message.Files = sent[record.RunID]
-			message.SubRuns = projectSubRuns(delegated[record.RunID])
 		case "user":
 			message.Files = attached[record.ID]
 		}
 		messages = append(messages, message)
-		if isRunInput(record) && !replied[record.RunID] && len(sent[record.RunID]) > 0 {
-			messages = append(messages, unrepliedRunMessage(record, sent[record.RunID]))
+		if !isRunInput(record) || replied[record.RunID] || lastInput[record.RunID] != record.ID {
+			continue
+		}
+		unreplied := UnrepliedRunMessage(record.SessionID, record.RunID, record.CreatedAt)
+		if err := describe(&unreplied); err != nil {
+			return nil, err
+		}
+		if events := stepEvents[record.RunID]; len(events) > 0 {
+			unreplied.CreatedAt = events[len(events)-1].CreatedAt
+		}
+		if n := len(unreplied.Files); n > 0 && unreplied.Files[n-1].CreatedAt.After(unreplied.CreatedAt) {
+			unreplied.CreatedAt = unreplied.Files[n-1].CreatedAt
+		}
+		if len(unreplied.Steps)+len(unreplied.Plan)+len(unreplied.Decisions)+len(unreplied.Files)+len(unreplied.SubRuns) > 0 || unreplied.RunError != "" {
+			messages = append(messages, unreplied)
 		}
 	}
 	return messages, nil
@@ -346,19 +388,11 @@ func isRunInput(record core.SessionMessageRecord) bool {
 	return false
 }
 
-// unrepliedRunMessage is the assistant message of a run that sent the owner
-// files but stored no reply, because it failed, was stopped or is still going.
-// It has no text, takes the run id as its id, follows the run's input and is
-// dated by the last file the run sent.
-func unrepliedRunMessage(input core.SessionMessageRecord, files []ThreadFileInfo) Message {
-	message := UnrepliedRunMessage(input.SessionID, input.RunID, files[len(files)-1].CreatedAt)
-	message.Files = files
-	return message
-}
-
 // UnrepliedRunMessage is the assistant message, without text, of a run that
-// handed the owner something but stored no reply, dated by the last thing it
-// handed over.
+// stored no reply, because it failed, was stopped or is still going, and has
+// something to show for itself: steps, a plan, what the owner decided, files
+// it sent or why it failed. It takes the run id as its id, follows the run's
+// input and is dated by the last thing the run did.
 func UnrepliedRunMessage(threadID, runID string, at time.Time) Message {
 	return Message{
 		ID:        runID,
@@ -441,34 +475,48 @@ func latestPlan(events []core.EventRecord) ([]PlanStepData, error) {
 	return nil, nil
 }
 
+// toolCall is the call a tool.call.* event of a run tells of; ok is false for
+// other events and for calls of the plan tool, which reach clients as the
+// plan itself.
+func toolCall(event core.EventRecord) (ToolCallData, map[string]any, bool, error) {
+	if !strings.HasPrefix(event.Kind, "tool.call.") || planToolCall(event) {
+		return ToolCallData{}, nil, false, nil
+	}
+	payload, ok := event.Payload.(map[string]any)
+	if !ok {
+		return ToolCallData{}, nil, false, projectionError("tool call event payload must be object: run_id=%s sequence=%d", event.RunID, event.Sequence)
+	}
+	data, err := runEventData(event.Kind, payload)
+	if err != nil {
+		return ToolCallData{}, nil, false, err
+	}
+	call, ok := data.(ToolCallData)
+	if !ok {
+		return ToolCallData{}, nil, false, projectionError("event %q is not a tool call: run_id=%s sequence=%d", event.Kind, event.RunID, event.Sequence)
+	}
+	return call, payload, true, nil
+}
+
 // toolSteps folds a run's tool.call.* events into the calls it made, in the
-// order they started, leaving out the plan and the calls that wrote it. Runs
+// order they started, leaving out the calls that wrote the plan. Runs
 // recorded before tool.call.started existed only have results, which become
 // steps without a summary.
 func toolSteps(events []core.EventRecord) ([]ToolStep, error) {
 	steps := []ToolStep{}
 	index := map[string]int{}
 	for _, event := range events {
-		if event.Kind == core.EventPlanUpdated || planToolCall(event) {
-			continue
-		}
-		payload, ok := event.Payload.(map[string]any)
-		if !ok {
-			return nil, projectionError("tool call event payload must be object: run_id=%s sequence=%d", event.RunID, event.Sequence)
-		}
-		data, err := runEventData(event.Kind, payload)
+		call, _, ok, err := toolCall(event)
 		if err != nil {
 			return nil, err
 		}
-		call, ok := data.(ToolCallData)
 		if !ok {
-			return nil, projectionError("event %q is not a tool call: run_id=%s sequence=%d", event.Kind, event.RunID, event.Sequence)
+			continue
 		}
 		position, seen := index[call.ToolCallID]
 		if !seen {
 			index[call.ToolCallID] = len(steps)
 			position = len(steps)
-			steps = append(steps, ToolStep{ToolName: call.ToolName, Outcome: ToolStepRunning})
+			steps = append(steps, ToolStep{CallID: call.ToolCallID, ToolName: call.ToolName, Outcome: ToolStepRunning})
 		}
 		switch event.Kind {
 		case "tool.call.started":
@@ -481,6 +529,130 @@ func toolSteps(events []core.EventRecord) ([]ToolStep, error) {
 		}
 	}
 	return steps, nil
+}
+
+// maxStepOutputRunes bounds the arguments and the output StepOutput returns.
+const maxStepOutputRunes = 20000
+
+// StepOutput is a tool call of a run in full: what it was called with and
+// what it returned, or the error it failed with. Truncated says the
+// arguments or the output were longer than maxStepOutputRunes and were cut.
+type StepOutput struct {
+	Arguments string
+	Output    string
+	Error     string
+	Truncated bool
+}
+
+// StepOutput reads a tool call of a run in full, for the owner who opens a
+// step; a call the run did not make fails with core.ErrToolCallNotFound.
+func (s *ThreadService) StepOutput(ctx context.Context, runID, callID string) (StepOutput, error) {
+	events, err := s.store.LoadStepEvents(ctx, []string{runID})
+	if err != nil {
+		return StepOutput{}, err
+	}
+	var out StepOutput
+	found := false
+	for _, event := range events[runID] {
+		call, payload, ok, err := toolCall(event)
+		if err != nil {
+			return StepOutput{}, err
+		}
+		if !ok || call.ToolCallID != callID {
+			continue
+		}
+		found = true
+		switch event.Kind {
+		case "tool.call.started":
+			out.Arguments = topLevelString(payload, "arguments")
+		case "tool.call.succeeded":
+			out.Output = topLevelString(payload, "output")
+		case "tool.call.failed":
+			out.Error = topLevelString(payload, "error")
+		}
+	}
+	if !found {
+		return StepOutput{}, fmt.Errorf("%w: %s in run %s", core.ErrToolCallNotFound, callID, runID)
+	}
+	for _, text := range []*string{&out.Arguments, &out.Output} {
+		if runes := []rune(*text); len(runes) > maxStepOutputRunes {
+			*text, out.Truncated = string(runes[:maxStepOutputRunes]), true
+		}
+	}
+	return out, nil
+}
+
+// decisions folds what a run asked the owner and what they decided into the
+// decisions made, in the order they were made. What still waits is left out:
+// the pending actions list it.
+func decisions(events []core.EventRecord) ([]Decision, error) {
+	asked := map[string]Decision{}
+	options := map[string][]core.PendingActionOption{}
+	var decided []Decision
+	for _, event := range events {
+		kind, state, ok := strings.Cut(event.Kind, ".")
+		if !ok || (state != "pending" && state != "decided") {
+			continue
+		}
+		payload, ok := event.Payload.(map[string]any)
+		if !ok {
+			return nil, projectionError("%s event payload must be object: run_id=%s sequence=%d", event.Kind, event.RunID, event.Sequence)
+		}
+		data, err := runEventData(event.Kind, payload)
+		if err != nil {
+			return nil, err
+		}
+		var id string
+		decision := Decision{Kind: kind}
+		switch data := data.(type) {
+		case ToolApprovalData:
+			id, decision.Subject, decision.Accepted = data.ActionID, data.ToolName, data.Decision == "accept"
+		case OperatorQuestionData:
+			id, decision.Subject, decision.Accepted, decision.Answer = data.ActionID, data.Question, data.Decision == core.OperatorQuestionDecisionAnswer, data.Answer
+			if state == "pending" {
+				options[id] = data.Options
+			}
+			for _, option := range options[id] {
+				if option.ID == data.SelectedOptionID {
+					decision.Answer = option.Label
+				}
+			}
+		case ElicitationData:
+			id, decision.Subject, decision.Accepted = data.ActionID, data.Message, data.Decision == "accept"
+		default:
+			return nil, projectionError("event %q is not a decision: run_id=%s sequence=%d", event.Kind, event.RunID, event.Sequence)
+		}
+		decision.ActionID = id
+		if state == "pending" {
+			asked[id] = decision
+			continue
+		}
+		if decision.Subject == "" {
+			decision.Subject = asked[id].Subject
+		}
+		if i := slices.IndexFunc(decided, func(d Decision) bool { return d.ActionID == id }); i >= 0 {
+			decided[i] = decision
+			continue
+		}
+		decided = append(decided, decision)
+	}
+	return decided, nil
+}
+
+// runFailure is why a run failed, from its run.failed event; empty for a run
+// that did not fail.
+func runFailure(events []core.EventRecord) (string, error) {
+	for _, event := range slices.Backward(events) {
+		if event.Kind != "run.failed" {
+			continue
+		}
+		payload, ok := event.Payload.(map[string]any)
+		if !ok {
+			return "", projectionError("run.failed event payload must be object: run_id=%s sequence=%d", event.RunID, event.Sequence)
+		}
+		return topLevelString(payload, "error"), nil
+	}
+	return "", nil
 }
 
 // createWakeMessage records the input of a run Acorn starts itself (role
@@ -534,6 +706,9 @@ type Thread struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	LatestRunID string
+	// State is "new" for a thread with no run, and otherwise where its
+	// latest run stands: "running", "interrupted", "completed", "failed",
+	// or "stopped" for one the owner stopped.
 	State       string
 	Preview     string
 	PreviewRole string
@@ -555,6 +730,29 @@ type Message struct {
 	Files []ThreadFileInfo
 	// SubRuns are the tasks the run behind an assistant message delegated.
 	SubRuns []SubRunData
+	// Decisions are what the owner decided for the run behind an assistant
+	// message, in the order they decided.
+	Decisions []Decision
+	// RunError is why the run behind an assistant message failed, as
+	// core.ErrRunStopped's text for a run the owner stopped; empty for a
+	// run that did not fail.
+	RunError string
+}
+
+// Decision is what the owner decided on something a run asked of them.
+type Decision struct {
+	ActionID string
+	// Kind is the kind of pending action, as core.PendingActionKind.
+	Kind string
+	// Subject is what was asked: the tool of a call to approve, the
+	// question, or an MCP server's message.
+	Subject string
+	// Accepted says the owner approved the call, answered the question or
+	// accepted the request.
+	Accepted bool
+	// Answer is the owner's answer to a question: the label of the option
+	// they chose, or their own words.
+	Answer string
 }
 
 // QueuedMessage is an owner message that waits for the thread's run.
@@ -575,8 +773,10 @@ type ThreadFileInfo struct {
 	CreatedAt time.Time
 }
 
-// ToolStep is one tool call behind an assistant message.
+// ToolStep is one tool call behind an assistant message; StepOutput reads
+// it in full by CallID.
 type ToolStep struct {
+	CallID   string
 	ToolName string
 	Summary  string
 	Outcome  string

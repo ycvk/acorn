@@ -9,7 +9,8 @@ import (
 )
 
 // The list names each thread's repository and says where it stands: an
-// action pending makes a thread wait for the owner whatever its run does.
+// action pending makes a thread wait for the owner whatever its run does,
+// and a thread whose run the owner stopped is at rest.
 func TestThreadItemsSayWhereEachThreadStands(t *testing.T) {
 	threads := []api.Thread{
 		{ID: "a", Title: "改登录页", State: "running", LatestRunID: "run_a"},
@@ -18,6 +19,7 @@ func TestThreadItemsSayWhereEachThreadStands(t *testing.T) {
 		{ID: "d", Title: "", State: "failed"},
 		{ID: "e", Title: "闲聊", State: "completed"},
 		{ID: "f", Title: "新的", State: "new"},
+		{ID: "g", Title: "停掉的", State: "stopped"},
 	}
 	pending := []api.PendingActionSummary{{ActionID: "x", ThreadID: "b"}}
 	coding := []domain.CodingThread{{ThreadID: "a", Repo: "/Users/owner/src/notes-app"}, {ThreadID: "b", Repo: "/Users/owner/src/shop"}}
@@ -28,6 +30,7 @@ func TestThreadItemsSayWhereEachThreadStands(t *testing.T) {
 		{ID: "d", Title: "无标题", Status: ThreadFailed},
 		{ID: "e", Title: "闲聊", Status: ThreadIdle},
 		{ID: "f", Title: "新的", Status: ThreadIdle},
+		{ID: "g", Title: "停掉的", Status: ThreadIdle},
 	}
 	if got := ThreadItems(threads, pending, coding); !slices.Equal(got, want) {
 		t.Fatalf("items = %+v\nwant %+v", got, want)

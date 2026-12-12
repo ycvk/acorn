@@ -2,31 +2,34 @@
   "messages": [
     {
       "ID": "1",
-      "ThreadID": "session_1797082701448592000",
+      "ThreadID": "session_1797090143674782000",
       "Role": "user",
       "Content": {
         "Type": "text",
         "Text": "查一下 probe"
       },
-      "CreatedAt": "2026-12-12T13:38:21.448772Z",
-      "RunID": "run_1797082701448770000",
+      "CreatedAt": "2026-12-12T15:42:23.674965Z",
+      "RunID": "run_1797090143674964000",
       "Steps": null,
       "Plan": null,
       "Files": null,
-      "SubRuns": null
+      "SubRuns": null,
+      "Decisions": null,
+      "RunError": ""
     },
     {
       "ID": "2",
-      "ThreadID": "session_1797082701448592000",
+      "ThreadID": "session_1797090143674782000",
       "Role": "assistant",
       "Content": {
         "Type": "text",
         "Text": "查过了。"
       },
-      "CreatedAt": "2026-12-12T13:38:21.956021Z",
-      "RunID": "run_1797082701448770000",
+      "CreatedAt": "2026-12-12T15:42:24.173347Z",
+      "RunID": "run_1797090143674964000",
       "Steps": [
         {
+          "CallID": "call_1",
           "ToolName": "recall",
           "Summary": "probe",
           "Outcome": "failed",
@@ -35,29 +38,39 @@
       ],
       "Plan": null,
       "Files": null,
-      "SubRuns": null
+      "SubRuns": null,
+      "Decisions": [
+        {
+          "ActionID": "action_abb05cc131f8b9fd",
+          "Kind": "tool_approval",
+          "Subject": "recall",
+          "Accepted": true,
+          "Answer": ""
+        }
+      ],
+      "RunError": ""
     }
   ],
   "runs": [
     {
-      "run_id": "run_1797082701448770000",
+      "run_id": "run_1797090143674964000",
       "events": [
         {
           "sequence": 1,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "run.started",
           "payload": {
             "input": "查一下 probe"
           },
-          "created_at": "2026-12-12T13:38:21.449599Z"
+          "created_at": "2026-12-12T15:42:23.675785Z"
         },
         {
           "sequence": 3,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
-              "message_id": "run_1797082701448770000:assistant:1797082701655044000:1",
+              "message_id": "run_1797090143674964000:assistant:1797090143881708000:1",
               "role": "assistant",
               "sequence": 1,
               "tool_calls": [
@@ -69,33 +82,33 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:21.693777Z"
+          "created_at": "2026-12-12T15:42:23.919909Z"
         },
         {
           "sequence": 6,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "tool_approval.pending",
           "payload": {
-            "action_id": "action_f10b711a3d0634bd",
+            "action_id": "action_abb05cc131f8b9fd",
             "arguments": "{\"query\":\"probe\"}",
             "tool_name": "recall"
           },
-          "created_at": "2026-12-12T13:38:21.694405Z"
+          "created_at": "2026-12-12T15:42:23.920525Z"
         },
         {
           "sequence": 7,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "tool.call.started",
           "payload": {
             "arguments": "{\"query\":\"probe\"}",
             "tool_call_id": "call_1",
             "tool_name": "recall"
           },
-          "created_at": "2026-12-12T13:38:21.694541Z"
+          "created_at": "2026-12-12T15:42:23.920659Z"
         },
         {
           "sequence": 8,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "run.interrupted",
           "payload": {
             "interrupt": {
@@ -103,9 +116,9 @@
               "contexts": [
                 {
                   "address": "agent:acorn;tool:recall:call_1",
-                  "id": "1487b21c-cc32-4dac-a61a-ba2cd0cd2b6b",
+                  "id": "cb78edb5-21e1-472b-88a2-7c968489f395",
                   "info": {
-                    "action_id": "action_f10b711a3d0634bd",
+                    "action_id": "action_abb05cc131f8b9fd",
                     "kind": "tool_approval",
                     "tool_name": "recall"
                   },
@@ -114,60 +127,60 @@
               ]
             }
           },
-          "created_at": "2026-12-12T13:38:21.701882Z"
+          "created_at": "2026-12-12T15:42:23.927907Z"
         },
         {
           "sequence": 10,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "tool_approval.decided",
           "payload": {
-            "action_id": "action_f10b711a3d0634bd",
+            "action_id": "action_abb05cc131f8b9fd",
             "decision": "accept"
           },
-          "created_at": "2026-12-12T13:38:21.709394Z"
+          "created_at": "2026-12-12T15:42:23.928987Z"
         },
         {
           "sequence": 11,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "run.resume_requested",
           "payload": {
             "targets": {
-              "1487b21c-cc32-4dac-a61a-ba2cd0cd2b6b": {
+              "cb78edb5-21e1-472b-88a2-7c968489f395": {
                 "action": "accept",
-                "action_id": "action_f10b711a3d0634bd"
+                "action_id": "action_abb05cc131f8b9fd"
               }
             }
           },
-          "created_at": "2026-12-12T13:38:21.709892Z"
+          "created_at": "2026-12-12T15:42:23.929509Z"
         },
         {
           "sequence": 12,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "tool.call.failed",
           "payload": {
             "error": "{\"details\":[{\"field\":\"/from\",\"message\":\"missing required field \\\"from\\\"\"},{\"field\":\"/to\",\"message\":\"missing required field \\\"to\\\"\"},{\"field\":\"/as_of\",\"message\":\"missing required field \\\"as_of\\\"\"},{\"field\":\"/known_at\",\"message\":\"missing required field \\\"known_at\\\"\"}],\"error\":\"validation_failed\",\"tool\":\"recall\"}",
             "tool_call_id": "call_1",
             "tool_name": "recall"
           },
-          "created_at": "2026-12-12T13:38:21.914374Z"
+          "created_at": "2026-12-12T15:42:24.133265Z"
         },
         {
           "sequence": 14,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "assistant.delta",
           "payload": {
             "assistant_delta": {
               "delta": "查过了。",
-              "message_id": "run_1797082701448770000:assistant:1797082701912666000:1",
+              "message_id": "run_1797090143674964000:assistant:1797090144131712000:1",
               "role": "assistant",
               "sequence": 1
             }
           },
-          "created_at": "2026-12-12T13:38:21.954795Z"
+          "created_at": "2026-12-12T15:42:24.172497Z"
         },
         {
           "sequence": 17,
-          "run_id": "run_1797082701448770000",
+          "run_id": "run_1797090143674964000",
           "kind": "run.completed",
           "payload": {
             "message": {
@@ -175,7 +188,7 @@
               "role": "assistant"
             }
           },
-          "created_at": "2026-12-12T13:38:21.956616Z"
+          "created_at": "2026-12-12T15:42:24.173698Z"
         }
       ]
     }

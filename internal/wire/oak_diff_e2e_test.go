@@ -15,7 +15,8 @@ import (
 )
 
 // A coding thread's diff tab lists the files that differ from the commit
-// it began at once refreshed, and shows the one chosen as it was and is.
+// it began at once refreshed, and shows the one chosen in one column, or
+// side by side, as it was and is, on request.
 func TestTheDiffTabShowsTheChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := newGitRepo(t)
@@ -46,7 +47,17 @@ func TestTheDiffTabShowsTheChanges(t *testing.T) {
 	if err := tt.Click("刷新"); err != nil {
 		t.Fatal(err)
 	}
-	waitText(t, tt, "修改  README.md  +1 −1", "未跟踪  todo.md  +2 −0")
+	waitText(t, tt, "修改  README.md  +1 −1", "未跟踪  todo.md  +2 −0", "选一个文件看它的差异")
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	waitAccessValue(t, tt, "New text", "# notes app\n")
+	if old, ok := tt.AccessNamed("Old text"); ok {
+		t.Fatalf("the diff opens side by side: %+v", old)
+	}
+	if err := tt.Click("并排"); err != nil {
+		t.Fatal(err)
+	}
 	for _, file := range []struct{ path, old, new string }{
 		{"README.md", "# notes\n", "# notes app\n"},
 		{"todo.md", "", "- 登录页\n- 导出\n"},

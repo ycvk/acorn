@@ -19,9 +19,8 @@ func sleepCall(callID string) string {
 	return toolCallChunk(callID, "shell", map[string]any{"command": "sleep 30", "wait_seconds": 600})
 }
 
-// cutWhileInShell waits for threadID's run to wait in a shell command, then
-// closes the container, which cuts the run off.
-func cutWhileInShell(t *testing.T, c *Container, threadID string) {
+// waitInShell waits for threadID's run to wait in a shell command.
+func waitInShell(t *testing.T, c *Container, threadID string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -30,13 +29,20 @@ func cutWhileInShell(t *testing.T, c *Container, threadID string) {
 			t.Fatal(err)
 		}
 		if len(jobs) > 0 && jobs[0].State == local.JobRunning {
-			break
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("no command running in thread %s; jobs %+v", threadID, jobs)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// cutWhileInShell waits for threadID's run to wait in a shell command, then
+// closes the container, which cuts the run off.
+func cutWhileInShell(t *testing.T, c *Container, threadID string) {
+	t.Helper()
+	waitInShell(t, c, threadID)
 	if err := c.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}

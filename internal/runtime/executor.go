@@ -313,22 +313,36 @@ func (e *Executor) collectRunState(ctx, runCtx context.Context, runID, replied s
 	if projector.streamErr != nil && state.failure == nil {
 		state.failure = projector.streamErr
 	}
+	if cause := stopCause(runCtx); cause != nil && state.failure != nil {
+		state.failure = cause
+	}
 	return state, nil
 }
 
-// withStopCause gives the error of a run cancelled with a cause, such as
-// core.ErrShuttingDown, as that cause in place of the bare context error.
-func withStopCause(runCtx context.Context, event *adk.TypedAgentEvent[*schema.AgenticMessage]) *adk.TypedAgentEvent[*schema.AgenticMessage] {
-	if event.Err == nil || runCtx.Err() == nil {
-		return event
+// stopCause is the cause a run was cancelled with, such as
+// core.ErrShuttingDown or core.ErrRunStopped; nil for a run still going or
+// cancelled without one.
+func stopCause(runCtx context.Context) error {
+	if runCtx.Err() == nil {
+		return nil
 	}
 	cause := context.Cause(runCtx)
 	if errors.Is(cause, runCtx.Err()) {
+		return nil
+	}
+	return cause
+}
+
+// withStopCause gives the error of a run cancelled with a cause as that
+// cause in place of the bare context error.
+func withStopCause(runCtx context.Context, event *adk.TypedAgentEvent[*schema.AgenticMessage]) *adk.TypedAgentEvent[*schema.AgenticMessage] {
+	cause := stopCause(runCtx)
+	if event.Err == nil || cause == nil {
 		return event
 	}
-	stopped := *event
-	stopped.Err = cause
-	return &stopped
+	failed := *event
+	failed.Err = cause
+	return &failed
 }
 
 func (s *RunState) applyStreamItem(item core.StreamItem) {

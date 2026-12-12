@@ -78,10 +78,10 @@ func TestToolStepsFoldCallsInStartOrder(t *testing.T) {
 		t.Fatalf("toolSteps: %v", err)
 	}
 	want := []ToolStep{
-		{ToolName: "recall", Summary: "wifi", Outcome: ToolStepSucceeded},
-		{ToolName: "web_fetch", Summary: "https://x.dev", Outcome: ToolStepFailed, Error: "HTTP 503"},
-		{ToolName: "notify_owner", Summary: "done", Outcome: ToolStepRunning},
-		{ToolName: "knowledge_list", Outcome: ToolStepSucceeded},
+		{CallID: "a", ToolName: "recall", Summary: "wifi", Outcome: ToolStepSucceeded},
+		{CallID: "b", ToolName: "web_fetch", Summary: "https://x.dev", Outcome: ToolStepFailed, Error: "HTTP 503"},
+		{CallID: "c", ToolName: "notify_owner", Summary: "done", Outcome: ToolStepRunning},
+		{CallID: "d", ToolName: "knowledge_list", Outcome: ToolStepSucceeded},
 	}
 	if len(steps) != len(want) {
 		t.Fatalf("steps = %+v", steps)
@@ -90,6 +90,92 @@ func TestToolStepsFoldCallsInStartOrder(t *testing.T) {
 		if steps[i] != want[i] {
 			t.Fatalf("step %d = %+v, want %+v", i, steps[i], want[i])
 		}
+	}
+}
+
+// stepEventStore gives a ThreadService the step events of runs.
+type stepEventStore struct {
+	unimplementedStore
+	events map[string][]core.EventRecord
+}
+
+func (s stepEventStore) LoadStepEvents(context.Context, []string) (map[string][]core.EventRecord, error) {
+	return s.events, nil
+}
+
+// A step opens on the call in full: what it was called with and what it
+// returned or failed with, cut where it runs too long. The steps skip what a
+// run asked the owner and how it ended, which its step events also hold.
+func TestStepOutputReadsACallInFull(t *testing.T) {
+	long := strings.Repeat("长", maxStepOutputRunes+5)
+	events := []core.EventRecord{
+		{RunID: "run_1", Sequence: 1, Kind: "tool.call.started", Payload: map[string]any{"tool_call_id": "a", "tool_name": "shell", "arguments": `{"command":"ls"}`}},
+		{RunID: "run_1", Sequence: 2, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "x", "tool_name": "shell"}},
+		{RunID: "run_1", Sequence: 3, Kind: "tool_approval.decided", Payload: map[string]any{"action_id": "x", "decision": "accept"}},
+		{RunID: "run_1", Sequence: 4, Kind: "tool.call.succeeded", Payload: map[string]any{"tool_call_id": "a", "tool_name": "shell", "output": long}},
+		{RunID: "run_1", Sequence: 5, Kind: "tool.call.started", Payload: map[string]any{"tool_call_id": "b", "tool_name": "files", "arguments": `{"path":"x"}`}},
+		{RunID: "run_1", Sequence: 6, Kind: "tool.call.failed", Payload: map[string]any{"tool_call_id": "b", "tool_name": "files", "error": strings.Repeat("e", 400)}},
+		{RunID: "run_1", Sequence: 7, Kind: "run.failed", Payload: map[string]any{"error": "the model failed"}},
+	}
+	threads, err := NewThreadService(stepEventStore{events: map[string][]core.EventRecord{"run_1": events}}, noThreadFiles{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	got, err := threads.StepOutput(ctx, "run_1", "a")
+	if err != nil || got.Arguments != `{"command":"ls"}` || len([]rune(got.Output)) != maxStepOutputRunes || !got.Truncated || got.Error != "" {
+		t.Fatalf("output of a = %d runes, truncated %t, arguments %q, error %q, %v", len([]rune(got.Output)), got.Truncated, got.Arguments, got.Error, err)
+	}
+	got, err = threads.StepOutput(ctx, "run_1", "b")
+	if err != nil || got != (StepOutput{Arguments: `{"path":"x"}`, Error: strings.Repeat("e", 400)}) {
+		t.Fatalf("output of b = %+v, %v", got, err)
+	}
+	if _, err := threads.StepOutput(ctx, "run_1", "missing"); !errors.Is(err, core.ErrToolCallNotFound) {
+		t.Fatalf("a call the run did not make: %v", err)
+	}
+	steps, err := toolSteps(events)
+	if err != nil || len(steps) != 2 || steps[0].CallID != "a" || steps[1].Outcome != ToolStepFailed {
+		t.Fatalf("steps = %+v, %v", steps, err)
+	}
+	if got, err := runFailure(events); got != "the model failed" || err != nil {
+		t.Fatalf("run failure = %q, %v", got, err)
+	}
+	if got, err := runFailure(events[:6]); got != "" || err != nil {
+		t.Fatalf("failure of a run that has not failed = %q, %v", got, err)
+	}
+}
+
+// What the owner decided is told with what was asked: the event of a
+// decision names neither the tool nor the answers a question offered, and
+// what still waits is left to the pending actions.
+func TestDecisionsTellWhatTheOwnerDecided(t *testing.T) {
+	events := []core.EventRecord{
+		{RunID: "run_1", Sequence: 1, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "a", "tool_name": "shell", "arguments": `{"command":"git push"}`}},
+		{RunID: "run_1", Sequence: 2, Kind: "operator_question.pending", Payload: map[string]any{
+			"action_id": "q", "question": "放哪一边？", "allow_freeform": true,
+			"options": []any{map[string]any{"id": "center", "label": "居中"}, map[string]any{"id": "right", "label": "靠右"}},
+		}},
+		{RunID: "run_1", Sequence: 3, Kind: "operator_question.decided", Payload: map[string]any{"action_id": "q", "question": "放哪一边？", "decision": "answer", "selected_option_id": "right"}},
+		{RunID: "run_1", Sequence: 4, Kind: "tool_approval.decided", Payload: map[string]any{"action_id": "a", "decision": "accept"}},
+		{RunID: "run_1", Sequence: 5, Kind: "operator_question.pending", Payload: map[string]any{"action_id": "q2", "question": "叫什么？", "allow_freeform": true}},
+		{RunID: "run_1", Sequence: 6, Kind: "operator_question.decided", Payload: map[string]any{"action_id": "q2", "question": "叫什么？", "decision": "answer", "answer": "登录页"}},
+		{RunID: "run_1", Sequence: 7, Kind: "elicitation.pending", Payload: map[string]any{"action_id": "e", "message": "要你的邮箱"}},
+		{RunID: "run_1", Sequence: 8, Kind: "elicitation.decided", Payload: map[string]any{"action_id": "e", "decision": "decline"}},
+		{RunID: "run_1", Sequence: 9, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "waiting", "tool_name": "shell"}},
+		{RunID: "run_1", Sequence: 10, Kind: "tool.call.started", Payload: map[string]any{"tool_call_id": "c", "tool_name": "shell"}},
+	}
+	got, err := decisions(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Decision{
+		{ActionID: "q", Kind: "operator_question", Subject: "放哪一边？", Accepted: true, Answer: "靠右"},
+		{ActionID: "a", Kind: "tool_approval", Subject: "shell", Accepted: true},
+		{ActionID: "q2", Kind: "operator_question", Subject: "叫什么？", Accepted: true, Answer: "登录页"},
+		{ActionID: "e", Kind: "elicitation", Subject: "要你的邮箱"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("decisions = %+v\nwant %+v", got, want)
 	}
 }
 
@@ -420,7 +506,7 @@ func TestPlanReachesClientsInPlaceOfItsCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toolSteps: %v", err)
 	}
-	if len(steps) != 1 || steps[0] != (ToolStep{ToolName: "web_fetch", Summary: "https://a.dev", Outcome: ToolStepSucceeded}) {
+	if len(steps) != 1 || steps[0] != (ToolStep{CallID: "w1", ToolName: "web_fetch", Summary: "https://a.dev", Outcome: ToolStepSucceeded}) {
 		t.Fatalf("steps = %+v", steps)
 	}
 	latest, err := latestPlan(events)

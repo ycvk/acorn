@@ -30,8 +30,9 @@ func codingPanel(m *model, st *threadState, thread domain.CodingThread) {
 }
 
 // changesTab lists the files that differ from the commit the thread began
-// at, and shows the one chosen. It reads them again as a call succeeds or
-// a run ends, as it shows, and on Refresh.
+// at, and below them shows the one chosen, in one column unless the owner
+// asks for two. It reads them again as a call succeeds or a run ends, as it
+// shows, and on Refresh.
 func changesTab(m *model, st *threadState) {
 	refreshes := ui.NewSignal(0)
 	chosen := ui.NewSignal("")
@@ -39,7 +40,7 @@ func changesTab(m *model, st *threadState) {
 	ui.Column().Style(fill).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 			ui.Button("刷新").OnClick(func() { refreshes.Update(func(n int) int { return n + 1 }) })
-			ui.Segmented(layout, "并排", "合并").Label("布局")
+			ui.Segmented(layout, "合并", "并排").Label("布局")
 		})
 		ui.Errored(func(err error, _ func()) {
 			ui.Text(err.Error()).Style(muted, danger)
@@ -48,17 +49,20 @@ func changesTab(m *model, st *threadState) {
 			changes := ui.NewAsync(version, func(ctx context.Context, _ [2]int) ([]coding.Change, error) {
 				return m.services.Coding.Changes(ctx, st.id)
 			})
-			ui.Split(ui.NewSignal[float32](220), func() {
+			ui.SplitVertical(ui.NewSignal[float32](140), func() {
 				ui.Show(func() bool { return len(changes.Get()) == 0 }, func() {
 					ui.Text("没有改动").Style(muted)
 				}, func() {
 					ui.List(changes, func(c coding.Change) string { return c.Path }, func(c coding.Change, _ ui.ListRow) {
 						ui.Text(changeLine(c)).Style(s.NoWrap(true))
-					}).Select(chosen).RowLabel(func(c coding.Change) string { return c.Path }).Label("改动的文件").Style(s.Width(s.Fill), s.Grow(1))
+					}).Select(chosen).RowLabel(func(c coding.Change) string { return c.Path }).RowStyle(s.Padding(2, 8)).Label("改动的文件").Style(s.Width(s.Fill), s.Grow(1))
 				})
 			}, func() {
 				ui.DynamicOn(func() diffKey { return diffKey{path: chosen.Get(), layout: layout.Get(), version: version()} }, func(key diffKey) {
 					if key.path == "" {
+						ui.Show(func() bool { return len(changes.Get()) > 0 }, func() {
+							ui.Text("选一个文件看它的差异").Style(muted)
+						})
 						return
 					}
 					ui.Column().Style(fill).Children(func() {
@@ -89,7 +93,7 @@ func changeLine(c coding.Change) string {
 }
 
 // fileDiff shows one file as it was at the commit the thread began at and
-// as it is, read-only, side by side or in one column.
+// as it is, read-only, in one column or, with layout 1, side by side.
 func fileDiff(m *model, st *threadState, path string, layout int) {
 	ui.Errored(func(err error, _ func()) {
 		ui.Text(err.Error()).Style(muted, danger)
@@ -109,9 +113,9 @@ func fileDiff(m *model, st *threadState, path string, layout int) {
 				before, after := editor.NewBuffer(d.Old), editor.NewBuffer(d.New)
 				before.SetLanguage(language)
 				after.SetLanguage(language)
-				state := &editor.DiffState{Old: before, New: after, Layout: editor.DiffSplit}
+				state := &editor.DiffState{Old: before, New: after, Layout: editor.DiffUnified}
 				if layout == 1 {
-					state.Layout = editor.DiffUnified
+					state.Layout = editor.DiffSplit
 				}
 				editor.DiffView(state).Style(s.Grow(1), s.Width(s.Fill))
 			}
