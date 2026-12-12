@@ -11,8 +11,7 @@ import (
 )
 
 // TestOwnerRollbackReachesTheNextRun has the agent change a skill, the owner
-// roll the change back from the App, and the next run load the rolled-back
-// content.
+// roll the change back, and the next run load the rolled-back content.
 func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 	provider := &fakeOpenAI{replies: []string{
 		toolCallChunk("call_skill_1", "skill", map[string]string{"skill": "orders"}),

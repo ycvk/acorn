@@ -49,7 +49,7 @@ func TestPendingActionListAndDetail(t *testing.T) {
 			PendingActionSummary: summary,
 			Payload:              map[string]any{"message": "Allow Acorn to continue?"},
 			Reason:               "needs owner approval",
-			Rule:                 "mobile_control",
+			Rule:                 "approval.require",
 		},
 	}
 	actions := newPendingActionTestService(fixture)

@@ -62,7 +62,7 @@ func newsFeed(title, prefix string, keys []string) string {
 }
 
 // approveNext waits for a pending action not in approved and accepts it as
-// the app does, returning the summary and the detail the owner saw.
+// the owner does, returning the summary and the detail the owner saw.
 func approveNext(t *testing.T, c *Container, approved map[string]bool) string {
 	t.Helper()
 	ctx := context.Background()

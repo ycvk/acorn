@@ -14,7 +14,7 @@ import (
 )
 
 // plan records each whole plan on the run, with steps that run at once all
-// running and the reply's step marked, and rejects one the app cannot show
+// running and the reply's step marked, and rejects one an interface cannot show
 // or whose reply step is not the last.
 func TestPlanRecordsTheWholePlanOnTheRun(t *testing.T) {
 	db, err := store.Open(t.TempDir())

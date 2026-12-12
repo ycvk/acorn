@@ -390,7 +390,7 @@ func TestNewsSourceApprovalNamesTheSource(t *testing.T) {
 	if got, err := service.toolDetail(ctx, "files", write); err != nil || got != "写入 ~/.bashrc，全文如下：\n\numask 077\n" {
 		t.Fatalf("files detail = %q, %v", got, err)
 	}
-	// The list and the phone read the description stored with the approval.
+	// The list and the approval read the description stored with it.
 	payload, err := json.Marshal(map[string]any{"tool_name": "news_source", "arguments": args, "summary": "把新闻源「知乎热榜」（板块：热榜）转正"})
 	if err != nil {
 		t.Fatal(err)

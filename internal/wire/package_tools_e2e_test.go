@@ -35,7 +35,7 @@ func requestToolNames(request map[string]any) []string {
 
 // TestPackageToolsComeWithTheirSkill installs a package whose MCP server
 // needs a secret: the skill and its tools stay out of runs until the owner
-// sets the secret from the App, then a call to the package's tool waits for approval and
+// sets the secret, then a call to the package's tool waits for approval and
 // runs on the workstation, and retiring the skill takes the tools away and
 // stops the server. The secret's value never reaches the model or the
 // approval.

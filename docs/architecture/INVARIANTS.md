@@ -250,13 +250,11 @@
   - `internal/store/store_sub_runs_test.go`
   - `internal/api/projection_test.go`
   - `internal/wire/delegation_e2e_test.go`
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/chat/SubRunsTest.kt`
 - **run 的计划随事件到达客户端**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进客户端契约。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
   - `internal/tools/plan_tool_test.go`
   - `internal/runtime/plan_test.go`
   - `internal/api/tool_steps_test.go`
   - `internal/wire/plan_e2e_test.go`
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/chat/RunPlanTest.kt`
 - **Pending action 对客户端可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，能直接放进 `/v1/pending-actions/{action_id}:decide`。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent，且 live 事件集合与 OpenAPI `RunEvent` discriminator 一致。
   - `internal/core/core_test.go`
   - `internal/api/projection_test.go`
@@ -291,18 +289,6 @@
   - `internal/wake/triggers_test.go`
   - `internal/tools/views_tool_test.go`
   - `internal/wire/view_panels_e2e_test.go`
-- **Mobile 是 control surface 不是 runtime**：mobile 不执行 run、不持 runtime truth、不做 offline-first run execution、不维护第二套 message lifecycle；context pressure/boundary/run status 都消费后端 projection。
-  - `mobile-kotlin/app/src/test/...`（JUnit）
-- **wake 输入在对话里显示成摘要**：App 按后端写的开头认出 wake 的来源；目标的一轮显示「继续目标 · 第 k/n 轮」与目标，Acorn 重启打断上一轮时注明；跟进显示「等到结果」与任务和发生了什么，后端写的几种结果译成中文，认不出的原样显示；点开可看完整输入。认不出格式的 wake 输入照常显示全文。
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/chat/ChatMessageTest.kt`
-- **只有这台手机发起或批准的 run 在后台跟随**：run 的事件流只由 `RunFollower` 持有，断线后从最后读到的事件接着读；为 owner 刚做的决定而跟随的 run 在这个决定的事件之前不显示，重放里更早的等待不会结束它。这类 run 运行时显示为 Live Update，结束、等 owner 或被 owner 停止时消失；App 不在前台时完成与失败留一条通知，owner 停止的不留。终止事件带 `next_run_id` 时，`RunFollower` 以同一个对话、标题与是否 Live Update 接着跟随那个 run，这次结束不留通知。
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/live/RunFollowerTest.kt`
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/live/LiveStatusTest.kt`
-- **看到了的通知自己消失**：App 的界面一显示出来（锁屏没解开时不算），早报、提醒、目标结果和 run 结束留下的通知全部清掉，不论是系统代为显示的还是 App 自己发的。App 开着时到达的推送带着对话的标记，打开那个对话时清掉；对话正在屏幕上时不再发通知，带 `browser_url` 的推送照常发。审批通知留到操作不再等待为止：App 每 30 秒和每次回到前台读一次完整的待处理列表，不在列表里、且发出时间早于这次读取的审批通知被取消。Live Update 只随 run 结束消失。
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/core/push/NotificationShadeTest.kt`
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/approvals/ApprovalNotificationsTest.kt`
-- **对话的副本只用来先显示**：App 把最近打开的 30 个对话上次从服务器读到的标题和消息存在缓存目录，最近几个同时留在内存。打开对话时先显示这份副本，同时照常向服务器读取，应答到达后整体替换；副本不参与发送，也不决定 run 的状态。删除对话、服务器的完整对话列表里已没有它、或读取时服务器回 404，它的副本随即删除；断开配对时全部删除；为另一台服务器或设备存的副本、读不出来的副本，读取时丢弃；写不进磁盘的副本只留在内存，磁盘上较旧的那份随即删除。
-  - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/data/repository/ThreadSnapshotsTest.kt`
 
 ## 约定、唤醒与追踪
 

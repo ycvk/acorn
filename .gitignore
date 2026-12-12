@@ -28,10 +28,5 @@
 /acorn
 /bin/
 /dist/
-/mobile-kotlin/.cxx/
-/mobile-kotlin/.gradle/
-/mobile-kotlin/app/build/
-/mobile-kotlin/build/
-/mobile-kotlin/local.properties
 configs/acorn.local.yaml
 coverage.out

@@ -11,7 +11,7 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-func TestOwnerReadsCorrectsAndForgetsMemoriesFromTheApp(t *testing.T) {
+func TestOwnerReadsCorrectsAndForgetsMemories(t *testing.T) {
 	ctx := context.Background()
 	server := httptest.NewServer(&fakeOpenAI{})
 	defer server.Close()
@@ -125,7 +125,7 @@ func TestOwnerReadsCorrectsAndForgetsMemoriesFromTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if exclusion.Epoch != 0 || len(exclusion.SourceIDs) != 0 {
-		t.Fatalf("forgetting a memory in the app excluded sources: %+v", exclusion)
+		t.Fatalf("the owner forgetting a memory excluded sources: %+v", exclusion)
 	}
 }
 
