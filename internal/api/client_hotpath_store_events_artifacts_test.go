@@ -6,7 +6,7 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-func (s *clientHandlerStore) AppendEvent(_ context.Context, runID, kind string, payload any) (core.EventRecord, error) {
+func (s *hotPathStore) AppendEvent(_ context.Context, runID, kind string, payload any) (core.EventRecord, error) {
 	_, err := s.stubOrErr()
 	if err != nil {
 		return core.EventRecord{}, err
@@ -19,7 +19,7 @@ func (s *clientHandlerStore) AppendEvent(_ context.Context, runID, kind string, 
 	}, nil
 }
 
-func (s *clientHandlerStore) LoadEvents(_ context.Context, _ string) ([]core.EventRecord, error) {
+func (s *hotPathStore) LoadEvents(_ context.Context, _ string) ([]core.EventRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -31,7 +31,7 @@ func (s *clientHandlerStore) LoadEvents(_ context.Context, _ string) ([]core.Eve
 	return out, nil
 }
 
-func (s *clientHandlerStore) LoadEventsAfter(_ context.Context, _ string, afterSeq int64) ([]core.EventRecord, error) {
+func (s *hotPathStore) LoadEventsAfter(_ context.Context, _ string, afterSeq int64) ([]core.EventRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func (s *clientHandlerStore) LoadEventsAfter(_ context.Context, _ string, afterS
 	return out, nil
 }
 
-func (s *clientHandlerStore) ListByRun(_ context.Context, _ string) ([]core.ArtifactRecord, error) {
+func (s *hotPathStore) ListByRun(_ context.Context, _ string) ([]core.ArtifactRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (s *clientHandlerStore) ListByRun(_ context.Context, _ string) ([]core.Arti
 	return out, nil
 }
 
-func (s *clientHandlerStore) LoadStepEvents(_ context.Context, _ []string) (map[string][]core.EventRecord, error) {
+func (s *hotPathStore) LoadStepEvents(_ context.Context, _ []string) (map[string][]core.EventRecord, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return nil, err
 	}

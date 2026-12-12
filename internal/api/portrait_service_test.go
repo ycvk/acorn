@@ -1,15 +1,11 @@
 package api
 
 import (
-	"bytes"
-	"log/slog"
-	"net/http"
-	"strconv"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/ycvk/acorn/internal/core"
 	"github.com/ycvk/acorn/internal/store"
 )
@@ -52,19 +48,10 @@ func TestTheOwnerSeesThePortraitWithItsEvidenceAndRemovesALine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &Server{
-		portrait:   portrait,
-		deviceAuth: newDeviceAuthTestService(&deviceAuthHandlerStub{}),
-		logger:     slog.New(slog.NewTextHandler(bytes.NewBuffer(nil), nil)),
-	}
-	router := chi.NewRouter()
-	server.registerRoutes(router)
 
-	rec := performClientRequest(router, http.MethodGet, "/v1/portrait", "")
-	var got PortraitDTO
-	decodeClientTestJSON(t, rec, &got)
-	if rec.Code != http.StatusOK || len(got.Lines) != 2 || got.UpdatedAt == nil || !got.UpdatedAt.Equal(now) {
-		t.Fatalf("portrait = %d %+v", rec.Code, got)
+	got, err := portrait.Get(ctx)
+	if err != nil || len(got.Lines) != 2 || got.UpdatedAt == nil || !got.UpdatedAt.Equal(now) {
+		t.Fatalf("portrait = %+v, %v", got, err)
 	}
 	second := got.Lines[1]
 	if second.Content != "关注 AI 公司动态" || len(second.Evidence) != 2 {
@@ -77,19 +64,13 @@ func TestTheOwnerSeesThePortraitWithItsEvidenceAndRemovesALine(t *testing.T) {
 		t.Fatalf("long evidence excerpt = %q", string(excerpt))
 	}
 
-	path := "/v1/portrait/lines/" + strconv.FormatInt(got.Lines[0].ID, 10)
-	if rec := performClientRequest(router, http.MethodDelete, path, ""); rec.Code != http.StatusNoContent {
-		t.Fatalf("remove = %d %s", rec.Code, rec.Body.String())
+	if err := portrait.Remove(ctx, got.Lines[0].ID); err != nil {
+		t.Fatalf("remove: %v", err)
 	}
-	if rec := performClientRequest(router, http.MethodDelete, path, ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "portrait_line_not_found") {
-		t.Fatalf("second remove = %d %s", rec.Code, rec.Body.String())
+	if err := portrait.Remove(ctx, got.Lines[0].ID); !errors.Is(err, core.ErrPortraitLineNotFound) {
+		t.Fatalf("second remove err = %v", err)
 	}
-	if rec := performClientRequest(router, http.MethodDelete, "/v1/portrait/lines/first", ""); rec.Code != http.StatusBadRequest {
-		t.Fatalf("remove with a malformed id = %d %s", rec.Code, rec.Body.String())
-	}
-	rec = performClientRequest(router, http.MethodGet, "/v1/portrait", "")
-	decodeClientTestJSON(t, rec, &got)
-	if len(got.Lines) != 1 || got.Lines[0].Content != "关注 AI 公司动态" {
-		t.Fatalf("portrait after removing a line = %+v", got)
+	if got, err = portrait.Get(ctx); err != nil || len(got.Lines) != 1 || got.Lines[0].Content != "关注 AI 公司动态" {
+		t.Fatalf("portrait after removing a line = %+v, %v", got, err)
 	}
 }

@@ -16,7 +16,7 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, SkillListResponse{Items: skillSummaryDTOs(items)})
+	s.respondJSON(w, r, http.StatusOK, SkillListResponse{Items: items})
 }
 
 func (s *Server) handleGetSkill(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func (s *Server) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, SkillEnvelope{Item: skillDetailDTO(page)})
+	s.respondJSON(w, r, http.StatusOK, SkillEnvelope{Item: page})
 }
 
 func (s *Server) handleListSkillRevisions(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +34,7 @@ func (s *Server) handleListSkillRevisions(w http.ResponseWriter, r *http.Request
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, skillRevisionListResponse(revisions))
+	s.respondJSON(w, r, http.StatusOK, SkillRevisionListResponse{Revisions: revisions})
 }
 
 func (s *Server) handleGetSkillRevision(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +48,7 @@ func (s *Server) handleGetSkillRevision(w http.ResponseWriter, r *http.Request) 
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, skillRevisionDTO(version))
+	s.respondJSON(w, r, http.StatusOK, version)
 }
 
 func (s *Server) handleSkillDiff(w http.ResponseWriter, r *http.Request) {
@@ -62,13 +62,12 @@ func (s *Server) handleSkillDiff(w http.ResponseWriter, r *http.Request) {
 		s.respondBadRequest(w, r, err.Error())
 		return
 	}
-	name := chi.URLParam(r, "name")
-	files, err := s.skills.Diff(r.Context(), name, from, to)
+	diff, err := s.skills.Diff(r.Context(), chi.URLParam(r, "name"), from, to)
 	if err != nil {
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, skillDiffDTO(name, from, to, files))
+	s.respondJSON(w, r, http.StatusOK, diff)
 }
 
 func (s *Server) handleRollbackSkill(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +85,7 @@ func (s *Server) handleRollbackSkill(w http.ResponseWriter, r *http.Request) {
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, skillSummaryDTO(overview))
+	s.respondJSON(w, r, http.StatusOK, overview)
 }
 
 func (s *Server) handleRetireSkill(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +98,7 @@ func (s *Server) handleRestoreSkill(w http.ResponseWriter, r *http.Request) {
 
 // handleSkillChange writes the owner's change to a skill on top of the
 // revision the owner read.
-func (s *Server) handleSkillChange(w http.ResponseWriter, r *http.Request, change func(ctx context.Context, name string, baseRevision int64) (SkillOverview, error)) {
+func (s *Server) handleSkillChange(w http.ResponseWriter, r *http.Request, change func(ctx context.Context, name string, baseRevision int64) (SkillSummaryDTO, error)) {
 	var req SkillChangeRequest
 	if err := decodeJSONBody(r, &req); err != nil {
 		s.respondBadRequest(w, r, err.Error())
@@ -114,7 +113,7 @@ func (s *Server) handleSkillChange(w http.ResponseWriter, r *http.Request, chang
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, skillSummaryDTO(overview))
+	s.respondJSON(w, r, http.StatusOK, overview)
 }
 
 func (s *Server) handleSetSkillSecret(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +127,7 @@ func (s *Server) handleSetSkillSecret(w http.ResponseWriter, r *http.Request) {
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, SkillSecretListResponse{Secrets: skillSecretDTOs(secrets)})
+	s.respondJSON(w, r, http.StatusOK, SkillSecretListResponse{Secrets: secrets})
 }
 
 func (s *Server) handleClearSkillSecret(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +136,7 @@ func (s *Server) handleClearSkillSecret(w http.ResponseWriter, r *http.Request) 
 		s.respondSkillError(w, r, err)
 		return
 	}
-	s.respondJSON(w, r, http.StatusOK, SkillSecretListResponse{Secrets: skillSecretDTOs(secrets)})
+	s.respondJSON(w, r, http.StatusOK, SkillSecretListResponse{Secrets: secrets})
 }
 
 func (s *Server) respondSkillError(w http.ResponseWriter, r *http.Request, err error) {

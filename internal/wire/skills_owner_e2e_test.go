@@ -52,11 +52,11 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 
 	skillService := c.Services().Skills
 	history, err := skillService.Revisions(ctx, "orders")
-	if err != nil || len(history) != 2 || history[0].Author != core.SkillAuthorAgent {
+	if err != nil || len(history) != 2 || history[0].Author != "agent" {
 		t.Fatalf("history = %+v, %v", history, err)
 	}
 	diff, err := skillService.Diff(ctx, "orders", 2, 1)
-	if err != nil || len(diff) != 1 || diff[0].Path != skills.SkillFileName {
+	if err != nil || len(diff.Files) != 1 || diff.Files[0].Path != skills.SkillFileName {
 		t.Fatalf("diff = %+v, %v", diff, err)
 	}
 	_, err = skillService.Rollback(ctx, "orders", 1, 1)
@@ -65,7 +65,7 @@ func TestOwnerRollbackReachesTheNextRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
-	if rolled.Entry.Skill.Revision != 3 || rolled.Entry.Skill.Author != core.SkillAuthorOwner || !rolled.Eligible {
+	if rolled.Revision != 3 || rolled.Author != "owner" || !rolled.Eligible {
 		t.Fatalf("rollback = %+v", rolled)
 	}
 

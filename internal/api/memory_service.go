@@ -199,6 +199,9 @@ func (s *MemoryService) Forget(ctx context.Context, id string) (MemoryForgetResp
 
 // Correct replaces a fact with the owner's wording and returns the new fact.
 func (s *MemoryService) Correct(ctx context.Context, id string, req CorrectMemoryRequest) (MemorySummaryDTO, error) {
+	if req.Revision < 1 {
+		return MemorySummaryDTO{}, fmt.Errorf("%w: revision must be a positive integer", ErrInvalidRequest)
+	}
 	if strings.TrimSpace(req.Content) == "" {
 		return MemorySummaryDTO{}, fmt.Errorf("%w: content is required", ErrInvalidRequest)
 	}

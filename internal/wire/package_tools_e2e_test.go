@@ -106,7 +106,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkg := page.Package; pkg == nil || pkg.Server == nil || pkg.Server.State != "missing_secrets" || len(pkg.Secrets) != 1 || pkg.Secrets[0].Set || page.Overview.Eligible {
+	if pkg := page.Package; pkg == nil || pkg.MCP == nil || pkg.MCP.State != "missing_secrets" || len(pkg.Secrets) != 1 || pkg.Secrets[0].Set || page.Eligible {
 		t.Fatalf("skill page before the secret = %+v", page)
 	}
 	secrets, err := skillService.SetSecret(ctx, "fixture", "FIXTURE_TOKEN", packageSecret)
@@ -164,7 +164,7 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	if page, err = skillService.Page(ctx, "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	if pkg := page.Package; pkg.Server.State != "ready" || !pkg.Secrets[0].Set || !page.Overview.Eligible {
+	if pkg := page.Package; pkg.MCP.State != "ready" || !pkg.Secrets[0].Set || !page.Eligible {
 		t.Fatalf("skill page while it serves = %+v", page)
 	}
 

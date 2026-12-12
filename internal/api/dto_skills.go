@@ -168,14 +168,6 @@ func skillSummaryDTO(o SkillOverview) SkillSummaryDTO {
 	}
 }
 
-func skillSummaryDTOs(items []SkillOverview) []SkillSummaryDTO {
-	out := make([]SkillSummaryDTO, 0, len(items))
-	for _, item := range items {
-		out = append(out, skillSummaryDTO(item))
-	}
-	return out
-}
-
 func skillFileDTOs(files []core.SkillFile) []SkillFileDTO {
 	out := make([]SkillFileDTO, 0, len(files))
 	for _, f := range files {
@@ -234,14 +226,6 @@ func skillSecretDTOs(states []SkillSecretState) []SkillSecretDTO {
 
 func skillRevisionSummaryDTO(r core.SkillRevision) SkillRevisionSummaryDTO {
 	return SkillRevisionSummaryDTO{Revision: r.Revision, Author: string(r.Author), RunID: r.RunID, At: r.At, Retired: r.Retired, SHA256: skills.RevisionHash(r)}
-}
-
-func skillRevisionListResponse(revisions []core.SkillRevision) SkillRevisionListResponse {
-	out := SkillRevisionListResponse{Revisions: make([]SkillRevisionSummaryDTO, 0, len(revisions))}
-	for _, r := range revisions {
-		out.Revisions = append(out.Revisions, skillRevisionSummaryDTO(r))
-	}
-	return out
 }
 
 func skillRevisionDTO(v skills.Version) SkillRevisionDTO {

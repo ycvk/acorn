@@ -9,9 +9,22 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
+// pendingActionFixture is what a pending action store holds and what the
+// service asked it.
+type pendingActionFixture struct {
+	record      core.PendingActionRecord
+	summaries   []PendingActionSummary
+	detail      *PendingActionDetail
+	err         error
+	actionID    string
+	getActionID string
+	decision    PendingActionDecisionInput
+	listLimit   int
+}
+
 type pendingActionServiceStore struct {
 	unimplementedStore
-	stub        *pendingActionHandlerStub
+	stub        *pendingActionFixture
 	record      core.PendingActionRecord
 	summaries   []PendingActionSummary
 	detail      *PendingActionDetail
@@ -23,9 +36,9 @@ type pendingActionServiceStore struct {
 	decisionMap map[string]PendingActionDecisionInput
 }
 
-func newPendingActionTestService(stub *pendingActionHandlerStub) *PendingActionService {
+func newPendingActionTestService(stub *pendingActionFixture) *PendingActionService {
 	if stub == nil {
-		stub = &pendingActionHandlerStub{}
+		stub = &pendingActionFixture{}
 	}
 	record := stub.record
 	if strings.TrimSpace(record.ActionID) == "" {

@@ -113,19 +113,19 @@ type SkillOverview struct {
 
 // Overview lists every stored skill, retired ones and ones that no longer
 // parse included.
-func (s *SkillService) Overview(ctx context.Context) ([]SkillOverview, error) {
+func (s *SkillService) Overview(ctx context.Context) ([]SkillSummaryDTO, error) {
 	entries, err := s.library.Entries(ctx)
 	if err != nil {
 		return nil, err
 	}
 	eligibility := staticSkillEligibilityContext(s.cfg)
-	out := make([]SkillOverview, 0, len(entries))
+	out := make([]SkillSummaryDTO, 0, len(entries))
 	for _, entry := range entries {
 		overview, err := s.overview(ctx, entry, eligibility)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, overview)
+		out = append(out, skillSummaryDTO(overview))
 	}
 	return out, nil
 }
@@ -157,6 +157,14 @@ func (s *SkillService) overviewOf(ctx context.Context, name string) (SkillOvervi
 	return s.overview(ctx, entry, staticSkillEligibilityContext(s.cfg))
 }
 
+func (s *SkillService) summaryOf(ctx context.Context, name string) (SkillSummaryDTO, error) {
+	overview, err := s.overviewOf(ctx, name)
+	if err != nil {
+		return SkillSummaryDTO{}, err
+	}
+	return skillSummaryDTO(overview), nil
+}
+
 // SkillPage is a skill as its page shows it: the overview, the content of
 // its current revision, and its package when the skill has a manifest that
 // parses.
@@ -183,7 +191,15 @@ type SkillSecretState struct {
 }
 
 // Page reads a skill with its current content and how its package runs.
-func (s *SkillService) Page(ctx context.Context, name string) (SkillPage, error) {
+func (s *SkillService) Page(ctx context.Context, name string) (SkillDetailDTO, error) {
+	page, err := s.page(ctx, name)
+	if err != nil {
+		return SkillDetailDTO{}, err
+	}
+	return skillDetailDTO(page), nil
+}
+
+func (s *SkillService) page(ctx context.Context, name string) (SkillPage, error) {
 	overview, err := s.overviewOf(ctx, name)
 	if err != nil {
 		return SkillPage{}, err
@@ -240,62 +256,83 @@ func (s *SkillService) secretStates(ctx context.Context, spec skills.Spec) ([]Sk
 }
 
 // Revisions lists a skill's revisions, newest first.
-func (s *SkillService) Revisions(ctx context.Context, name string) ([]core.SkillRevision, error) {
-	return s.library.Revisions(ctx, name)
+func (s *SkillService) Revisions(ctx context.Context, name string) ([]SkillRevisionSummaryDTO, error) {
+	revisions, err := s.library.Revisions(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SkillRevisionSummaryDTO, 0, len(revisions))
+	for _, r := range revisions {
+		out = append(out, skillRevisionSummaryDTO(r))
+	}
+	return out, nil
 }
 
 // Revision reads one revision of a skill with its files.
-func (s *SkillService) Revision(ctx context.Context, name string, revision int64) (skills.Version, error) {
-	return s.library.Version(ctx, name, revision)
+func (s *SkillService) Revision(ctx context.Context, name string, revision int64) (SkillRevisionDTO, error) {
+	version, err := s.library.Version(ctx, name, revision)
+	if err != nil {
+		return SkillRevisionDTO{}, err
+	}
+	return skillRevisionDTO(version), nil
 }
 
 // Diff compares two revisions of a skill file by file.
-func (s *SkillService) Diff(ctx context.Context, name string, from, to int64) ([]skills.FileDiff, error) {
+func (s *SkillService) Diff(ctx context.Context, name string, from, to int64) (SkillDiffDTO, error) {
 	older, err := s.library.Version(ctx, name, from)
 	if err != nil {
-		return nil, err
+		return SkillDiffDTO{}, err
 	}
 	newer, err := s.library.Version(ctx, name, to)
 	if err != nil {
-		return nil, err
+		return SkillDiffDTO{}, err
 	}
-	return skills.Diff(older, newer), nil
+	return skillDiffDTO(name, from, to, skills.Diff(older, newer)), nil
 }
 
 // Rollback writes the content of an earlier revision as the owner's
 // revision on top of baseRevision; the skill is in use after it.
-func (s *SkillService) Rollback(ctx context.Context, name string, revision, baseRevision int64) (SkillOverview, error) {
+func (s *SkillService) Rollback(ctx context.Context, name string, revision, baseRevision int64) (SkillSummaryDTO, error) {
+	if revision < 1 || baseRevision < 1 {
+		return SkillSummaryDTO{}, fmt.Errorf("%w: revision and base_revision must be positive integers", core.ErrSkillInvalid)
+	}
 	skill, err := s.library.Rollback(ctx, name, revision, baseRevision)
 	if err != nil {
-		return SkillOverview{}, err
+		return SkillSummaryDTO{}, err
 	}
-	return s.overviewOf(ctx, skill.ID)
+	return s.summaryOf(ctx, skill.ID)
 }
 
 // Retire takes a skill out of use as the owner's revision on top of
 // baseRevision.
-func (s *SkillService) Retire(ctx context.Context, name string, baseRevision int64) (SkillOverview, error) {
+func (s *SkillService) Retire(ctx context.Context, name string, baseRevision int64) (SkillSummaryDTO, error) {
+	if baseRevision < 1 {
+		return SkillSummaryDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrSkillInvalid)
+	}
 	skill, err := s.library.RetireForOwner(ctx, name, baseRevision)
 	if err != nil {
-		return SkillOverview{}, err
+		return SkillSummaryDTO{}, err
 	}
-	return s.overviewOf(ctx, skill.ID)
+	return s.summaryOf(ctx, skill.ID)
 }
 
 // Restore brings a retired skill back into use as the owner's revision on
 // top of baseRevision.
-func (s *SkillService) Restore(ctx context.Context, name string, baseRevision int64) (SkillOverview, error) {
+func (s *SkillService) Restore(ctx context.Context, name string, baseRevision int64) (SkillSummaryDTO, error) {
+	if baseRevision < 1 {
+		return SkillSummaryDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrSkillInvalid)
+	}
 	skill, err := s.library.Restore(ctx, name, baseRevision)
 	if err != nil {
-		return SkillOverview{}, err
+		return SkillSummaryDTO{}, err
 	}
-	return s.overviewOf(ctx, skill.ID)
+	return s.summaryOf(ctx, skill.ID)
 }
 
 // SetSecret stores the value of a secret a skill's package declares; its
 // MCP server and trigger commands get it from the next run on. It returns
 // which declared secrets have a value, never a value.
-func (s *SkillService) SetSecret(ctx context.Context, name, secret, value string) ([]SkillSecretState, error) {
+func (s *SkillService) SetSecret(ctx context.Context, name, secret, value string) ([]SkillSecretDTO, error) {
 	if err := s.library.SetSecret(ctx, name, secret, value); err != nil {
 		return nil, err
 	}
@@ -304,19 +341,23 @@ func (s *SkillService) SetSecret(ctx context.Context, name, secret, value string
 
 // ClearSecret removes the value of a secret a skill's package declares. It
 // returns which declared secrets have a value.
-func (s *SkillService) ClearSecret(ctx context.Context, name, secret string) ([]SkillSecretState, error) {
+func (s *SkillService) ClearSecret(ctx context.Context, name, secret string) ([]SkillSecretDTO, error) {
 	if err := s.library.ClearSecret(ctx, name, secret); err != nil {
 		return nil, err
 	}
 	return s.secretsOf(ctx, name)
 }
 
-func (s *SkillService) secretsOf(ctx context.Context, name string) ([]SkillSecretState, error) {
+func (s *SkillService) secretsOf(ctx context.Context, name string) ([]SkillSecretDTO, error) {
 	entry, err := s.library.Entry(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	return s.secretStates(ctx, entry.Spec)
+	states, err := s.secretStates(ctx, entry.Spec)
+	if err != nil {
+		return nil, err
+	}
+	return skillSecretDTOs(states), nil
 }
 
 func localEligibilityToolNames(cfg *config.Config) []string {

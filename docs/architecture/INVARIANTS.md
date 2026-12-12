@@ -93,18 +93,17 @@
 - **人格只由 owner 修改**：人格存在 SQLite 的 `persona_revisions`，最新 revision 是当前人格；每次保存是基于读到的 revision 的新 revision，并发修改显式失败；内容去掉首尾空白后不能为空，至多 8 KiB。启动时没有人格才以 release 身份写入默认人格，已有人格不被覆盖。owner 经 `/v1/persona` 与 `acorn persona` 保存，agent 没有写人格的工具。每个 run 开始时读当前人格。
   - `internal/store/store_persona_test.go`
   - `internal/presence/presence_test.go`
-  - `internal/api/handlers_persona_test.go`
+  - `internal/api/persona_service_test.go`
   - `internal/wire/persona_e2e_test.go`
 - **称呼只由 owner 设置**：Acorn 怎么称呼 owner 存在 SQLite 的 `owner` 表，去掉首尾空白后至多 40 个字、不含控制字符，空表示没有称呼。owner 经 `/v1/owner` 与 `acorn owner set` 设置，agent 没有写称呼的工具。每个 run 开始时与每次记忆抽取时读当前称呼：前者写进 Instruction，后者用它写关于 owner 的事实，没有称呼时写成 owner。配置不读 `owner.name`，写了按未知字段拒绝。
   - `internal/store/store_owner_test.go`
   - `internal/presence/owner_test.go`
-  - `internal/api/handlers_owner_test.go`
+  - `internal/api/owner_service_test.go`
   - `internal/wire/owner_e2e_test.go`
   - `internal/memory/extraction_dedup_test.go`
   - `internal/config/config_load_test.go`
 - **设置只由 owner 修改，用到时读当前值**：owner 的时区、早安卡与夜思游思的时间、免打扰、每小时推送上限、每日预算与审批规则存在 SQLite 的 `owner_settings`，每项一行，没存过的项用 `internal/settings` 里的默认值。owner 经 `/v1/settings` 与 `acorn settings` 保存，一次保存的各项一起校验，有一项不合法就都不存；agent 没有改设置的工具。用到设置的地方每次从 SQLite 读当前值：run 开始时读审批规则与时区，wake 调度器每次检查读一次，记忆与新闻每次预留用量时读预算，推送每次发送时读免打扰与上限。记忆或新闻预算调高或取消时，同一事务里把因它推迟到明天的记忆任务与新闻批次放回当前时刻。配置文件写了这些设置或删掉的调参项时按未知字段拒绝。
   - `internal/settings/settings_test.go`
-  - `internal/api/handlers_settings_test.go`
   - `internal/cli/settings_test.go`
   - `internal/wake/briefing_test.go`
   - `internal/notify/notify_test.go`
@@ -127,7 +126,7 @@
   - `internal/memory/portrait_test.go`
   - `internal/wake/thinking_test.go`
   - `internal/runtime/portrait_context_test.go`
-  - `internal/api/handlers_portrait_test.go`
+  - `internal/api/portrait_service_test.go`
 - **事实修订保留历史，来源排除约束所有读取**：精确证据引用、revision CAS、known_at 与 as_of 分离；更正使派生认识待复核。遗忘按独立证据判断：当前 revision 引用被排除来源（整体或片段匹配）的记录，去掉这些证据后仍有未排除的支持证据时写一个新 revision（证据、只由被排除证据提及的实体与别名、根来源重算，reason 为 `evidence excluded by owner`，入队 embed），否则整条排除并沿 derives_from 级联；被剥离的存活记录不级联，其派生认识标 needs_review 并入队 consolidate。旧 revision 仍引用被排除来源，`memoryRevisionVisibility` 让历史读取、向量与别名看不到它；整合经记忆视图读来源，无法把剥离的证据加回来。遗忘事务同时处理来源片段、向量和摘要。run 的回复与工具结果派生自模型读到的来源：本对话的历史、预算内留下的 recall 与本 run 的来源，它们写进快照引用。来源的整体排除传给由它派生的全部来源；片段排除只传给在排除之前读过它的 run 派生的来源，之后写成的派生来源与线程摘要读到的是去掉片段的正文，照常可读。旧 worker、checkpoint 与模型输入受 epoch 约束。确认前等待在排除之前读过被排除内容的在途 run 退出。
   - `internal/store/memory_contract_test.go`
   - `internal/store/memory_state_test.go`
@@ -147,7 +146,7 @@
 - **删除对话即遗忘**：`DELETE /v1/threads/{id}` 以 owner 的删除请求为来源，先经遗忘事务排除该对话的全部 message 与 event 来源及其派生记录、向量和摘要，经同一屏障等待看过它们的 run 退出，再删除对话、消息、对话文件、视图、跟进、目标、run（连同 `runs_fts`）、事件、待处理请求、checkpoint、通知、早安卡挑中的事件、产物文件和只被这些 run 引用的上下文快照；记忆来源行保留以维持排除。整体排除的来源读取时直接返回 `ErrMemoryExcluded`，不再解析已删除的原文。有 run 仍在执行时以 `thread_busy`（409）拒绝。v5 迁移以同样方式补完此前只删了消息的对话。在该对话里建立的关切随之排除：不再列出，修订返回 `ErrMemoryExcluded`，约定不能再关联它；之后每次 run 前，工作机经 `/v1/work` 列出 `~/work/` 下以关切 id 命名的目录，属于已删除对话的关切的目录被删除，其他目录保留，删除失败时 run 继续，下次 run 前重试。
   - `internal/store/store_thread_delete_test.go`
   - `internal/wire/thread_delete_e2e_test.go`
-  - `internal/api/client_thread_run_handlers_test.go`
+  - `internal/api/thread_run_service_test.go`
   - `internal/store/memory_state_test.go`
   - `internal/runtime/concern_work_test.go`
   - `internal/workstation/files_test.go`
@@ -186,7 +185,7 @@
   - `internal/store/store_knowledge_test.go`
   - `internal/tools/knowledge_tools_test.go`
 - **删除笔记是 owner 的遗忘请求**：`DELETE /v1/knowledge/note` 先读出当前 revision，以 owner 请求排除该路径每个 revision 的记忆来源及其派生记录，经遗忘屏障等用过它们的 run 结束，再按读到的 revision 删除笔记、全部 revision 与搜索索引；期间笔记被改过则以 409 失败，再删一次会连新 revision 一起遗忘。记忆来源保留，排除持续生效。agent 没有删除笔记的工具。
-  - `internal/api/handlers_knowledge_test.go`
+  - `internal/api/knowledge_service_test.go`
   - `internal/store/store_knowledge_test.go`
   - `internal/wire/note_delete_e2e_test.go`
 
@@ -216,10 +215,10 @@
   - `internal/runtime/skill_tools_test.go`
   - `internal/wire/package_tools_e2e_test.go`
   - `internal/cli/doctor_output_test.go`
-  - `internal/api/handlers_skills_test.go`
+  - `internal/api/skill_service_test.go`
 - **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `acorn skills secret set <skill> <NAME>` 从标准输入或 App 的 `PUT /v1/skills/{name}/secrets/{secret}` 写入，经 App 的 `DELETE` 清除；两条路径规则相同：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，API 只返回声明的密钥哪些已设置。值只随运行请求交给工作机，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、API 响应与日志；密钥随数据库备份与恢复。
   - `internal/store/store_skills_test.go`
-  - `internal/api/handlers_skills_test.go`
+  - `internal/api/skill_service_test.go`
   - `internal/skills/manifest_test.go`
   - `internal/workstation/mcp_test.go`
   - `internal/wire/package_tools_e2e_test.go`
@@ -234,7 +233,7 @@
   - `internal/skills/library_test.go`
 - **owner 的改动基于读到的 revision**：App 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，恢复把停用技能的当前内容写成在用的新 revision，停用写一个停用 revision；作者都是 owner，不经审批。三者都带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败（409 `skill_changed`），什么也不写；回滚与恢复的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），状态不对（停用已停用的、恢复在用的）或检查不过以 `ErrSkillInvalid` 拒绝（400 `skill_change_invalid`）。下一次 run 用写入后的内容。
   - `internal/skills/owner_test.go`
-  - `internal/api/handlers_skills_test.go`
+  - `internal/api/skill_service_test.go`
   - `internal/wire/skills_owner_e2e_test.go`
 - **夜思回顾技能**：夜思输入列出上次夜思以来 agent 写过、或夜思以外的 run 加载过的技能及其 revision；release 写入的 revision 不列出，夜思自己的加载不计。
   - `internal/wake/thinking_test.go`
@@ -246,10 +245,10 @@
   - `internal/store/store_schema_test.go`
 - **OpenAPI 是 wire contract**：remote client DTO 只投影 core domain 类型；改 wire shape 须同步 `docs/openapi.yaml` + generated mobile client。投影逻辑在 `internal/api` 的 `projection.go`/`projection_helpers.go` 与 `dto_*.go` 中，不导入 `internal/runtime`。`thread_service.go`/`event_service.go` 合法导入 `internal/core`，不在 projection boundary 列表中。客户端生成器按 YAML 1.1 读文档，枚举值里会被读成布尔的词（如 `off`）必须加引号。
   - `tests/architecture/client_projection_boundary_test.go`
-  - `internal/api/openapi_test.go`
+  - `internal/api/projection_test.go`
 - **子 run 的进展随父 run 的事件到达客户端**：store 在起一次尝试、把报告交给父 run、收下结果的同一事务里在父 run 上记 `sub_run.updated`：任务、第几次尝试、状态（running、reported、failed、accepted）、objective、提交的 summary（没有提交时是最后的回复）与错误；被拒绝的起跑不记。它进入 live 契约，客户端拿到的 objective 压成一行、至多 120 字，summary 至多 600 字，错误至多 300 字，状态或编号不对的载荷投影失败。线程消息把 run 派出的每个任务按最新一次尝试、按任务编号列在其 assistant 消息的 `sub_runs` 上。子 run 自己的事件不进对话。
   - `internal/store/store_sub_runs_test.go`
-  - `internal/api/openapi_test.go`
+  - `internal/api/projection_test.go`
   - `internal/wire/delegation_e2e_test.go`
   - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/chat/SubRunsTest.kt`
 - **run 的计划随事件到达客户端**：`plan` 是对话 run 的本地工具，子 run 没有；每次调用整份替换计划：2 到 12 步，每步 label 压成一行、非空、至多 60 字，note 至多 20 字，状态是 pending、running、done、failed 之一，可以有几步同时 running，不合要求的调用返回错误、不记事件。合要求的调用在当前 run 上记 `plan.updated`，它进入 live 契约，没有步骤、缺 label 或状态不对的载荷投影失败。最后一步可以带 `reply` 标记，表示这一步由回复完成，标在其他步骤上的调用返回错误；标记只留在事件里，不进客户端契约。run 成功时，最后一份计划里仍是 running 的步骤和仍是 pending 的 `reply` 步骤由 run 在 `run.completed` 之前再记一次 `plan.updated` 标成 done，没有这样的步骤时不记；没开始的其他步骤保持 pending。线程消息把 run 最后一次 `plan.updated` 的步骤放在其 assistant 消息的 `plan` 上。
@@ -260,14 +259,14 @@
   - `mobile-kotlin/app/src/test/java/io/ycvk/acorn/feature/chat/RunPlanTest.kt`
 - **Pending action 对客户端可达**：action ID 由 `core.NewActionID()` 生成，只含 `[a-z0-9_]`，能直接放进 `/v1/pending-actions/{action_id}:decide`。每种 pending action kind 都以 `<kind>.pending` / `<kind>.decided` 进入 live RunEvent，且 live 事件集合与 OpenAPI `RunEvent` discriminator 一致。
   - `internal/core/core_test.go`
-  - `internal/api/openapi_test.go`
+  - `internal/api/projection_test.go`
   - `internal/wire/approval_restart_e2e_test.go`
 - **此刻页只读后端事实，改动与 agent 同路**：`GET /v1/now` 返回最近一次成功且有回复的早安卡 run（所在线程、日期、正文）、scheduled/due 约定及未结 occurrence、active/waiting 关切（带所在对话与 outcome，没有 outcome 的不输出该字段；来源已遗忘或所在对话已删除的不出现）、进行中的目标（目标、已起的轮数与上限、所在对话与标题）、等待中的跟进（任务、等的是任务结束、任务输出还是路径就绪、期限、所在对话与标题，期限早的在前）和全部追踪项（failing 在前），任一部分读取失败整个请求失败。`:cancel` 走与 `settle` 相同的 `SettleCommitment` 事务，已结束的约定返回 409；`:pause`/`:resume` 与 `watch_update` 共用 `core.Watch.Pause`/`Resume`。`/v1/goals/{goal_id}:stop` 以 `the owner stopped it` 为结果把进行中的目标结束为 stopped，不记结束它的 run、不推送；`/v1/follow-ups/{follow_up_id}:cancel` 取消任一对话里等待中的跟进；不存在时 404，目标已结束或跟进不在等待时 409。
   - `internal/api/now_test.go`
   - `internal/store/store_follow_ups_test.go`
   - `internal/wire/now_acceptance_e2e_test.go`
 - **技能页只读后端事实**：`GET /v1/skills` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；App 只渲染。
-  - `internal/api/handlers_skills_test.go`
+  - `internal/api/skill_service_test.go`
   - `internal/skills/diff_test.go`
   - `internal/skills/owner_test.go`
 - **对话文件随消息往返**：`POST /v1/threads/{id}/files` 边接收边写入 `{storage_dir}/files/<file_id>`（临时文件改名后才登记），超过 `files.max_upload_mib` 以 `payload_too_large`（413）拒绝，名字只保留最后一段、去掉控制字符；媒体类型对图片、音视频与 PDF 按内容判断，其他按扩展名。`CreateRunRequest.file_ids` 只接受本对话里尚未随消息发送、也没有排队消息带着的 owner 文件，至多 10 个，否则整个请求按无效请求拒绝；有文件时消息可以没有正文。线程消息把 owner 文件列在它随行的 user 消息上，把 agent 文件列在其 run 的 assistant 消息上；`GET /v1/threads/{id}/files/{file_id}` 只返回该对话的文件。
@@ -328,7 +327,6 @@
 - **推送有上限、守免打扰、随设备失效**：`notify_owner` 经 `notify.Sender` 发送；每小时超过 `notify.max_per_hour` 设置时返回错误，计数与入队在同一条语句里，同时发起的通知不会一起越过上限；发给 FCM 的请求超过 4096 字节（FCM 的单条消息上限）的通知在入队之前返回错误并写明字节数，免打扰时段内也一样；免打扰时段内的通知排队到时段结束，由 wake 调度器每次 tick 发出（owner 正在等的待决事项除外，见「等待 owner 的操作会推送」）；排队的待决事项推送在发出前读它的 pending action，已不在 pending 的记 dropped 并写明状态，不再投递；没有任何已登记设备时返回错误。推送按 App 向 FCM 注册的 Firebase installation ID（FID）投递，设备经 `PUT /v1/devices/self/push-installation` 登记 FID，格式不符的拒绝；一个 FID 只归最近登记它的设备（同一部手机重新配对不会收到重复推送）；FCM 回 404 或 UNREGISTERED 的 FID 被删除，设备吊销时其 FID 一并删除。至少一台设备收到即记 sent，否则记 failed 并返回错误。未配置服务账号时工具以 disabled 注册并给出原因。
   - `internal/notify/notify_test.go`
   - `internal/store/store_presence_test.go`
-  - `internal/api/push_installation_handler_test.go`
   - `internal/wire/wake_acceptance_e2e_test.go`
 - **等待 owner 的操作会推送**：run 以 interrupted 结束后，它每个仍 pending 的操作经 `notify.Sender` 推送一次，同样受每小时上限约束，推送失败只记录日志、不改变 run 结果。免打扰时段内，操作产生时距 owner 在这个对话里最近一条消息不超过 30 分钟的立即推送（owner 刚交代的事在等它），其余的排到时段结束；owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算。这类推送是只含 data 的 FCM 消息（`type=pending_action`，带 `action_id`、`thread_id`、`run_id` 与标题），不带操作的正文与参数，大小不随调用内容增长；通知记录保存 `action_id` 与标题（操作的 subject，没有时是它的种类），不读操作的 payload，payload 解析不了也照常推送；App 收到后读取操作的内容与当前状态，已决定或已不存在的操作不显示。
   - `internal/wire/approval_push_e2e_test.go`
@@ -472,11 +470,9 @@
   - `internal/workstation/render_test.go`
 - **浏览器画面只给已认证的 owner**：工作机的 DevTools 只在容器内开放；`/v1/browser/*` 经设备认证转发到工作机，未配置工作机时返回 `browser_unavailable`，未知标签页返回 `browser_tab_not_found`；导航只接受 http(s)。画面流可按 owner 的手机尺寸排版，宽高要么都给、要么都不给。
   - `internal/workstation/view_test.go`
-  - `internal/api/handlers_browser_test.go`
 - **拖动按手指的时间回放**：App 把拖动中手指的每个采样连同距按下的毫秒数分批发送，不丢点，不合成点；工作机一次拖动只用一个 DevTools 会话，视口换算在 down 时做一次，down 到达 150 ms 后按每个点的时间派发，不等页面应答下一个点；某批迟到时它到即派发，之后的点整体后移同样时长；up 等整次拖动派发完才返回。拖动期间画面来自 screencast，不截图。
   - `internal/workstation/drag_test.go`
   - `internal/workstation/view_test.go`
-  - `internal/api/handlers_browser_test.go`
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
   - `internal/workstation/workstation_test.go`
   - `internal/tools/workstation_tools_test.go`

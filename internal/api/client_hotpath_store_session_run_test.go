@@ -8,7 +8,7 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
-func (s *clientHandlerStore) CreateSession(_ context.Context, sessionID, title string) (*core.SessionRecord, error) {
+func (s *hotPathStore) CreateSession(_ context.Context, sessionID, title string) (*core.SessionRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -24,7 +24,7 @@ func (s *clientHandlerStore) CreateSession(_ context.Context, sessionID, title s
 	return &record, nil
 }
 
-func (s *clientHandlerStore) LoadSession(_ context.Context, sessionID string) (*core.SessionRecord, error) {
+func (s *hotPathStore) LoadSession(_ context.Context, sessionID string) (*core.SessionRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (s *clientHandlerStore) LoadSession(_ context.Context, sessionID string) (*
 	return &record, nil
 }
 
-func (s *clientHandlerStore) ListSessions(context.Context, int) ([]core.SessionRecord, error) {
+func (s *hotPathStore) ListSessions(context.Context, int) ([]core.SessionRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func (s *clientHandlerStore) ListSessions(context.Context, int) ([]core.SessionR
 	return []core.SessionRecord{s.sessionRecord()}, nil
 }
 
-func (s *clientHandlerStore) LoadLatestRunForSession(_ context.Context, _ string) (*core.RunRecord, error) {
+func (s *hotPathStore) LoadLatestRunForSession(_ context.Context, _ string) (*core.RunRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func (s *clientHandlerStore) LoadLatestRunForSession(_ context.Context, _ string
 	return s.runRecord(stub.run.ID), nil
 }
 
-func (s *clientHandlerStore) LoadLatestRunsForSessions(_ context.Context, sessionIDs []string) (map[string]*core.RunRecord, error) {
+func (s *hotPathStore) LoadLatestRunsForSessions(_ context.Context, sessionIDs []string) (map[string]*core.RunRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -79,7 +79,7 @@ func (s *clientHandlerStore) LoadLatestRunsForSessions(_ context.Context, sessio
 	return out, nil
 }
 
-func (s *clientHandlerStore) UpdateSessionTitle(_ context.Context, sessionID, title string) error {
+func (s *hotPathStore) UpdateSessionTitle(_ context.Context, sessionID, title string) error {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return err
@@ -90,7 +90,7 @@ func (s *clientHandlerStore) UpdateSessionTitle(_ context.Context, sessionID, ti
 	return nil
 }
 
-func (s *clientHandlerStore) UpdateSessionTitleIfEmpty(_ context.Context, _ string, title string) error {
+func (s *hotPathStore) UpdateSessionTitleIfEmpty(_ context.Context, _ string, title string) error {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return err
@@ -101,7 +101,7 @@ func (s *clientHandlerStore) UpdateSessionTitleIfEmpty(_ context.Context, _ stri
 	return nil
 }
 
-func (s *clientHandlerStore) DeleteThread(_ context.Context, sessionID string) error {
+func (s *hotPathStore) DeleteThread(_ context.Context, sessionID string) error {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return err
@@ -110,7 +110,7 @@ func (s *clientHandlerStore) DeleteThread(_ context.Context, sessionID string) e
 	return nil
 }
 
-func (s *clientHandlerStore) ListSessionMessages(_ context.Context, _ string, _ int) ([]core.SessionMessageRecord, error) {
+func (s *hotPathStore) ListSessionMessages(_ context.Context, _ string, _ int) ([]core.SessionMessageRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -128,14 +128,14 @@ func (s *clientHandlerStore) ListSessionMessages(_ context.Context, _ string, _ 
 	return []core.SessionMessageRecord{*record}, nil
 }
 
-func (s *clientHandlerStore) NextSessionMessageTurnIndex(context.Context, string) (int, error) {
+func (s *hotPathStore) NextSessionMessageTurnIndex(context.Context, string) (int, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return 0, err
 	}
 	return 1, nil
 }
 
-func (s *clientHandlerStore) AppendSessionMessage(_ context.Context, threadID string, turnIndex int, role, content, runID string) (*core.SessionMessageRecord, error) {
+func (s *hotPathStore) AppendSessionMessage(_ context.Context, threadID string, turnIndex int, role, content, runID string) (*core.SessionMessageRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -164,14 +164,14 @@ func (s *clientHandlerStore) AppendSessionMessage(_ context.Context, threadID st
 	}, nil
 }
 
-func (s *clientHandlerStore) CreateFreshSessionTurn(context.Context, string, string, string) (int, error) {
+func (s *hotPathStore) CreateFreshSessionTurn(context.Context, string, string, string) (int, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return 0, err
 	}
 	return 1, nil
 }
 
-func (s *clientHandlerStore) BindUserMessageRunIDByID(_ context.Context, _ int64, runID string) error {
+func (s *hotPathStore) BindUserMessageRunIDByID(_ context.Context, _ int64, runID string) error {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return err
@@ -180,7 +180,7 @@ func (s *clientHandlerStore) BindUserMessageRunIDByID(_ context.Context, _ int64
 	return nil
 }
 
-func (s *clientHandlerStore) BindLatestUserMessageRunID(_ context.Context, _ string, _ int, runID string) error {
+func (s *hotPathStore) BindLatestUserMessageRunID(_ context.Context, _ string, _ int, runID string) error {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return err
@@ -189,34 +189,34 @@ func (s *clientHandlerStore) BindLatestUserMessageRunID(_ context.Context, _ str
 	return nil
 }
 
-func (s *clientHandlerStore) SyncAssistantMessageForRun(context.Context, string) error {
+func (s *hotPathStore) SyncAssistantMessageForRun(context.Context, string) error {
 	_, err := s.stubOrErr()
 	return err
 }
 
-func (s *clientHandlerStore) SyncAssistantMessageForRunStatus(context.Context, string, core.RunStatus) error {
+func (s *hotPathStore) SyncAssistantMessageForRunStatus(context.Context, string, core.RunStatus) error {
 	_, err := s.stubOrErr()
 	return err
 }
 
-func (s *clientHandlerStore) CreateRun(context.Context, core.RunCreateParams) error {
+func (s *hotPathStore) CreateRun(context.Context, core.RunCreateParams) error {
 	_, err := s.stubOrErr()
 	return err
 }
 
-func (s *clientHandlerStore) LoadRun(_ context.Context, runID string) (*core.RunRecord, error) {
+func (s *hotPathStore) LoadRun(_ context.Context, runID string) (*core.RunRecord, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return nil, err
 	}
 	return s.runRecord(runID), nil
 }
 
-func (s *clientHandlerStore) RunWoken(context.Context, string) (bool, error) {
+func (s *hotPathStore) RunWoken(context.Context, string) (bool, error) {
 	_, err := s.stubOrErr()
 	return false, err
 }
 
-func (s *clientHandlerStore) FinishRun(_ context.Context, end core.RunEnd) (core.EventRecord, *core.RunStart, error) {
+func (s *hotPathStore) FinishRun(_ context.Context, end core.RunEnd) (core.EventRecord, *core.RunStart, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return core.EventRecord{}, nil, err
@@ -237,7 +237,7 @@ func (s *clientHandlerStore) FinishRun(_ context.Context, end core.RunEnd) (core
 
 // SendOwnerMessage starts a run on the message: the stub thread has no run
 // going that it would wait for.
-func (s *clientHandlerStore) SendOwnerMessage(_ context.Context, message core.OwnerMessage) (core.SentOwnerMessage, error) {
+func (s *hotPathStore) SendOwnerMessage(_ context.Context, message core.OwnerMessage) (core.SentOwnerMessage, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return core.SentOwnerMessage{}, err
@@ -248,22 +248,22 @@ func (s *clientHandlerStore) SendOwnerMessage(_ context.Context, message core.Ow
 	return core.SentOwnerMessage{RunID: message.RunID, Started: &core.RunStart{RunID: message.RunID, SessionID: message.SessionID, TurnIndex: 1, Input: message.Content, Messages: []core.SessionMessageRecord{record}}}, nil
 }
 
-func (s *clientHandlerStore) ListQueuedMessages(context.Context, string) ([]core.QueuedMessage, error) {
+func (s *hotPathStore) ListQueuedMessages(context.Context, string) ([]core.QueuedMessage, error) {
 	_, err := s.stubOrErr()
 	return nil, err
 }
 
-func (s *clientHandlerStore) MarkInterrupted(context.Context, string, string) error {
+func (s *hotPathStore) MarkInterrupted(context.Context, string, string) error {
 	_, err := s.stubOrErr()
 	return err
 }
 
-func (s *clientHandlerStore) UpdateRunOutput(context.Context, string, string) error {
+func (s *hotPathStore) UpdateRunOutput(context.Context, string, string) error {
 	_, err := s.stubOrErr()
 	return err
 }
 
-func (s *clientHandlerStore) LoadLatestRepliesForSessions(_ context.Context, _ []string) (map[string]core.SessionMessageRecord, error) {
+func (s *hotPathStore) LoadLatestRepliesForSessions(_ context.Context, _ []string) (map[string]core.SessionMessageRecord, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return nil, err
 	}

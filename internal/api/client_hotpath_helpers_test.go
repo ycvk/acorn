@@ -14,9 +14,34 @@ import (
 
 var errUnexpectedClientStoreCall = errors.New("unexpected client hot-path store call")
 
-type clientHandlerStore struct {
+// hotPathFixture is what the hot-path store holds and what the services
+// asked it.
+type hotPathFixture struct {
+	thread    Thread
+	message   Message
+	run       Run
+	events    []RunEvent
+	artifacts []ArtifactSummary
+	err       error
+
+	eventBatches              []*RunEventBatch
+	loadEventCalls            int
+	lastAfterSeq              int64
+	statusChecks              int
+	terminalAfterStatusChecks int
+	createThreadTitle         string
+	updateThreadID            string
+	updateThreadTitle         string
+	deleteThreadID            string
+	createMessageThreadID     string
+	createMessageContent      string
+	createRunThreadID         string
+	createRunRequest          core.ExecuteRequest
+}
+
+type hotPathStore struct {
 	unimplementedStore
-	stub *clientHandlerStub
+	stub *hotPathFixture
 }
 
 type noThreadMemory struct{}
@@ -87,8 +112,8 @@ func (noSubRuns) SubRunsOf(context.Context, []string) (map[string][]core.SubRun,
 	return map[string][]core.SubRun{}, nil
 }
 
-func newClientHotPathServices(stub *clientHandlerStub) (*ThreadService, *RunService, *EventService) {
-	store := &clientHandlerStore{stub: stub}
+func newClientHotPathServices(stub *hotPathFixture) (*ThreadService, *RunService, *EventService) {
+	store := &hotPathStore{stub: stub}
 	threads, err := NewThreadService(store, noThreadFiles{}, noThreadViews{}, noStories{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20)
 	if err != nil {
 		panic(err)
@@ -102,23 +127,14 @@ func newClientHotPathServices(stub *clientHandlerStub) (*ThreadService, *RunServ
 	return threads, runs, events
 }
 
-func newClientHotPathServer(stub *clientHandlerStub) *Server {
-	threads, runs, events := newClientHotPathServices(stub)
-	return &Server{
-		threads: threads,
-		runs:    runs,
-		events:  events,
-	}
-}
-
-func clientHotPathRunID(stub *clientHandlerStub) string {
+func clientHotPathRunID(stub *hotPathFixture) string {
 	if stub != nil && strings.TrimSpace(stub.run.ID) != "" {
 		return strings.TrimSpace(stub.run.ID)
 	}
 	return "run_1"
 }
 
-func (s *clientHandlerStub) executeRun(_ context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
+func (s *hotPathFixture) executeRun(_ context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
 	if s != nil && s.err != nil {
 		return nil, s.err
 	}
@@ -142,7 +158,7 @@ func (s *clientHandlerStub) executeRun(_ context.Context, req core.ExecuteReques
 	return &runtime.Result{RunID: req.RunID, Status: core.RunStatusRunning}, nil
 }
 
-func (s *clientHandlerStore) stubOrErr() (*clientHandlerStub, error) {
+func (s *hotPathStore) stubOrErr() (*hotPathFixture, error) {
 	if s == nil || s.stub == nil {
 		return nil, errUnexpectedClientStoreCall
 	}
@@ -152,7 +168,7 @@ func (s *clientHandlerStore) stubOrErr() (*clientHandlerStub, error) {
 	return s.stub, nil
 }
 
-func (s *clientHandlerStore) sessionRecord() core.SessionRecord {
+func (s *hotPathStore) sessionRecord() core.SessionRecord {
 	stub := s.stub
 	return core.SessionRecord{
 		SessionID: strings.TrimSpace(stub.thread.ID),
@@ -162,7 +178,7 @@ func (s *clientHandlerStore) sessionRecord() core.SessionRecord {
 	}
 }
 
-func (s *clientHandlerStore) messageRecord() *core.SessionMessageRecord {
+func (s *hotPathStore) messageRecord() *core.SessionMessageRecord {
 	stub := s.stub
 	if stub == nil || strings.TrimSpace(stub.message.ThreadID) == "" && strings.TrimSpace(stub.message.Content.Text) == "" {
 		return nil
@@ -182,7 +198,7 @@ func (s *clientHandlerStore) messageRecord() *core.SessionMessageRecord {
 	}
 }
 
-func (s *clientHandlerStore) runRecord(runID string) *core.RunRecord {
+func (s *hotPathStore) runRecord(runID string) *core.RunRecord {
 	stub := s.stub
 	if stub == nil {
 		return nil
