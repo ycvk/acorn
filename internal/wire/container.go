@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -51,6 +52,7 @@ type Container struct {
 	owner         *oakapi.OwnerService
 	views         *oakapi.ViewService
 	stories       *oakapi.StoryService
+	coding        *oakapi.CodingService
 	settings      *settings.Service
 	now           *oakapi.NowService
 	wake          *wake.Scheduler
@@ -127,6 +129,7 @@ func (c *Container) Services() oakapi.Services {
 			Capabilities:  c.capabilities,
 			Inbox:         c.inbox,
 		},
+		Coding:    c.coding,
 		Views:     c.views,
 		Stories:   c.stories,
 		Knowledge: c.knowledge,
@@ -153,6 +156,10 @@ func (c *Container) Watches(ctx context.Context) ([]domain.Watch, error) {
 func (c *Container) WakeScheduler() *wake.Scheduler {
 	return c.wake
 }
+
+// worktreesDirName is the directory under storage_dir where coding threads
+// get their worktrees.
+const worktreesDirName = "worktrees"
 
 // wakeInterval is how often the wake scheduler looks for due commitments.
 const wakeInterval = 30 * time.Second
@@ -263,6 +270,9 @@ func assembleContainer(cfg *config.Config, kn *kernel, parts *agentParts, clock 
 		return nil, err
 	}
 	if container.stories, err = oakapi.NewStoryService(kn.runs, db); err != nil {
+		return nil, err
+	}
+	if container.coding, err = oakapi.NewCodingService(kn.threads, db, filepath.Join(cfg.Runtime.StorageDir, worktreesDirName), clock); err != nil {
 		return nil, err
 	}
 	if container.knowledge, err = oakapi.NewKnowledgeService(parts.vault, parts.memory, kn.forgetBarrier); err != nil {
@@ -401,7 +411,9 @@ type RunOnceResult struct {
 // so any readiness gap (unconfigured embedding,
 // prepare failure) surfaces here as a real error or failed result instead of
 // staying hidden until the first remote-client message.
-func (c *Container) RunOnce(ctx context.Context, input string) (*RunOnceResult, error) {
+//
+// The run starts a new thread, or continues threadID when it is set.
+func (c *Container) RunOnce(ctx context.Context, threadID, input string) (*RunOnceResult, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
 		return nil, errors.New("run input is required")
@@ -411,7 +423,8 @@ func (c *Container) RunOnce(ctx context.Context, input string) (*RunOnceResult, 
 		return nil, err
 	}
 	result, err := exec.ExecuteMessages(ctx, core.ExecuteRequest{
-		Input: trimmed,
+		SessionID: threadID,
+		Input:     trimmed,
 	}, nil)
 	if err != nil {
 		return nil, err

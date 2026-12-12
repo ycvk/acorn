@@ -78,7 +78,7 @@ Usage:
   acorn settings set [-c path] KEY [VALUE...]
   acorn settings reset [-c path] KEY...
   acorn smoke [-c path] [--json] "task input"
-  acorn run [-c path] [--json] "task input"
+  acorn run [-c path] [--json] [--repo dir [--here]] "task input"
   acorn backup [-c path] [--json]
   acorn restore [-c path] [--json] --from snapshot`)
 }

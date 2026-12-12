@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ycvk/acorn/internal/core"
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/oak/domain"
 	"github.com/ycvk/acorn/internal/oak/settings"
 	"github.com/ycvk/acorn/internal/oak/views"
@@ -20,7 +21,9 @@ import (
 // TestModelInputMatchesTheRecordedInput keeps what the model receives in two
 // runs of a thread with memory, a portrait, a commitment, a concern, a
 // thought, the owner's name and persona, the second started from a view
-// action of the first: every request's messages in order and its tools. ACORN_RECORD_MODEL_INPUT=1 records testdata/model_input.golden.
+// action of the first, and in a run of a coding thread: every request's
+// messages in order and its tools. ACORN_RECORD_MODEL_INPUT=1 records
+// testdata/model_input.golden.
 func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 10, 11, 8, 0, 0, 0, time.UTC)
@@ -99,11 +102,23 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	second := pressed.Run
 	waitRunStatus(t, c, second.ID, "completed")
 
+	repo := newGitRepo(t)
+	coded, err := c.Services().Coding.OpenThread(ctx, oakapi.OpenThreadRequest{Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.add(textReply("先看看 README。"))
+	third, err := startOwnerRun(ctx, c, coded.Thread.ID, "给 README 加一段安装说明")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRunStatus(t, c, third.ID, "completed")
+
 	provider.mu.Lock()
 	requests := append([]map[string]any(nil), provider.requests...)
 	provider.mu.Unlock()
-	if len(requests) != 4 {
-		t.Fatalf("model requests %d, want 4", len(requests))
+	if len(requests) != 5 {
+		t.Fatalf("model requests %d, want 5", len(requests))
 	}
 	var b strings.Builder
 	for i, request := range requests {
@@ -132,7 +147,8 @@ func TestModelInputMatchesTheRecordedInput(t *testing.T) {
 	}
 	// Messages are stamped with the wall clock, not the test clock.
 	wall := regexp.MustCompile(time.Now().UTC().Format("2006-01-02") + `T[0-9:.]+Z`)
-	got := wall.ReplaceAllString(strings.NewReplacer(first.ID, "<run 1>", second.ID, "<run 2>", shown[0].ID, "<view>").Replace(b.String()), "<wall clock>")
+	got := wall.ReplaceAllString(strings.NewReplacer(first.ID, "<run 1>", second.ID, "<run 2>", third.ID, "<run 3>", shown[0].ID, "<view>",
+		coded.Thread.WorkDir, "<worktree>", coded.Repo, "<repo>", coded.Branch, "<branch>", coded.BaseCommit, "<commit>", coded.Thread.ID, "<thread 3>").Replace(b.String()), "<wall clock>")
 	golden := filepath.Join("testdata", "model_input.golden")
 	if os.Getenv("ACORN_RECORD_MODEL_INPUT") == "1" {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {

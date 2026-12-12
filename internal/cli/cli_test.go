@@ -45,7 +45,7 @@ func TestRunUsageIncludesOperatorCommands(t *testing.T) {
 			t.Fatalf("usageText should contain %q, got:\n%s", want, body)
 		}
 	}
-	if !strings.Contains(body, `acorn run [-c path] [--json] "task input"`) {
+	if !strings.Contains(body, `acorn run [-c path] [--json] [--repo dir [--here]] "task input"`) {
 		t.Fatalf("usageText should contain acorn run, got:\n%s", body)
 	}
 	for _, removed := range []string{"acorn chat", "acorn continue", "acorn serve [", "acorn pair", "acorn token", "acorn devices"} {

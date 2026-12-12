@@ -60,7 +60,7 @@ func TestMemoryLiveRuntime(t *testing.T) {
 	}
 	run := func(input string) *RunOnceResult {
 		t.Helper()
-		result, err := c.RunOnce(ctx, input)
+		result, err := c.RunOnce(ctx, "", input)
 		if err != nil {
 			t.Fatal(err)
 		}

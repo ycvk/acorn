@@ -74,7 +74,7 @@ func Open(dir string, options ...OpenOptions) (_ *Store, err error) {
 
 // purgeThread deletes what a deleted thread and its runs left in the agent's
 // tables: notifications, briefing picks, the messages sent from briefing
-// stories, follow-ups, goals and views.
+// stories, follow-ups, goals, views and what made it a coding thread.
 func purgeThread(ctx context.Context, tx *sql.Tx, threadID string, runIDs []string) error {
 	runs, err := json.Marshal(append([]string{}, runIDs...))
 	if err != nil {
@@ -91,6 +91,7 @@ func purgeThread(ctx context.Context, tx *sql.Tx, threadID string, runIDs []stri
 		{`DELETE FROM goals WHERE session_id = ?`, []any{threadID}},
 		{`DELETE FROM thread_view_actions WHERE session_id = ?`, []any{threadID}},
 		{`DELETE FROM thread_views WHERE session_id = ?`, []any{threadID}},
+		{`DELETE FROM coding_threads WHERE thread_id = ?`, []any{threadID}},
 	} {
 		if _, err := tx.ExecContext(ctx, step.query, step.args...); err != nil {
 			return err

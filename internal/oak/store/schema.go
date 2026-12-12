@@ -9,11 +9,11 @@ import (
 
 // Schema is the oak module: the personal agent's tables beside the kernel's,
 // their indexes and triggers. Version 2 drops the device columns of a removed
-// remote client.
+// remote client; version 3 adds the coding threads.
 var Schema = kernel.Module{
 	Name:       "oak",
-	Create:     oakTables + oakMemorySchema + portraitSchema + memoryQueryIndexes + memoryWatchTrigger + oakIndexes,
-	Migrations: []func(context.Context, *sql.Tx) error{dropDeviceColumns},
+	Create:     oakTables + oakMemorySchema + portraitSchema + memoryQueryIndexes + memoryWatchTrigger + oakIndexes + codingThreadsTable,
+	Migrations: []func(context.Context, *sql.Tx) error{dropDeviceColumns, addCodingThreads},
 }
 
 // kernelTableTriggers are the oak triggers on kernel tables. A kernel upgrade

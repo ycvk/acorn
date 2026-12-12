@@ -5,11 +5,12 @@ import (
 	"github.com/ycvk/acorn/internal/oak/settings"
 )
 
-// Services are the kernel's services and the personal agent's: its views,
-// story asks, knowledge base, memory, portrait, persona, name, settings and
-// the now page.
+// Services are the kernel's services and the personal agent's: its coding
+// threads, views, story asks, knowledge base, memory, portrait, persona,
+// name, settings and the now page.
 type Services struct {
 	kernel.Services
+	Coding    *CodingService
 	Views     *ViewService
 	Stories   *StoryService
 	Knowledge *KnowledgeService

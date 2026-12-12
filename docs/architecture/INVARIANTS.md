@@ -435,6 +435,10 @@
 
 ## 本机执行
 
+- **编码线程在自己的工作树里干活**：`CodingService.OpenThread` 核对目录在 git 仓库里，取仓库顶层与 HEAD 作为起点提交。`worktree` 方式在 `<storage_dir>/worktrees/<仓库名>-<路径哈希>/<短 ID>` 用 `git worktree add -b oak/<短 ID>` 从起点建工作树（短 ID 是线程 ID 的 SHA-256 前 8 位十六进制，线程 ID 都以 `session_` 开头），原仓库的检出不动；`checkout` 方式的工作目录就是仓库顶层，不建目录。线程（以这个目录为工作目录）与 `coding_threads` 行在同一个事务里写入；建不成时撤掉已建的工作树与它的分支。`Changes` 相对起点提交列出已提交、未提交与未跟踪的文件及其状态与增删行数，`FileDiff` 给出一个文件在起点与磁盘上的内容，二进制文件与超过 1 MiB 的文件只给标记。`DeleteThread` 先走内核的线程删除（`coding_threads` 的行随之删除），再 `git worktree remove --force`，未提交的改动随目录消失，分支留下；这一步失败时报错并写明留下的目录。编码线程的 run 多一段上下文，写明仓库、工作目录、分支与起点提交。
+  - `internal/wire/coding_e2e_test.go`
+  - `internal/oak/coding/coding_test.go`
+  - `internal/oak/store/legacy_test.go`
 - **线程的工作目录**：`sessions.work_dir` 在建线程时给定，必须是存在的绝对目录，之后不变；`ThreadService.CreateThread` 不给目录时线程没有自己的目录。run 与它的子 run 的 `shell` 从这个目录开始，`dir` 参数与 `files`、`send_file`、`skill_inspect`、`follow_up` 的相对路径都从它解析，模型从 `shell` 的说明里读到它；没有工作目录的线程用 `<storage_dir>/local/home/`。审查读取命令运行的脚本时按同一目录解析相对路径。后台任务记下所属线程，`job list` 只列本线程的任务，按编号读取、搜索与停止不受线程限制。
   - `internal/wire/thread_work_dir_e2e_test.go`
   - `internal/runtime/approval_review_test.go`

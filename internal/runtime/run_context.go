@@ -101,6 +101,10 @@ func (m *contextMiddleware) withContexts(ctx context.Context, input []*schema.Ag
 	out = append(out, input...)
 	var unsourced []string
 	for _, text := range texts {
+		// A source with nothing to say this run adds no message.
+		if text.Text == "" {
+			continue
+		}
 		out = append(out, schema.SystemAgenticMessage(text.Text))
 		if !text.Sourced {
 			unsourced = append(unsourced, text.Text)

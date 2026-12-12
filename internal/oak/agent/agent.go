@@ -29,6 +29,7 @@ type Store interface {
 	PersonaReader
 	RunWoken
 	NewsLoader
+	CodingReader
 }
 
 // Memory recalls for runs and meters the calls the runtime makes for them.
@@ -60,6 +61,7 @@ func New(cfg Config) (runtime.Extension, error) {
 			memoryContext{recaller: cfg.Memory, store: cfg.Store, counter: counter},
 			present{memory: cfg.Store, commitments: cfg.Store, followUps: cfg.Store, goals: cfg.Store, clock: cfg.Clock, counter: counter},
 			persona{reader: cfg.Store, counter: counter},
+			codingContext{reader: cfg.Store, counter: counter},
 		},
 		MessageNotes: []runtime.MessageNotes{
 			func(ctx context.Context, sessionID string) (map[int64]string, error) {

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	oakapi "github.com/ycvk/acorn/internal/oak/api"
 	"github.com/ycvk/acorn/internal/skills"
 	"github.com/ycvk/acorn/internal/wire"
 )
@@ -19,7 +21,8 @@ import (
 func runSmoke(ctx context.Context, args []string) error { return runOnce(ctx, "smoke", args) }
 
 // runRun executes one owner task and prints its terminal outcome
-// synchronously, as smoke does.
+// synchronously, as smoke does; with --repo it opens a coding thread first
+// and runs the task there.
 func runRun(ctx context.Context, args []string) error { return runOnce(ctx, "run", args) }
 
 // runOnce is acorn run and acorn smoke, named name: one task through
@@ -29,8 +32,17 @@ func runOnce(ctx context.Context, name string, args []string) error {
 	configPath := addConfigFlag(fs)
 	input := fs.String("input", "", "task input to send (or pass as positional args)")
 	jsonMode := fs.Bool("json", false, "print the run result as JSON")
+	var repo *string
+	var here *bool
+	if name == "run" {
+		repo = fs.String("repo", "", "open a coding thread in the git repository this directory is in and run there")
+		here = fs.Bool("here", false, "with --repo, work in the repository's checkout instead of a new worktree")
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if repo != nil && *here && *repo == "" {
+		return errors.New("--here needs --repo")
 	}
 	text := strings.TrimSpace(*input)
 	if text == "" {
@@ -40,7 +52,22 @@ func runOnce(ctx context.Context, name string, args []string) error {
 		return fmt.Errorf(`%[1]s input is required: acorn %[1]s "your task" or acorn %[1]s --input "..."`, name)
 	}
 	return withContainer(ctx, *configPath, func(container *wire.Container) error {
-		result, err := container.RunOnce(ctx, text)
+		threadID := ""
+		if repo != nil && *repo != "" {
+			dir, err := filepath.Abs(*repo)
+			if err != nil {
+				return err
+			}
+			opened, err := container.Services().Coding.OpenThread(ctx, oakapi.OpenThreadRequest{Repo: dir, Here: *here})
+			if err != nil {
+				return fmt.Errorf("open a coding thread: %w", err)
+			}
+			threadID = opened.Thread.ID
+			if !*jsonMode {
+				fmt.Printf("Thread %s in %s (branch %s, %s)\n", threadID, opened.Thread.WorkDir, opened.Branch, opened.Mode)
+			}
+		}
+		result, err := container.RunOnce(ctx, threadID, text)
 		if err != nil {
 			// In --json mode the run could not start (e.g. execution_not_ready); a
 			// scripted consumer still expects parseable JSON on stdout, not just a

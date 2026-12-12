@@ -27,7 +27,7 @@ func TestTheNextRunSpeaksWithTheSavedPersona(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider.replies = []string{textReply("嗨。")}
-	if result, err := c.RunOnce(ctx, "打个招呼"); err != nil || result.Status != "succeeded" {
+	if result, err := c.RunOnce(ctx, "", "打个招呼"); err != nil || result.Status != "succeeded" {
 		t.Fatalf("result %+v %v", result, err)
 	}
 	provider.mu.Lock()

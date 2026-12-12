@@ -28,7 +28,7 @@ func TestTheNextRunKnowsWhatToCallTheOwner(t *testing.T) {
 		provider.mu.Lock()
 		provider.replies = []string{textReply("好。"), textReply("好。"), textReply("好。")}
 		provider.mu.Unlock()
-		if result, err := c.RunOnce(ctx, input); err != nil || result.Status != "succeeded" {
+		if result, err := c.RunOnce(ctx, "", input); err != nil || result.Status != "succeeded" {
 			t.Fatalf("run %q: %+v %v", input, result, err)
 		}
 		provider.mu.Lock()
