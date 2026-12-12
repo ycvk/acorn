@@ -87,20 +87,8 @@ func (a *App) View() {
 			case newThreadPage:
 				newThreadForm(m, a.desktop, page)
 			default:
-				threadPane(m.thread(id))
+				conversationPane(m, m.thread(id))
 			}
 		})
 	}).Style(fill)
-}
-
-// threadPane shows a thread: its rows, and why reading it failed.
-func threadPane(st *threadState) {
-	ui.Column().Style(fill).Children(func() {
-		ui.Show(func() bool { return st.failure.Get() != "" }, func() {
-			ui.Text(st.failure).Style(muted, danger)
-		})
-		ui.For(func() []Row { return st.conversation.Get().Rows }, func(r Row) string { return r.Key }, func(r Row) {
-			ui.Text(r.Text)
-		})
-	})
 }

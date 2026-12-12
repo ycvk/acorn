@@ -279,7 +279,7 @@ func (m *model) apply(st *threadState, event api.RunEvent) {
 	}
 	st.conversation.Set(c)
 	switch event.Data.(type) {
-	case api.ToolApprovalData, api.OperatorQuestionData, api.ElicitationData, api.RunInputData:
+	case api.ToolApprovalData, api.OperatorQuestionData, api.ElicitationData, api.RunInputData, api.RunInterruptedData:
 		go func() {
 			if err := m.refreshActions(st); err != nil && !errors.Is(err, context.Canceled) {
 				m.post(func() { st.failure.Set(err.Error()) })
