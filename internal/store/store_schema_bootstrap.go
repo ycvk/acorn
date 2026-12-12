@@ -54,23 +54,6 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     resolved_at TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE IF NOT EXISTS devices (
-    device_id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    platform TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL DEFAULT '',
-    revoked_at TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS pairing_codes (
-    code_hash TEXT PRIMARY KEY,
-    expires_at TEXT NOT NULL,
-    used_at TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS artifacts (
     artifact_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -105,8 +88,6 @@ CREATE TABLE IF NOT EXISTS context_snapshots (
     content TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
-
-` + pushInstallationsTable + `
 
 ` + notificationsTable + `
 
@@ -210,7 +191,6 @@ CREATE INDEX IF NOT EXISTS idx_events_kind_created ON events(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_run_sequence ON events(run_id, sequence ASC);
 CREATE INDEX IF NOT EXISTS idx_pending_actions_run_id_status ON pending_actions(run_id, status, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_actions_interrupt_id ON pending_actions(interrupt_id) WHERE interrupt_id <> '';
-CREATE INDEX IF NOT EXISTS idx_devices_token_hash ON devices(token_hash);
 CREATE INDEX IF NOT EXISTS idx_artifacts_run ON artifacts(run_id, created_at ASC, artifact_id ASC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id, created_at ASC, artifact_id ASC);
 ` + notificationsDueIndex + `
@@ -357,14 +337,6 @@ const ownerSettingsTable = `CREATE TABLE IF NOT EXISTS owner_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     device_id TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL
-);`
-
-// pushInstallationsTable is shared with the migration that adds it. Each row
-// holds the Firebase installation ID FCM delivers a device's pushes to.
-const pushInstallationsTable = `CREATE TABLE IF NOT EXISTS push_installations (
-    device_id TEXT PRIMARY KEY,
-    fid TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );`
 

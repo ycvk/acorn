@@ -11,6 +11,14 @@ import (
 	"github.com/ycvk/acorn/internal/core"
 )
 
+// pushInstallationsTable is the table registerPushByInstallation adds; each
+// row held the Firebase installation ID FCM delivered a device's pushes to.
+const pushInstallationsTable = `CREATE TABLE IF NOT EXISTS push_installations (
+    device_id TEXT PRIMARY KEY,
+    fid TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);`
+
 // registerPushByInstallation (17 to 18) replaces push_tokens with
 // push_installations. FCM addresses an app by its Firebase installation ID,
 // which a registration token is not, so the tokens are dropped; each app

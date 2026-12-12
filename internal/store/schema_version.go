@@ -19,7 +19,7 @@ import (
 // schemaVersion is the database layout this build creates and expects. A
 // layout change bumps it, appends the migration from the previous version to
 // migrations, and records the new layout under testdata/schema.
-const schemaVersion = 41
+const schemaVersion = 42
 
 // migrations[i] upgrades a database from version i+1 to version i+2.
 var migrations = []func(context.Context, *sql.Tx) error{
@@ -63,6 +63,7 @@ var migrations = []func(context.Context, *sql.Tx) error{
 	dropPhoneNotifications,
 	addWatchedQuestions,
 	addOwnerMessageSends,
+	dropRemoteClientTables,
 }
 
 // addNotificationActionID (1 to 2) records which pending action a push
@@ -519,4 +520,15 @@ func dropUnreadSnapshotRefs(ctx context.Context, tx *sql.Tx) error {
 func dropPhoneNotifications(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `DROP TABLE phone_notifications`)
 	return err
+}
+
+// dropRemoteClientTables (41 to 42) removes the paired devices, their
+// pairing codes and push installations; no remote client reaches Acorn.
+func dropRemoteClientTables(ctx context.Context, tx *sql.Tx) error {
+	for _, table := range []string{"push_installations", "pairing_codes", "devices"} {
+		if _, err := tx.ExecContext(ctx, `DROP TABLE `+table); err != nil {
+			return fmt.Errorf("drop %s: %w", table, err)
+		}
+	}
+	return nil
 }
