@@ -58,6 +58,11 @@ linters:
       # One-shot schema bootstrap during Open; no caller context exists yet.
       - path: ^store/store_schema\.go
         linters: [noctx]
+      # A tunnel ends when either side closes or fails, and the browser sees
+      # that as its connection ending; the two copies' errors stop there.
+      - path: ^local/render_proxy\.go
+        linters: [errcheck]
+        text: "^Error return value is not checked$"
 
 issues:
   max-issues-per-linter: 0
