@@ -80,12 +80,13 @@ func packageDir(importPath string) (string, bool) {
 // lower layer. This prevents architectural drift.
 //
 // Layer 0: core (the kernel's types, contracts, ports, tool registry interfaces)
-// Layer 2: config, cron, history, store, redact, mcp, tools, webaccess, skills, local, textedit, review
+// Layer 2: config, cron, history, store, redact, mcp, acp, tools, webaccess, skills, local, textedit, review
 // Layer 3: runtime (executor, per-run assembly, middleware, projection)
 // Layer 4: api
 // Layer 5: the root package acorn (the kernel's assembly), acorntest
 var layerRank = map[string]int{
 	"core":      0,
+	"acp":       2,
 	"config":    2,
 	"cron":      2,
 	"history":   2,
