@@ -217,6 +217,23 @@
 - **主模型用量逐次记下**：主模型的每次成功调用记一条 `model.usage`，流式调用的用量含流的末尾，写入失败时报出；缺失 usage 可观察，不改变 live 契约。
   - `runtime/usage_test.go`
 
+## 外部 agent
+
+- **线程的执行方建线程时定下**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时），之后不变；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name` 与至少一项的 `command`，没有密钥字段。agent 第一轮建的会话记在 `sessions.agent_session`。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
+  - `agent_e2e_test.go`
+  - `config/config_agents_test.go`
+  - `store/store_sessions_test.go`
+- **agent 线程的 run 与内核运行时的 run 是同一种记录**：`runtime.Executor` 为两种线程建 run、绑定消息、发 `run.started`、记输出与回复、结束 run 并接着起排队的下一轮；agent 的一轮交给 `core.AgentRunner`。agent 的回复分段：每段流式写成同一 message id 的 `assistant.delta`，遇到工具调用或一轮结束时收成 `assistant_message`，run 的输出是最后一段；思考写进 delta 的 reasoning。工具调用离开 pending、被问到权限或结束时成为步骤：工具名是 ACP 的工具种类（没给时为 `other`），参数是 `rawInput`，摘要是 agent 给的标题，输出取内容里的文字与差异、没有时取 `rawOutput`；一轮结束时还开着的步骤记为失败。agent 的计划成为 `plan.updated`。agent 不调用模型 API，配置里没有启用的 provider 时它的线程照常执行，内核运行时的 run 在建 run 之前以 `core.ErrExecutionNotReady` 失败。发给 agent 线程的消息不能带文件。
+  - `agent_e2e_test.go`
+- **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。第一轮 `session/new`，之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败，错误写明原因与 agent 标准错误的末尾。
+  - `agent_e2e_test.go`
+  - `acp/probe_test.go`
+- **agent 的权限请求成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数与 agent 给的标题），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。agent 没有问的操作不经审批规则、审查与推送审批。
+  - `agent_e2e_test.go`
+- **停下的 agent 轮次不留下待办**：停止或关闭时先向 agent 发 `session/cancel`，5 秒内这一轮没结束就杀掉 agent 的进程组，run 以停止或关闭的原因失败；还在等 owner 的审批记为拒绝，agent 收到 cancelled。启动时 `FailAbandonedRuns` 记为失败的 run，它们还挂着的待办在同一个事务里记为拒绝。被打断的线程由产品经 `ResumeCutRuns` 起新的 run，在同一个 agent 会话里接着做。
+  - `agent_e2e_test.go`
+  - `store/store_run_process_test.go`
+
 ## 本机执行
 
 - **线程的工作目录**：`sessions.work_dir` 在建线程时给定，必须是存在的绝对目录，之后不变；`ThreadService.CreateThread` 不给目录时线程没有自己的目录。run 与它的子 run 的 `shell` 从这个目录开始，`dir` 参数与 `files`、`send_file`、`skill_inspect` 的相对路径都从它解析，模型从 `shell` 的说明里读到它；没有工作目录的线程用 `<storage_dir>/local/home/`。审查读取命令运行的脚本时按同一目录解析相对路径。后台任务记下所属线程，`job list` 只列本线程的任务，按编号读取、搜索与停止不受线程限制。
