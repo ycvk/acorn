@@ -272,7 +272,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 	if err != nil {
 		return err
 	}
-	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes())
+	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes(), k.cfg.AgentNames())
 	if err != nil {
 		return err
 	}

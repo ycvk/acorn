@@ -8,7 +8,7 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
-func (s *hotPathStore) CreateSession(_ context.Context, sessionID, title string) (*core.SessionRecord, error) {
+func (s *hotPathStore) CreateSessionInDir(_ context.Context, sessionID, title, workDir, agent string) (*core.SessionRecord, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {
 		return nil, err
@@ -21,6 +21,8 @@ func (s *hotPathStore) CreateSession(_ context.Context, sessionID, title string)
 	record := s.sessionRecord()
 	record.SessionID = strings.TrimSpace(stub.thread.ID)
 	record.Title = strings.TrimSpace(title)
+	record.WorkDir = workDir
+	record.Agent = agent
 	return &record, nil
 }
 

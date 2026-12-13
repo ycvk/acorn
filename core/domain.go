@@ -17,6 +17,9 @@ var (
 	ErrShuttingDown = errors.New("acorn is shutting down")
 	// ErrRunStopped is the failure of a run the owner stopped.
 	ErrRunStopped = errors.New("the owner stopped this run")
+	// ErrUnknownAgent refuses a thread opened with an agent the config does
+	// not name.
+	ErrUnknownAgent = errors.New("no agent with that name is configured")
 )
 
 // AbandonedRunError is the failure of a run whose process stopped before the
@@ -87,9 +90,15 @@ type SessionRecord struct {
 	Title     string `json:"title,omitempty"`
 	// WorkDir is where the thread's commands run and its relative paths
 	// resolve; empty for a thread without one of its own.
-	WorkDir   string    `json:"work_dir,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	WorkDir string `json:"work_dir,omitempty"`
+	// Agent names the configured agent that runs the thread's turns, fixed
+	// when the thread opens; empty means the kernel's own runtime.
+	// AgentSession is the agent's session for the thread, empty until its
+	// first turn opens one.
+	Agent        string    `json:"agent,omitempty"`
+	AgentSession string    `json:"agent_session,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // --- Pending actions ---

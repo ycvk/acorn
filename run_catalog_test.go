@@ -16,7 +16,7 @@ func TestRunCatalogContainsEveryBuiltinTool(t *testing.T) {
 	k := openKernel(t, loadConfig(t, acorntest.WriteConfig(t, "http://127.0.0.1:1", "")), core.ApprovalRules{})
 	defer closeKernel(t, k)
 	ctx := context.Background()
-	thread, err := k.Services().Threads.CreateThread(ctx, "catalog", "")
+	thread, err := k.Services().Threads.CreateThread(ctx, "catalog", "", "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}

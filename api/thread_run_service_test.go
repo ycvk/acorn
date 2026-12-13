@@ -42,7 +42,7 @@ func TestThreadMessageAndRunServices(t *testing.T) {
 		t.Fatalf("threads = %#v, %v", listed, err)
 	}
 
-	thread, err := threads.CreateThread(ctx, " Inspect repo ", "")
+	thread, err := threads.CreateThread(ctx, " Inspect repo ", "", "")
 	if err != nil || thread.ID != "thread_1" || thread.Title != "Inspect repo" || thread.State != "new" {
 		t.Fatalf("created thread = %#v, %v", thread, err)
 	}

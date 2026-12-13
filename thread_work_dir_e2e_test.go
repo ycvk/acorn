@@ -32,17 +32,17 @@ func TestThreadsWorkInTheirOwnDirectories(t *testing.T) {
 	c := openKernel(t, serveModel(t, provider, ""), core.ApprovalRules{})
 	defer closeKernel(t, c)
 	dirA, dirB, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
-	if _, err := c.Services().Threads.CreateThread(ctx, "missing", filepath.Join(dirA, "missing")); !errors.Is(err, api.ErrInvalidRequest) {
+	if _, err := c.Services().Threads.CreateThread(ctx, "missing", filepath.Join(dirA, "missing"), ""); !errors.Is(err, api.ErrInvalidRequest) {
 		t.Fatalf("a thread in a missing directory: %v", err)
 	}
-	if _, err := c.Services().Threads.CreateThread(ctx, "relative", "repo"); !errors.Is(err, api.ErrInvalidRequest) {
+	if _, err := c.Services().Threads.CreateThread(ctx, "relative", "repo", ""); !errors.Is(err, api.ErrInvalidRequest) {
 		t.Fatalf("a thread in a relative directory: %v", err)
 	}
-	a, err := c.Services().Threads.CreateThread(ctx, "A", dirA)
+	a, err := c.Services().Threads.CreateThread(ctx, "A", dirA, "")
 	if err != nil || a.WorkDir != dirA {
 		t.Fatalf("thread A = %+v, %v", a, err)
 	}
-	b, err := c.Services().Threads.CreateThread(ctx, "B", dirB)
+	b, err := c.Services().Threads.CreateThread(ctx, "B", dirB, "")
 	if err != nil {
 		t.Fatal(err)
 	}

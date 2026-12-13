@@ -31,6 +31,8 @@ type ThreadService struct {
 	barrier   func(context.Context, core.MemoryExclusion, string) error
 	// maxUploadBytes is the largest file the owner can send.
 	maxUploadBytes int64
+	// agents are the configured agents a thread can be opened with.
+	agents []string
 }
 
 // threadSubRunStore reads the tasks the runs of a thread delegated.
@@ -42,8 +44,8 @@ type threadSubRunStore interface {
 // the files and delegated tasks of its threads.
 // Deleting a thread forgets it through forgetter, then waits at barrier for
 // the executions that saw it to stop. The owner sends files of at most
-// maxUploadBytes.
-func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64) (*ThreadService, error) {
+// maxUploadBytes. A thread can be opened with one of agents.
+func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64, agents []string) (*ThreadService, error) {
 	if store == nil || files == nil || subRuns == nil || forgetter == nil || barrier == nil {
 		return nil, errors.New("thread service: store, files, sub-runs, forgetter and barrier are required")
 	}
@@ -57,6 +59,7 @@ func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns t
 		forgetter:      forgetter,
 		barrier:        barrier,
 		maxUploadBytes: maxUploadBytes,
+		agents:         slices.Clone(agents),
 	}, nil
 }
 
@@ -103,17 +106,19 @@ func (s *ThreadService) ListThreads(ctx context.Context, limit int) ([]Thread, e
 
 // CreateThread starts a thread whose commands run in workDir, an existing
 // absolute directory, or in the agent's own directory when workDir is empty.
-func (s *ThreadService) CreateThread(ctx context.Context, title, workDir string) (*Thread, error) {
-	create := s.store.CreateSession
+// Its turns run on agent, one of the configured agents, or on the kernel's
+// own runtime when agent is empty.
+func (s *ThreadService) CreateThread(ctx context.Context, title, workDir, agent string) (*Thread, error) {
+	if agent != "" && !slices.Contains(s.agents, agent) {
+		return nil, fmt.Errorf("%w: %q", core.ErrUnknownAgent, agent)
+	}
 	if workDir != "" {
 		if err := requireDirectory(workDir); err != nil {
 			return nil, err
 		}
-		create = func(ctx context.Context, sessionID, title string) (*core.SessionRecord, error) {
-			return s.store.CreateSessionInDir(ctx, sessionID, title, filepath.Clean(workDir))
-		}
+		workDir = filepath.Clean(workDir)
 	}
-	session, err := create(ctx, core.NewSessionID(), strings.TrimSpace(title))
+	session, err := s.store.CreateSessionInDir(ctx, core.NewSessionID(), strings.TrimSpace(title), workDir, agent)
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +234,7 @@ func (s *ThreadService) projectThread(record core.SessionRecord, latestRun *core
 		ID:        record.SessionID,
 		Title:     record.Title,
 		WorkDir:   record.WorkDir,
+		Agent:     record.Agent,
 		CreatedAt: record.CreatedAt,
 		UpdatedAt: record.UpdatedAt,
 		State:     "new",
@@ -702,7 +708,10 @@ type Thread struct {
 	Title string
 	// WorkDir is where the thread's commands run; empty for a thread that
 	// runs them in the agent's own directory.
-	WorkDir     string
+	WorkDir string
+	// Agent names the configured agent that runs the thread's turns; empty
+	// for the kernel's own runtime.
+	Agent       string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	LatestRunID string

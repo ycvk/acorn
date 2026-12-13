@@ -37,6 +37,7 @@ var kernelModule = Module{
 	Create: storeBootstrapTables + memorySchema + memorySourceTriggers + storeBootstrapIndexes + schemaModulesTable + fmt.Sprintf("\nPRAGMA user_version = %d;", schemaVersion),
 	Migrations: []func(context.Context, *sql.Tx) error{
 		addSessionWorkDir,
+		addSessionAgent,
 	},
 }
 
@@ -45,6 +46,17 @@ var kernelModule = Module{
 func addSessionWorkDir(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''`)
 	return err
+}
+
+// addSessionAgent records which agent runs each thread and the agent's
+// session for it; threads from before run on the kernel's own runtime.
+func addSessionAgent(ctx context.Context, tx *sql.Tx) error {
+	for _, column := range []string{"agent", "agent_session"} {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN `+column+` TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // openSchema brings a database from before schema modules to version 43

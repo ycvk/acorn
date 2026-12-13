@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -579,5 +580,40 @@ func TestCreateRunAndExplicitBindFailure(t *testing.T) {
 	}
 	if run == nil {
 		t.Fatal("expected run to exist after bind failure")
+	}
+}
+
+// A thread keeps the agent it was opened with; the session the agent opens
+// for it is recorded once its first turn has one, and only on such a thread.
+func TestSessionRecordsItsAgentAndTheAgentsSession(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	if _, err := store.CreateSessionInDir(ctx, "by_agent", "agent", t.TempDir(), "grok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSession(ctx, "by_kernel", "kernel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetSessionAgentSession(ctx, "by_agent", "sess_123"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.LoadSession(ctx, "by_agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Agent != "grok" || loaded.AgentSession != "sess_123" {
+		t.Fatalf("loaded agent %q session %q", loaded.Agent, loaded.AgentSession)
+	}
+	listed, err := store.ListSessions(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range listed {
+		if session.SessionID == "by_agent" && (session.Agent != "grok" || session.AgentSession != "sess_123") {
+			t.Fatalf("listed agent %q session %q", session.Agent, session.AgentSession)
+		}
+	}
+	if err := store.SetSessionAgentSession(ctx, "by_kernel", "sess_456"); !errors.Is(err, core.ErrSessionNotFound) {
+		t.Fatalf("recording an agent session on a kernel thread: %v", err)
 	}
 }
