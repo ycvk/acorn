@@ -1,0 +1,81 @@
+package core
+
+import (
+	"context"
+	"time"
+)
+
+// AgentTurn is one turn of a thread an agent runs: the owner's input, sent
+// to the agent's session for the thread in the thread's directory.
+type AgentTurn struct {
+	RunID     string
+	SessionID string
+	// Agent names the configured agent; AgentSession is its session for the
+	// thread, empty before the thread's first turn opens one.
+	Agent        string
+	AgentSession string
+	WorkDir      string
+	Input        string
+}
+
+// AgentPermission is a tool call an agent asks the owner to allow.
+type AgentPermission struct {
+	ToolCallID string
+	// Kind is the kind of tool, which is the step's tool name; Title is the
+	// agent's line for the call.
+	Kind      string
+	Title     string
+	Arguments string
+}
+
+// AgentAnswer is the owner's answer to a call an agent asks about.
+type AgentAnswer int
+
+const (
+	// AgentUnanswered is the answer of a turn that ended before the owner's.
+	AgentUnanswered AgentAnswer = iota
+	AgentAllowed
+	AgentRefused
+)
+
+// AgentTurnHooks are how a turn reports while it goes. Emit, Plan and
+// SessionOpened record; their errors end the turn. Ask waits for the owner's
+// answer, or for ctx to end.
+type AgentTurnHooks struct {
+	Emit          func(StreamItem) error
+	Plan          func(PlanUpdate) error
+	SessionOpened func(agentSession string) error
+	Ask           func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
+}
+
+// AgentRunner runs a thread's turn through the thread's agent and returns
+// when the turn ends. A turn ctx cancels returns the cause ctx was cancelled
+// with.
+type AgentRunner interface {
+	RunTurn(ctx context.Context, turn AgentTurn, hooks AgentTurnHooks) error
+}
+
+// PendingActionReader reads a pending action.
+type PendingActionReader interface {
+	LoadPendingAction(ctx context.Context, actionID string) (*PendingActionRecord, error)
+}
+
+// AwaitDecision reads the pending action every interval until the owner
+// decides it and returns it decided, or returns nil once ctx ends first.
+// Each read finishes even when ctx ends during it.
+func AwaitDecision(ctx context.Context, actions PendingActionReader, actionID string, interval time.Duration) (*PendingActionRecord, error) {
+	for {
+		action, err := actions.LoadPendingAction(context.WithoutCancel(ctx), actionID)
+		if err != nil {
+			return nil, err
+		}
+		if action.Status != PendingActionStatusPending {
+			return action, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil
+		case <-time.After(interval):
+		}
+	}
+}

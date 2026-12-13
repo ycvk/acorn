@@ -83,4 +83,7 @@ type RuntimeDeps struct {
 	Settings core.RunSettingsReader
 	// Extension is what the product adds to every run.
 	Extension Extension
+	// Agents runs the turns of threads opened with an agent; without it such
+	// threads cannot run.
+	Agents core.AgentRunner
 }

@@ -82,7 +82,7 @@ func New(cfg Config) (*Host, error) {
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	h.renderDial = dialer.DialContext
-	h.mcp = newMCPHost(dir, cfg.Supervisor, h.childEnv)
+	h.mcp = newMCPHost(dir, cfg.Supervisor, h.ChildEnv)
 	return h, nil
 }
 
@@ -130,9 +130,9 @@ func (h *Host) Exec(ctx context.Context, req ExecRequest) (ExecResult, error) {
 	return h.run(ctx, req, nil)
 }
 
-// childEnv is the environment of a process the host starts: the process's
+// ChildEnv is the environment of a process the host starts: the process's
 // own without the hidden variables, with extra added in name order.
-func (h *Host) childEnv(extra map[string]string) []string {
+func (h *Host) ChildEnv(extra map[string]string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
@@ -164,7 +164,7 @@ func shellCommand(ctx context.Context, command, dir string, env []string) *exec.
 func (h *Host) run(ctx context.Context, req ExecRequest, env map[string]string) (ExecResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutSeconds)*time.Second)
 	defer cancel()
-	cmd := shellCommand(ctx, req.Command, h.resolve(req.Dir), h.childEnv(env))
+	cmd := shellCommand(ctx, req.Command, h.resolve(req.Dir), h.ChildEnv(env))
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	stdout := newCappedBuffer(req.MaxOutputBytes / 2)
 	stderr := newCappedBuffer(req.MaxOutputBytes / 2)

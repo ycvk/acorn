@@ -123,7 +123,7 @@ func runEventData(kind string, payload map[string]any) (any, error) {
 		return ToolCallData{
 			ToolCallID: topLevelString(payload, "tool_call_id"),
 			ToolName:   topLevelString(payload, "tool_name"),
-			Summary:    toolCallSummary(topLevelString(payload, "arguments")),
+			Summary:    stepSummary(payload),
 			Error:      Clip(topLevelString(payload, "error"), toolCallErrorRunes),
 		}, nil
 	case core.EventSubRunUpdated:

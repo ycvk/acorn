@@ -82,6 +82,15 @@ const (
 // to do.
 var toolCallSummaryKeys = []string{"query", "url", "command", "path", "prefix", "title", "question", "objective", "feedback", "message", "content", "text", "name", "target", "id"}
 
+// stepSummary is the line a step shows: the one its call carries, as an
+// agent's calls do, or else one drawn from its arguments.
+func stepSummary(payload map[string]any) string {
+	if summary := topLevelString(payload, "summary"); summary != "" {
+		return Clip(CompactWhitespace(summary), toolCallSummaryRunes)
+	}
+	return toolCallSummary(topLevelString(payload, "arguments"))
+}
+
 // toolCallSummary is one line describing a tool call from its JSON
 // arguments, or empty when no telling field is present.
 func toolCallSummary(arguments string) string {

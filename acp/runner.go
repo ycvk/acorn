@@ -1,0 +1,282 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
+)
+
+const (
+	// cancelGrace is how long a cancelled turn waits for the agent to end it
+	// before the agent's processes are killed.
+	cancelGrace = 5 * time.Second
+	// exitGrace is how long an agent gets to exit once its input closes.
+	exitGrace = 10 * time.Second
+	// stderrTail is how much of an agent's standard error a failure quotes.
+	stderrTail = 2000
+)
+
+// Runner runs a thread's turns through the agent the thread was opened
+// with, one process per turn.
+type Runner struct {
+	agents []config.AgentConfig
+	env    func() []string
+}
+
+// NewRunner runs the configured agents with the environment env gives.
+func NewRunner(agents []config.AgentConfig, env func() []string) *Runner {
+	return &Runner{agents: agents, env: env}
+}
+
+var _ core.AgentRunner = (*Runner)(nil)
+
+// RunTurn starts the thread's agent in the thread's directory, opens the
+// thread's session or reattaches it, sends the input and reports what the
+// agent does until the turn ends. A turn ctx cancels asks the agent to stop
+// and returns ctx's cause; an agent that does not stop in time is killed.
+func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.AgentTurnHooks) error {
+	agent, ok := r.agent(turn.Agent)
+	if !ok {
+		return fmt.Errorf("%w: the thread runs on %q, which the config no longer names", core.ErrUnknownAgent, turn.Agent)
+	}
+	if turn.WorkDir == "" {
+		return errors.New("an agent's thread needs a working directory")
+	}
+	proc, err := start(ctx, agent, turn.WorkDir, r.env())
+	if err != nil {
+		return err
+	}
+	client := newTurnClient(turn.RunID, hooks)
+	conn := sdk.NewClientSideConnection(client, proc.stdin, proc.stdout)
+	result := make(chan error, 1)
+	go func() { result <- session(ctx, conn, client, agent.Name, turn, hooks) }()
+	var turnErr error
+	select {
+	case turnErr = <-result:
+	case <-ctx.Done():
+		if turnErr, err = stop(ctx, conn, client, proc, result); err != nil {
+			return err
+		}
+	}
+	exitErr := proc.close()
+	if err := client.finish(); err != nil {
+		return err
+	}
+	switch {
+	case ctx.Err() != nil:
+		return context.Cause(ctx)
+	case turnErr != nil:
+		return proc.explain(turnErr, exitErr)
+	}
+	return nil
+}
+
+// stop asks the agent to cancel the turn that ctx ended and waits for the
+// turn to end, killing the agent when the request fails or the turn goes on
+// past the grace. It returns how the turn ended, and err when the agent
+// cannot be killed.
+func stop(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, proc *process, result <-chan error) (turnErr, err error) {
+	if id := client.sessionID(); id != "" {
+		if err := conn.Cancel(context.WithoutCancel(ctx), sdk.CancelNotification{SessionId: id}); err != nil {
+			if err := proc.kill(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	select {
+	case turnErr := <-result:
+		return turnErr, nil
+	case <-time.After(cancelGrace):
+	}
+	if err := proc.kill(); err != nil {
+		return nil, err
+	}
+	return <-result, nil
+}
+
+func (r *Runner) agent(name string) (config.AgentConfig, bool) {
+	for _, agent := range r.agents {
+		if agent.Name == name {
+			return agent, true
+		}
+	}
+	return config.AgentConfig{}, false
+}
+
+// session speaks one turn's protocol: initialize, open or reattach the
+// session, prompt. When ctx ends during the prompt it asks the agent to
+// cancel and waits for the prompt to end.
+func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, name string, turn core.AgentTurn, hooks core.AgentTurnHooks) error {
+	info, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber})
+	if err != nil {
+		return explainRequest(name, "initialize", err)
+	}
+	if info.ProtocolVersion != sdk.ProtocolVersionNumber {
+		return fmt.Errorf("agent %s speaks ACP version %d; the kernel speaks %d", name, info.ProtocolVersion, sdk.ProtocolVersionNumber)
+	}
+	id := sdk.SessionId(turn.AgentSession)
+	servers := []sdk.McpServer{}
+	switch {
+	case id == "":
+		created, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: turn.WorkDir, McpServers: servers})
+		if err != nil {
+			return explainRequest(name, "session/new", err)
+		}
+		id = created.SessionId
+		if err := hooks.SessionOpened(string(id)); err != nil {
+			return err
+		}
+	case info.AgentCapabilities.SessionCapabilities.Resume != nil:
+		if _, err := conn.ResumeSession(ctx, sdk.ResumeSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers}); err != nil {
+			return explainRequest(name, "session/resume", err)
+		}
+	case info.AgentCapabilities.LoadSession:
+		client.replay(true)
+		_, err := conn.LoadSession(ctx, sdk.LoadSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
+		client.replay(false)
+		if err != nil {
+			return explainRequest(name, "session/load", err)
+		}
+	default:
+		return fmt.Errorf("agent %s can neither resume nor load the thread's session", name)
+	}
+
+	client.opened(id)
+	// The prompt goes on when ctx ends: RunTurn asks the agent to cancel, and
+	// the agent ends the prompt as cancelled.
+	resp, err := conn.Prompt(context.WithoutCancel(ctx), sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(turn.Input)}})
+	if err != nil {
+		return explainRequest(name, "session/prompt", err)
+	}
+	switch resp.StopReason {
+	case sdk.StopReasonEndTurn:
+		return nil
+	case sdk.StopReasonCancelled:
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		return fmt.Errorf("agent %s cancelled the turn", name)
+	default:
+		return fmt.Errorf("agent %s stopped the turn: %s", name, resp.StopReason)
+	}
+}
+
+// explainRequest names the request an agent failed and says what to do when
+// the agent needs its owner to sign in.
+func explainRequest(name, method string, err error) error {
+	var reqErr *sdk.RequestError
+	if errors.As(err, &reqErr) && reqErr.Code == sdk.NewAuthRequired(nil).Code {
+		return fmt.Errorf("agent %s needs a login: run its command line in a terminal and sign in, then send the message again", name)
+	}
+	return fmt.Errorf("agent %s failed %s: %w", name, method, err)
+}
+
+// process is one turn's agent process, in a process group of its own so
+// that killing it ends what it started.
+type process struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	stderr *tailBuffer
+	exited chan error
+}
+
+// start starts the agent; ctx ending does not end it, as the turn asks the
+// agent to stop first.
+func start(ctx context.Context, agent config.AgentConfig, dir string, env []string) (*process, error) {
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), agent.Command[0], agent.Command[1:]...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stderr := &tailBuffer{limit: stderrTail}
+	cmd.Stderr = stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start agent %s: %w", agent.Name, err)
+	}
+	p := &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, exited: make(chan error, 1)}
+	go func() { p.exited <- cmd.Wait() }()
+	return p, nil
+}
+
+// kill ends the agent's process group; a group already gone is ended.
+func (p *process) kill() error {
+	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("kill the agent's processes: %w", err)
+	}
+	return nil
+}
+
+// close closes the agent's input and waits for it to exit, killing it when
+// it does not; it returns how the process ended.
+func (p *process) close() error {
+	if err := p.stdin.Close(); err != nil {
+		return err
+	}
+	select {
+	case err := <-p.exited:
+		return err
+	case <-time.After(exitGrace):
+		if err := p.kill(); err != nil {
+			return err
+		}
+		return <-p.exited
+	}
+}
+
+// explain adds to a failed turn how the agent's process ended and the last
+// of what it wrote to standard error.
+func (p *process) explain(turnErr, exitErr error) error {
+	var notes []string
+	if exitErr != nil {
+		notes = append(notes, "the agent exited: "+exitErr.Error())
+	}
+	if tail := strings.TrimSpace(p.stderr.String()); tail != "" {
+		notes = append(notes, "its last output:\n"+tail)
+	}
+	if len(notes) == 0 {
+		return turnErr
+	}
+	return fmt.Errorf("%w; %s", turnErr, strings.Join(notes, "; "))
+}
+
+// tailBuffer keeps the last limit bytes written to it.
+type tailBuffer struct {
+	mu    sync.Mutex
+	limit int
+	buf   []byte
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if extra := len(b.buf) - b.limit; extra > 0 {
+		b.buf = b.buf[extra:]
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}

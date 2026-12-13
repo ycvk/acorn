@@ -39,9 +39,6 @@ func NewExecutorWithRunRuntimeAndController(store core.SessionStore, runRuntime 
 	if controller == nil {
 		return nil, errors.New("run controller is required")
 	}
-	if err := runRuntime.deps.Config.ValidateExecutionReady(); err != nil {
-		return nil, fmt.Errorf("%w: %w", core.ErrExecutionNotReady, err)
-	}
 	exec := &Executor{
 		store:      store,
 		subRuns:    runRuntime.deps.Store,
@@ -49,6 +46,24 @@ func NewExecutorWithRunRuntimeAndController(store core.SessionStore, runRuntime 
 		controller: controller,
 	}
 	return exec, nil
+}
+
+// ready reports why the kernel's own runtime cannot run, such as a config
+// with no model enabled; threads opened with an agent run without it.
+func (e *Executor) ready() error {
+	if err := e.runRuntime.deps.Config.ValidateExecutionReady(); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrExecutionNotReady, err)
+	}
+	return nil
+}
+
+// threadOf is the thread a run belongs to, or nil for a run that starts a
+// thread of its own.
+func (e *Executor) threadOf(ctx context.Context, sessionID string) (*core.SessionRecord, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, nil
+	}
+	return e.store.LoadSession(ctx, sessionID)
 }
 
 func resolveRunID(req core.ExecuteRequest) string {
@@ -76,6 +91,16 @@ func (e *Executor) prepareExecuteRequest(ctx context.Context, req core.ExecuteRe
 // refused while Acorn stops leaves no trace. A run the store created keeps
 // its record running, and the next start fails it.
 func (e *Executor) ExecuteMessages(ctx context.Context, req core.ExecuteRequest, sink core.StreamSink) (*Result, error) {
+	thread, err := e.threadOf(ctx, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	byAgent := thread != nil && thread.Agent != ""
+	if !byAgent {
+		if err := e.ready(); err != nil {
+			return nil, err
+		}
+	}
 	runID := resolveRunID(req)
 	runCtxBase, cleanup, err := e.newManagedRunContext(ctx, runID)
 	if err != nil {
@@ -100,6 +125,9 @@ func (e *Executor) ExecuteMessages(ctx context.Context, req core.ExecuteRequest,
 	}
 	if err := e.emitRunStarted(ctx, runID, req.Input, sink); err != nil {
 		return nil, err
+	}
+	if byAgent {
+		return e.executeAgentTurn(ctx, runCtxBase, runID, *thread, req.Input, sink)
 	}
 	runCtxBase = e.runRuntime.deps.Extension.scope(runCtxBase, runID, req.Autonomous)
 	active, err := e.runRuntime.New(runCtxBase, RunnerBuildRequest{
@@ -167,6 +195,9 @@ func buildExecutionContext(runCtxBase context.Context, runID, sessionID string) 
 // ResumeWithTargets registers the run before it claims it, so a resume
 // refused while Acorn stops leaves the run interrupted for the next start.
 func (e *Executor) ResumeWithTargets(ctx context.Context, runID string, targets map[string]any, sink core.StreamSink) (*Result, error) {
+	if err := e.ready(); err != nil {
+		return nil, err
+	}
 	run, err := e.store.LoadRun(ctx, runID)
 	if err != nil {
 		return nil, err

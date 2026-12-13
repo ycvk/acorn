@@ -112,6 +112,9 @@ func (s *ThreadService) CreateThread(ctx context.Context, title, workDir, agent 
 	if agent != "" && !slices.Contains(s.agents, agent) {
 		return nil, fmt.Errorf("%w: %q", core.ErrUnknownAgent, agent)
 	}
+	if agent != "" && workDir == "" {
+		return nil, fmt.Errorf("%w: a thread run by an agent needs a working directory", ErrInvalidRequest)
+	}
 	if workDir != "" {
 		if err := requireDirectory(workDir); err != nil {
 			return nil, err
