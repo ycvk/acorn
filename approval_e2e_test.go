@@ -79,6 +79,9 @@ func TestDecidedRunResumesFromSweepAndShowsRunning(t *testing.T) {
 	if err := second.ContinueRuns(ctx); err != nil {
 		t.Fatalf("resume ready runs: %v", err)
 	}
+	// A resume that fails ends the run without calling the model; waiting
+	// for the run first says how it ended.
+	waitRun(t, second, runID, "running")
 	waitRequests(t, model, 2)
 	run, err := second.Services().Runs.GetRun(ctx, runID)
 	if err != nil {
