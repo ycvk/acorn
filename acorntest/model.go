@@ -1,6 +1,7 @@
 // Package acorntest has what end-to-end tests of the kernel, and of products
-// built on it, share: a scripted model, a config that points at it, git
-// repositories and waits on runs. It imports the kernel's packages only.
+// built on it, share: a scripted model, a scripted ACP agent, a config that
+// points at them, git repositories and waits on runs. It imports the
+// kernel's packages only.
 package acorntest
 
 import (
