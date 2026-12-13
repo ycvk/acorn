@@ -1,0 +1,96 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/ycvk/acorn/core"
+)
+
+// Catalog holds normalized tool specs with unique names, sorted by name.
+type Catalog struct {
+	specs []core.ToolSpec
+}
+
+func NewCatalog(ctx context.Context, specs []core.ToolSpec) (*Catalog, error) {
+	normalized := make([]core.ToolSpec, 0, len(specs))
+	byName := make(map[string]core.ToolSpec, len(specs))
+	for _, spec := range specs {
+		current, err := normalizeSpec(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := byName[current.Name]; exists {
+			return nil, fmt.Errorf("duplicate capability name %q", current.Name)
+		}
+		normalized = append(normalized, current)
+		byName[current.Name] = current
+	}
+	sort.SliceStable(normalized, func(i, j int) bool {
+		return normalized[i].Name < normalized[j].Name
+	})
+	return &Catalog{specs: normalized}, nil
+}
+
+func (c *Catalog) Specs() []core.ToolSpec {
+	if c == nil || len(c.specs) == 0 {
+		return nil
+	}
+	out := make([]core.ToolSpec, len(c.specs))
+	copy(out, c.specs)
+	return out
+}
+
+func (c *Catalog) EnabledSpecs() []core.ToolSpec {
+	if c == nil || len(c.specs) == 0 {
+		return nil
+	}
+	out := make([]core.ToolSpec, 0, len(c.specs))
+	for _, spec := range c.specs {
+		if !spec.Enabled() {
+			continue
+		}
+		out = append(out, spec)
+	}
+	return out
+}
+
+func normalizeSpec(ctx context.Context, spec core.ToolSpec) (core.ToolSpec, error) {
+	spec.Name = strings.TrimSpace(spec.Name)
+	spec.Source = strings.TrimSpace(spec.Source)
+	if spec.Health.State == "" {
+		if spec.Tool != nil {
+			spec.Health = core.ToolHealth{State: core.HealthStateHealthy}
+		} else {
+			spec.Health = core.ToolHealth{State: core.HealthStateDisabled, Reason: "tool implementation missing"}
+		}
+	}
+	if spec.Tool != nil {
+		info, err := spec.Tool.Info(ctx)
+		if err != nil {
+			return core.ToolSpec{}, fmt.Errorf("read tool info for %q: %w", spec.Source, err)
+		}
+		if info == nil {
+			return core.ToolSpec{}, fmt.Errorf("tool info for %q is nil", spec.Source)
+		}
+		actualName := strings.TrimSpace(info.Name)
+		if spec.Name == "" {
+			spec.Name = actualName
+		} else if actualName != "" && actualName != spec.Name {
+			return core.ToolSpec{}, fmt.Errorf("tool spec name %q does not match tool info %q", spec.Name, actualName)
+		}
+	}
+	if spec.Name == "" {
+		return core.ToolSpec{}, fmt.Errorf("tool spec from %s has empty name", spec.Source)
+	}
+	spec.ToolContract = spec.ToolContract.Normalized()
+	if err := spec.Validate(); err != nil {
+		return core.ToolSpec{}, err
+	}
+	if spec.Enabled() && spec.Tool == nil {
+		return core.ToolSpec{}, fmt.Errorf("enabled tool spec %q is missing tool implementation", spec.Name)
+	}
+	return spec, nil
+}

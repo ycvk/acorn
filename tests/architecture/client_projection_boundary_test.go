@@ -8,21 +8,17 @@ import (
 	"testing"
 )
 
-// clientProjectionBoundaryFiles are the /v1 client-facing projection and DTO
-// files in internal/api. They must not import internal/runtime —
-// runtime-owned types must not leak into the client wire contract.
+// clientProjectionBoundaryFiles are the kernel's client-facing projection
+// and DTO files. They must not import the runtime —
+// runtime-owned types must not leak into what interfaces are given.
 var clientProjectionBoundaryFiles = []string{
-	"internal/api/projection.go",
-	"internal/api/run_events.go",
-	"internal/api/projection_helpers.go",
-	"internal/api/event_service.go",
-	"internal/api/thread_service.go",
-	"internal/api/dto_run.go",
-	"internal/api/dto_pending.go",
-	"internal/api/dto_system.go",
-	"internal/api/dto_skills.go",
-	"internal/api/converter.go",
-	"internal/api/server.go",
+	"api/projection.go",
+	"api/run_events.go",
+	"api/projection_helpers.go",
+	"api/event_service.go",
+	"api/thread_service.go",
+	"api/dto_skills.go",
+	"api/services.go",
 }
 
 func TestClientProjectionBoundaryDoesNotImportRuntimeTypes(t *testing.T) {
@@ -36,7 +32,7 @@ func TestClientProjectionBoundaryDoesNotImportRuntimeTypes(t *testing.T) {
 		}
 		for _, item := range file.Imports {
 			importPath := strings.Trim(item.Path.Value, `"`)
-			if importPath == "github.com/ycvk/acorn/internal/runtime" {
+			if importPath == "github.com/ycvk/acorn/runtime" {
 				offenders = append(offenders, rel+" imports "+importPath)
 			}
 		}

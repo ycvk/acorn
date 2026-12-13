@@ -1,52 +1,15 @@
-CONFIG ?= configs/acorn.local.yaml
-BINARY ?= ./bin/acorn
-VERSION ?= $(shell git describe --tags --dirty --always 2>/dev/null || echo dev)
-RELEASE_GOOS ?= linux
-RELEASE_GOARCH ?= amd64
-DIST_DIR ?= ./dist
 GO_PACKAGES := $(shell go list ./...)
 
 GOLANGCI_LINT := $(shell which golangci-lint 2>/dev/null)
 GOIMPORTS := $(shell which goimports 2>/dev/null)
 
-.PHONY: help build release release-linux-amd64 release-linux-arm64 doctor serve generate generate-web test test-architecture vet lint format format-check
+.PHONY: help test test-architecture vet lint format format-check
 
 help:
-	@echo "make build         # build ./bin/acorn"
-	@echo "make release       # build release tarball in ./dist"
-	@echo "make release-linux-amd64 # build linux/amd64 release tarball"
-	@echo "make release-linux-arm64 # build linux/arm64 release tarball"
-	@echo "make doctor        # run doctor with $(CONFIG)"
-	@echo "make serve         # run remote API with $(CONFIG)"
-	@echo "make generate      # regenerate checked-in generated code"
 	@echo "make test          # go test ./..."
 	@echo "make vet           # go vet ./..."
 	@echo "make lint          # run golangci-lint"
 	@echo "make format        # auto-fix: goimports"
-
-build:
-	@mkdir -p ./bin
-	go build -o $(BINARY) ./cmd/acorn
-
-release:
-	VERSION="$(VERSION)" RELEASE_GOOS="$(RELEASE_GOOS)" RELEASE_GOARCH="$(RELEASE_GOARCH)" DIST_DIR="$(DIST_DIR)" sh scripts/build-release.sh
-
-release-linux-amd64:
-	$(MAKE) release RELEASE_GOOS=linux RELEASE_GOARCH=amd64
-
-release-linux-arm64:
-	$(MAKE) release RELEASE_GOOS=linux RELEASE_GOARCH=arm64
-
-doctor: build
-	$(BINARY) doctor -c $(CONFIG)
-
-serve: build
-	$(BINARY) serve -c $(CONFIG)
-
-generate: generate-web
-
-generate-web:
-	go generate ./internal/api
 
 test:
 	go test $(GO_PACKAGES)
@@ -67,12 +30,12 @@ format:
 ifndef GOIMPORTS
 	$(error goimports not found — install: go install golang.org/x/tools/cmd/goimports@latest)
 endif
-	gofmt -w ./cmd ./internal ./tests
-	goimports -w ./cmd ./internal ./tests
+	gofmt -w .
+	goimports -w .
 
 format-check:
-	@[ -z "$$(gofmt -l ./cmd ./internal ./tests)" ] || (gofmt -l ./cmd ./internal ./tests && false)
+	@[ -z "$$(gofmt -l .)" ] || (gofmt -l . && false)
 ifndef GOIMPORTS
 	$(error goimports not found — install: go install golang.org/x/tools/cmd/goimports@latest)
 endif
-	@[ -z "$$(goimports -l ./cmd ./internal ./tests)" ] || (goimports -l ./cmd ./internal ./tests && false)
+	@[ -z "$$(goimports -l .)" ] || (goimports -l . && false)

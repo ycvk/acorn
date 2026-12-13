@@ -15,7 +15,7 @@ ADR 记录 Acorn 架构方向级决策的"为什么"。current-state 架构真�
 | [0009](0009-background-work-on-concerns.md) | 后台把关切推进到成品 | Accepted | 2026-10-17 |
 | [0010](0010-package-tools-and-triggers.md) | 技能包带上工具与触发器 | Accepted | 2026-10-17 |
 | [0011](0011-views-in-replies.md) | 回复里的界面 | Accepted | 2026-10-21 |
-| [0012](0012-live-updates-for-runs.md) | 进行中的 run 在 App 外可见 | Accepted | 2026-10-21 |
+| [0012](0012-live-updates-for-runs.md) | 进行中的 run 在 App 外可见 | Superseded by 0021 | 2026-10-21 |
 | [0013](0013-news-desk.md) | 新闻编辑部：收集、整理与早安卡精选 | Proposed | 2026-10-22 |
 | [0014](0014-owner-settings-in-app.md) | owner 的设置存进 SQLite，在 App 里修改 | Proposed | 2026-10-22 |
 | [0015](0015-briefing-news-reactions.md) | owner 对早安卡新闻的反馈 | Proposed | 2026-10-24 |
@@ -23,6 +23,7 @@ ADR 记录 Acorn 架构方向级决策的"为什么"。current-state 架构真�
 | [0017](0017-delegation-to-sub-runs.md) | agent 把一部分工作交给自己的子 run | Proposed | 2026-11-03 |
 | [0018](0018-briefing-pieces.md) | 早安卡把今日关注的事讲透 | Proposed | 2026-11-10 |
 | [0019](0019-watched-questions.md) | Acorn 自己留意 owner 问过、答案会变的事 | Proposed | 2026-11-14 |
+| [0021](0021-oak-desktop-and-acorn-kernel.md) | Oak：桌面上的编码线程，Acorn 收为它的内核 | Proposed | 2026-12-12 |
 
 ## Status 约定
 

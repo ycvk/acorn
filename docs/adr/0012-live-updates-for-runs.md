@@ -1,7 +1,7 @@
 ---
 adr: 0012
 title: 进行中的 run 在 App 外可见
-status: Accepted
+status: Superseded
 date: 2026-10-21
 supersedes: []
 ---
