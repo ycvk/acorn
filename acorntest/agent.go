@@ -68,7 +68,8 @@ type AgentTool struct {
 	Output string `json:"output,omitempty"`
 	Fail   bool   `json:"fail,omitempty"`
 	// Ask asks the client's permission first; a refusal fails the call
-	// without carrying it out, and a cancelled answer stops the turn.
+	// without carrying it out, and a cancelled answer, or a cancel of the
+	// turn while it asks, stops the turn.
 	Ask bool `json:"ask,omitempty"`
 	// Write is a file the call writes in the working directory, with Output
 	// as its content.
@@ -190,7 +191,7 @@ func serveAgent(scriptPath string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	agent := &scriptedAgent{dir: filepath.Dir(scriptPath), cancels: map[sdk.SessionId]chan struct{}{}}
+	agent := &scriptedAgent{dir: filepath.Dir(scriptPath)}
 	if err := json.Unmarshal(body, &agent.script); err != nil {
 		return err
 	}
@@ -204,8 +205,7 @@ type scriptedAgent struct {
 	dir    string
 	conn   *sdk.AgentSideConnection
 
-	mu      sync.Mutex
-	cancels map[sdk.SessionId]chan struct{}
+	mu sync.Mutex
 }
 
 var _ sdk.AgentLoader = (*scriptedAgent)(nil)
@@ -309,12 +309,7 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 	if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
 		return sdk.PromptResponse{}, err
 	}
-	cancelled := make(chan struct{})
-	a.mu.Lock()
-	a.cancels[p.SessionId] = cancelled
-	a.mu.Unlock()
-
-	play := &turnPlayer{agent: a, session: p.SessionId, cancelled: cancelled}
+	play := &turnPlayer{agent: a, session: p.SessionId}
 	noise := []sdk.SessionUpdate{
 		{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: []sdk.AvailableCommand{{Name: "compact", Description: "Compact the conversation"}}}},
 		{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{Title: sdk.PatchSet("scripted")}},
@@ -340,14 +335,9 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 	return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
 }
 
+// Cancel logs the cancel; the connection itself ends the context of the
+// session's prompt.
 func (a *scriptedAgent) Cancel(_ context.Context, p sdk.CancelNotification) error {
-	a.mu.Lock()
-	cancelled := a.cancels[p.SessionId]
-	delete(a.cancels, p.SessionId)
-	a.mu.Unlock()
-	if cancelled != nil {
-		close(cancelled)
-	}
 	return a.log(AgentLogEntry{Method: "session/cancel", Session: string(p.SessionId)})
 }
 
@@ -381,9 +371,8 @@ func (*scriptedAgent) SetSessionMode(context.Context, sdk.SetSessionModeRequest)
 
 // turnPlayer plays the steps of one turn.
 type turnPlayer struct {
-	agent     *scriptedAgent
-	session   sdk.SessionId
-	cancelled chan struct{}
+	agent   *scriptedAgent
+	session sdk.SessionId
 }
 
 func (p *turnPlayer) send(ctx context.Context, update sdk.SessionUpdate) error {
@@ -407,12 +396,8 @@ func (p *turnPlayer) step(ctx context.Context, step AgentStep) (sdk.StopReason, 
 	case step.Tool != nil:
 		return p.tool(ctx, *step.Tool)
 	case step.WaitCancel:
-		select {
-		case <-p.cancelled:
-			return sdk.StopReasonCancelled, nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
+		<-ctx.Done()
+		return sdk.StopReasonCancelled, nil
 	case step.Exit:
 		fmt.Fprintln(os.Stderr, "the scripted agent exits in the middle of its turn")
 		os.Exit(3)
@@ -492,10 +477,10 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		},
 		Options: options,
 	})
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		return "", err
 	}
-	if answer.Outcome.Selected == nil {
+	if err != nil || answer.Outcome.Selected == nil {
 		return "", p.agent.log(AgentLogEntry{Method: "permission", Session: string(p.session), Text: "cancelled"})
 	}
 	for _, option := range options {

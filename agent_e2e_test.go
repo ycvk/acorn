@@ -391,3 +391,155 @@ func countKind(events []core.EventRecord, kind string) int {
 func eventText(event core.EventRecord) string {
 	return fmt.Sprintf("%s %v", event.Kind, event.Payload)
 }
+
+// The owner stops an agent's turn while the agent works or while it waits
+// for the owner: the agent is asked to cancel, the run ends stopped, and
+// the approval it waited for is declined.
+func TestOwnerStopsTheAgentsTurn(t *testing.T) {
+	for name, step := range map[string]acorntest.AgentStep{
+		"while it works": {WaitCancel: true},
+		"while it asks":  {Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "On it."}, step}}}})
+			k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
+			defer closeKernel(t, k)
+			ctx := context.Background()
+			thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := sendOwner(t, k, thread.ID, "Go")
+			var action api.PendingActionSummary
+			if step.Tool != nil {
+				action = waitPendingAction(t, k, run.ID)
+			} else {
+				waitFor(t, "the agent to get the prompt", func() bool { return len(agent.Logged(t, "session/prompt")) == 1 })
+			}
+			if err := k.Services().Runs.InterruptRun(ctx, run.ID); err != nil {
+				t.Fatal(err)
+			}
+			if failure := waitFailed(t, k, run.ID); failure != core.ErrRunStopped.Error() {
+				t.Fatalf("the stopped run failed with %q", failure)
+			}
+			stopped, err := k.Services().Threads.GetThread(ctx, thread.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stopped.State != "stopped" {
+				t.Fatalf("thread state = %s", stopped.State)
+			}
+			if cancels := agent.Logged(t, "session/cancel"); len(cancels) != 1 {
+				t.Fatalf("cancels = %+v", cancels)
+			}
+			if step.Tool == nil {
+				return
+			}
+			if answers := agent.Logged(t, "permission"); len(answers) != 1 || answers[0].Text != "cancelled" {
+				t.Fatalf("permission answers = %+v", answers)
+			}
+			declined, err := k.store.LoadPendingAction(ctx, action.ActionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if declined.Status != core.PendingActionStatusRejected {
+				t.Fatalf("the approval the stopped turn waited for is %s", declined.Status)
+			}
+		})
+	}
+}
+
+// A message the owner sends while the agent's turn goes on waits, and
+// becomes the next turn once this one ends.
+func TestAgentTakesQueuedMessagesAsTheNextTurn(t *testing.T) {
+	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+		{Steps: []acorntest.AgentStep{{Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}}, {Say: "First done."}}},
+		{Steps: []acorntest.AgentStep{{Say: "Second done."}}},
+	}})
+	k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := sendOwner(t, k, thread.ID, "first")
+	action := waitPendingAction(t, k, first.ID)
+	sent, err := k.Services().Runs.SendMessage(ctx, thread.ID, "second", nil, core.NewActionID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.Queued == nil || sent.Run.ID != first.ID {
+		t.Fatalf("the second message went to %+v", sent)
+	}
+	decide(t, k, action.ActionID, "accept")
+	waitRun(t, k, first.ID, "completed")
+	var next string
+	waitFor(t, "the next run", func() bool {
+		latest, err := k.Services().Threads.GetThread(ctx, thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next = latest.LatestRunID
+		return next != first.ID
+	})
+	waitRun(t, k, next, "completed")
+	prompts := agent.Logged(t, "session/prompt")
+	if len(prompts) != 2 || prompts[0].Text != "first" || prompts[1].Text != "second" {
+		t.Fatalf("prompts = %+v", prompts)
+	}
+}
+
+// When the kernel stops in the middle of an agent's turn, the turn ends
+// with it and what it waited on is declined; on the next start a new run
+// in the same thread goes on in the same session.
+func TestAgentThreadGoesOnAfterARestart(t *testing.T) {
+	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+		{Steps: []acorntest.AgentStep{{Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}}}},
+		{Steps: []acorntest.AgentStep{{Say: "Picked it up again."}}},
+	}})
+	cfg := serveModel(t, acorntest.NewModel(), agent.Config("fake"))
+	ctx := context.Background()
+	first := openKernel(t, cfg, core.ApprovalRules{})
+	thread, err := first.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := sendOwner(t, first, thread.ID, "Write the notes")
+	action := waitPendingAction(t, first, cut.ID)
+	closeKernel(t, first)
+
+	second := openKernel(t, cfg, core.ApprovalRules{})
+	defer closeKernel(t, second)
+	if failure := waitFailed(t, second, cut.ID); failure != core.ErrShuttingDown.Error() {
+		t.Fatalf("the cut run failed with %q", failure)
+	}
+	declined, err := second.store.LoadPendingAction(ctx, action.ActionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if declined.Status != core.PendingActionStatusRejected {
+		t.Fatalf("the cut run's approval is %s", declined.Status)
+	}
+	if err := second.Services().Runs.ResumeCutRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var resumed string
+	waitFor(t, "the run that goes on", func() bool {
+		latest, err := second.Services().Threads.GetThread(ctx, thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resumed = latest.LatestRunID
+		return resumed != cut.ID
+	})
+	waitRun(t, second, resumed, "completed")
+	created := agent.Logged(t, "session/new")
+	reattached := agent.Logged(t, "session/resume")
+	if len(created) != 1 || len(reattached) != 1 || reattached[0].Session != created[0].Session {
+		t.Fatalf("sessions: new %+v, resumed %+v", created, reattached)
+	}
+	if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 2 || !strings.HasPrefix(prompts[1].Text, "[resume]") {
+		t.Fatalf("prompts = %+v", prompts)
+	}
+}
