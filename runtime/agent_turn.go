@@ -83,6 +83,7 @@ func (e *Executor) askOwner(ctx, askCtx context.Context, runID string, permissio
 		"summary":   permission.Title,
 		"tool_name": permission.Kind,
 		"arguments": permission.Arguments,
+		"diffs":     permission.Diffs,
 	})
 	if err != nil {
 		return core.AgentUnanswered, fmt.Errorf("marshal tool approval payload: %w", err)

@@ -26,6 +26,17 @@ type AgentPermission struct {
 	Kind      string
 	Title     string
 	Arguments string
+	// Diffs are the changes the call would make to files, as the agent
+	// shows them.
+	Diffs []AgentDiff
+}
+
+// AgentDiff is a change an agent's call makes to a file: its text before,
+// empty for a new file, and after.
+type AgentDiff struct {
+	Path string `json:"path"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
 }
 
 // AgentAnswer is the owner's answer to a call an agent asks about.

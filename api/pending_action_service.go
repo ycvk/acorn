@@ -79,6 +79,8 @@ type PendingActionDetail struct {
 	// cannot hold it, such as what a skill_write or skill_import changes in
 	// the stored skills and the skill it would store.
 	ToolDetail string
+	// Diffs are the changes to files a call an agent asks about would make.
+	Diffs []core.AgentDiff
 }
 
 type PendingActionDecisionInput struct {
@@ -119,12 +121,21 @@ func (s *PendingActionService) Get(ctx context.Context, actionID string) (*Pendi
 	if err != nil {
 		return nil, err
 	}
+	var changes struct {
+		Diffs []core.AgentDiff `json:"diffs"`
+	}
+	if raw := strings.TrimSpace(record.PayloadJSON); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &changes); err != nil {
+			return nil, fmt.Errorf("%w: pending action %s diffs: %w", ErrClientProjectionFailed, actionID, err)
+		}
+	}
 	return &PendingActionDetail{
 		PendingActionSummary: summary,
 		Payload:              payload,
 		Reason:               record.Reason,
 		Rule:                 topLevelString(payload, "rule"),
 		ToolDetail:           detail,
+		Diffs:                changes.Diffs,
 	}, nil
 }
 

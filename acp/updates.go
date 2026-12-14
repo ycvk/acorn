@@ -265,7 +265,7 @@ func (c *turnClient) RequestPermission(ctx context.Context, p sdk.RequestPermiss
 		c.err = c.startStep(p.ToolCall.ToolCallId, call)
 	}
 	err := c.err
-	permission := core.AgentPermission{ToolCallID: string(p.ToolCall.ToolCallId), Kind: call.toolName(), Title: call.title, Arguments: string(call.input)}
+	permission := core.AgentPermission{ToolCallID: string(p.ToolCall.ToolCallId), Kind: call.toolName(), Title: call.title, Arguments: string(call.input), Diffs: call.diffs()}
 	c.mu.Unlock()
 	if err != nil {
 		return sdk.RequestPermissionResponse{}, err
@@ -326,6 +326,22 @@ func (call *toolCall) text() string {
 		return string(call.output)
 	}
 	return ""
+}
+
+// diffs are the file changes the call shows.
+func (call *toolCall) diffs() []core.AgentDiff {
+	var diffs []core.AgentDiff
+	for _, item := range call.content {
+		if item.Diff == nil {
+			continue
+		}
+		diff := core.AgentDiff{Path: item.Diff.Path, New: item.Diff.NewText}
+		if item.Diff.OldText != nil {
+			diff.Old = *item.Diff.OldText
+		}
+		diffs = append(diffs, diff)
+	}
+	return diffs
 }
 
 // planUpdate is the agent's plan as the kernel records plans.
