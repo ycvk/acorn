@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/store"
@@ -79,6 +81,12 @@ func (f storeForgetter) ForgetThreadForOwner(ctx context.Context, threadID, titl
 		return core.MemoryForgotten{}, err
 	}
 	return forgotten, nil
+}
+
+// TestMain lets the test binary play the scripted ACP agent the tests start.
+func TestMain(m *testing.M) {
+	acorntest.ServeAgentIfAsked()
+	os.Exit(m.Run())
 }
 
 func loadConfig(t *testing.T, path string) *config.Config {

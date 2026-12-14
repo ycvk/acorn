@@ -59,7 +59,7 @@ func (h *ElicitationHandler) getActiveRunID() string {
 //     and has no form to fill them in.
 //  3. Create a PendingAction with Kind="elicitation" in the store and emit an
 //     elicitation.pending event.
-//  4. Poll the store every 500ms until the action is decided.
+//  4. Read the action every 500ms until it is decided.
 //  5. Past the timeout, or when the call's context ends, decline the action
 //     in the store and emit elicitation.decided; a decision the owner made
 //     emitted its own.
@@ -118,30 +118,23 @@ func requestedFields(params *mcp.ElicitParams) ([]string, error) {
 	return slices.Sorted(maps.Keys(schema.Properties)), nil
 }
 
-// waitForDecision polls the store until the owner decides the action. Past
-// the timeout, or when ctx ends, it declines the action itself, unless the
+// waitForDecision waits for the owner to decide the action. Past the
+// timeout, or when ctx ends, it declines the action itself, unless the
 // owner's decision came first.
 func (h *ElicitationHandler) waitForDecision(ctx context.Context, runID, actionID string, params *mcp.ElicitParams, timeout time.Duration) (*mcp.ElicitResult, error) {
-	deadline := time.Now().Add(timeout)
-	pollInterval := 500 * time.Millisecond
-
-	for {
-		action, err := h.store.LoadPendingAction(ctx, actionID)
-		if err != nil {
-			return nil, fmt.Errorf("load elicitation pending action %s: %w", actionID, err)
-		}
-		if action.Status != core.PendingActionStatusPending {
-			return pendingActionStatusToElicitResult(action.Status), nil
-		}
-		if time.Now().After(deadline) {
-			slog.Info("elicitation handler: timed out waiting for operator decision, auto-declining", "action_id", actionID)
-			return h.decline(ctx, runID, actionID, params, "timeout")
-		}
-		select {
-		case <-ctx.Done():
-			return h.decline(context.WithoutCancel(ctx), runID, actionID, params, "the call ended")
-		case <-time.After(pollInterval):
-		}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	action, err := core.AwaitDecision(waitCtx, h.store, actionID, 500*time.Millisecond)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("load elicitation pending action %s: %w", actionID, err)
+	case action != nil:
+		return pendingActionStatusToElicitResult(action.Status), nil
+	case ctx.Err() != nil:
+		return h.decline(context.WithoutCancel(ctx), runID, actionID, params, "the call ended")
+	default:
+		slog.Info("elicitation handler: timed out waiting for operator decision, auto-declining", "action_id", actionID)
+		return h.decline(ctx, runID, actionID, params, "timeout")
 	}
 }
 

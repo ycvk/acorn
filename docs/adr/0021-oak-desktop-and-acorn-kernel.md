@@ -94,7 +94,7 @@ S1 到 S3 都在 Acorn 仓库里做。这段时间内核和产品会一起大改
 - Windows 与 Linux。
 - 签名、公证与自动更新。
 - 云端机器、远程访问、手机端。
-- 驱动 Claude Code、Codex 这类外部 agent。
+- 驱动 Claude Code、Codex 这类外部 agent。（已由 Oak 仓库的 ADR 0022 取代：线程可以交给经 ACP 说话的外部 agent 执行。）
 - 多用户。
 
 ## 考虑过的其他做法

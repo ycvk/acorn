@@ -39,7 +39,7 @@ func sendOwner(t *testing.T, k *Kernel, threadID, input string) *api.Run {
 // newThread creates a thread, in workDir when it is set.
 func newThread(t *testing.T, k *Kernel, title, workDir string) string {
 	t.Helper()
-	thread, err := k.Services().Threads.CreateThread(context.Background(), title, workDir)
+	thread, err := k.Services().Threads.CreateThread(context.Background(), title, workDir, "")
 	if err != nil {
 		t.Fatalf("create thread: %v", err)
 	}

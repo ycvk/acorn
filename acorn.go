@@ -15,6 +15,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ycvk/acorn/acp"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
@@ -245,6 +246,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 		Clock:           k.clock,
 		Settings:        hooks.Settings,
 		Extension:       hooks.Extension,
+		Agents:          acp.NewRunner(k.cfg.Agents, func() []string { return k.local.ChildEnv(nil) }),
 	}); err != nil {
 		return fmt.Errorf("init runner factory: %w", err)
 	}
@@ -272,7 +274,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 	if err != nil {
 		return err
 	}
-	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes())
+	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes(), k.cfg.AgentNames())
 	if err != nil {
 		return err
 	}

@@ -634,7 +634,7 @@ func (h *Host) StartJob(ctx context.Context, req JobStartRequest) (JobResult, er
 	case req.MaxOutputBytes < 2 || req.MaxOutputBytes > MaxOutputBytes:
 		return JobResult{}, fmt.Errorf("max_output_bytes must be between 2 and %d", MaxOutputBytes)
 	}
-	return h.jobs.start(ctx, req, h.resolve(req.Dir), h.childEnv(nil))
+	return h.jobs.start(ctx, req, h.resolve(req.Dir), h.ChildEnv(nil))
 }
 
 // Jobs lists the newest jobs of a thread first.

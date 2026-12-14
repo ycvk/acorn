@@ -11,6 +11,7 @@ type Config struct {
 	MCP       MCPConfig        `yaml:"mcp"`
 	Files     FilesConfig      `yaml:"files"`
 	Review    ReviewConfig     `yaml:"review"`
+	Agents    []AgentConfig    `yaml:"agents"`
 
 	ConfigPath string `yaml:"-"`
 	ConfigDir  string `yaml:"-"`

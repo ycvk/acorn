@@ -1,0 +1,59 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLoadReadsTheAgents(t *testing.T) {
+	cfg, err := loadAgents(t, `agents:
+  - name: antigravity
+    command: [agy, acp]
+  - name: grok
+    command: [grok, agent, stdio]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := cfg.AgentNames(); !slices.Equal(names, []string{"antigravity", "grok"}) {
+		t.Fatalf("agent names = %v", names)
+	}
+	grok, ok := cfg.Agent("grok")
+	if !ok || !slices.Equal(grok.Command, []string{"grok", "agent", "stdio"}) {
+		t.Fatalf("grok = %+v, %v", grok, ok)
+	}
+	if _, ok := cfg.Agent("claude"); ok {
+		t.Fatal("an agent the config does not name was found")
+	}
+}
+
+func TestLoadRejectsBadAgents(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"no name":    {"agents:\n  - command: [agy, acp]\n", "agents[0].name is required"},
+		"whitespace": {"agents:\n  - name: my agent\n    command: [agy, acp]\n", `agents[0].name "my agent" has whitespace`},
+		"twice":      {"agents:\n  - name: a\n    command: [agy]\n  - name: a\n    command: [grok]\n", `agents[1].name "a" is used twice`},
+		"no command": {"agents:\n  - name: a\n", "agents[a].command needs the program to run"},
+		"blank":      {"agents:\n  - name: a\n    command: [\" \"]\n", "agents[a].command needs the program to run"},
+		"misspelt":   {"agents:\n  - name: a\n    commands: [agy]\n", "commands"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadAgents(t, tc.body)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func loadAgents(t *testing.T, agents string) (*Config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "acorn.yaml")
+	body := "runtime:\n  storage_dir: .acorn\n" + agents
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}

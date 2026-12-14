@@ -1,0 +1,557 @@
+package acorntest
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdk "github.com/coder/acp-go-sdk"
+)
+
+// AgentScript is what the scripted ACP agent does. Each session plays the
+// turns in order, one per prompt, across the agent's processes.
+type AgentScript struct {
+	Turns []AgentTurn `json:"turns"`
+	// NoResume and NoLoad leave session/resume and session/load undeclared.
+	NoResume bool `json:"no_resume,omitempty"`
+	NoLoad   bool `json:"no_load,omitempty"`
+	// NeedsLogin answers every session request that the agent needs a login.
+	NeedsLogin bool `json:"needs_login,omitempty"`
+	// Env names variables the agent logs, when it starts, whether it has.
+	Env []string `json:"env,omitempty"`
+}
+
+// AgentTurn is one prompt's turn: its steps, then its stop reason, empty
+// for end_turn.
+type AgentTurn struct {
+	Steps      []AgentStep `json:"steps"`
+	StopReason string      `json:"stop_reason,omitempty"`
+}
+
+// AgentStep is one thing the agent does in a turn; set one field.
+type AgentStep struct {
+	// Say and Think stream text in two chunks.
+	Say   string           `json:"say,omitempty"`
+	Think string           `json:"think,omitempty"`
+	Plan  []AgentPlanEntry `json:"plan,omitempty"`
+	Tool  *AgentTool       `json:"tool,omitempty"`
+	// WaitCancel holds the turn until the client cancels it; the turn then
+	// stops as cancelled.
+	WaitCancel bool `json:"wait_cancel,omitempty"`
+	// Exit ends the agent's process in the middle of the turn.
+	Exit bool `json:"exit,omitempty"`
+}
+
+// AgentPlanEntry is a step of the agent's plan; Status is pending,
+// in_progress or completed.
+type AgentPlanEntry struct {
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+// AgentTool is a tool call the agent reports and carries out itself.
+type AgentTool struct {
+	ID    string         `json:"id"`
+	Kind  string         `json:"kind"`
+	Title string         `json:"title"`
+	Input map[string]any `json:"input,omitempty"`
+	// Output is what the call returns, as text content and raw output.
+	Output string `json:"output,omitempty"`
+	Fail   bool   `json:"fail,omitempty"`
+	// Ask asks the client's permission first; a refusal fails the call
+	// without carrying it out, and a cancelled answer, or a cancel of the
+	// turn while it asks, stops the turn.
+	Ask bool `json:"ask,omitempty"`
+	// Write is a file the call writes in the working directory, with Output
+	// as its content.
+	Write string `json:"write,omitempty"`
+	// Late reports the call first with only its name, then its kind and
+	// title in an update, the way Grok does.
+	Late bool `json:"late,omitempty"`
+}
+
+// AgentLogEntry is one thing the scripted agent saw: a request, a
+// permission answer, or a variable it has.
+type AgentLogEntry struct {
+	// Method is initialize, session/new, session/resume, session/load,
+	// session/prompt, session/cancel, permission or env.
+	Method  string `json:"method"`
+	Session string `json:"session,omitempty"`
+	// Text is the prompt, the chosen permission option or cancelled, or
+	// the variable's name.
+	Text string `json:"text,omitempty"`
+	// Cwd is where the process runs, for initialize, or the session's
+	// directory.
+	Cwd     string `json:"cwd,omitempty"`
+	Present bool   `json:"present,omitempty"`
+}
+
+// agentArg is the first argument of a test binary started as the agent.
+const agentArg = "acorntest-agent"
+
+// Agent is the scripted ACP agent of one test: the command that starts it
+// and the files it keeps beside its script.
+type Agent struct {
+	Command []string
+	dir     string
+}
+
+// NewAgent writes script for an agent the test binary itself plays; the
+// package's TestMain calls ServeAgentIfAsked first.
+func NewAgent(t testing.TB, script AgentScript) *Agent {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: %v", err)
+	}
+	dir := t.TempDir()
+	body, err := json.Marshal(script)
+	if err != nil {
+		t.Fatalf("encode agent script: %v", err)
+	}
+	path := filepath.Join(dir, "script.json")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatalf("write agent script: %v", err)
+	}
+	return &Agent{Command: []string{self, agentArg, path}, dir: dir}
+}
+
+// Config is an agents section that names this agent name.
+func (a *Agent) Config(name string) string {
+	command, err := json.Marshal(a.Command)
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("agents:\n  - name: %s\n    command: %s\n", name, command)
+}
+
+// Log reads what the agent saw so far, in order.
+func (a *Agent) Log(t testing.TB) []AgentLogEntry {
+	t.Helper()
+	file, err := os.Open(filepath.Join(a.dir, "agent.log"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("open agent log: %v", err)
+	}
+	defer file.Close()
+	var entries []AgentLogEntry
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		var entry AgentLogEntry
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
+			t.Fatalf("read agent log: %v", err)
+		}
+		entries = append(entries, entry)
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("read agent log: %v", err)
+	}
+	return entries
+}
+
+// Logged lists the entries of the agent's log with method.
+func (a *Agent) Logged(t testing.TB, method string) []AgentLogEntry {
+	t.Helper()
+	var found []AgentLogEntry
+	for _, entry := range a.Log(t) {
+		if entry.Method == method {
+			found = append(found, entry)
+		}
+	}
+	return found
+}
+
+// ServeAgentIfAsked plays the scripted agent on standard input and output
+// and exits when the test binary was started as one. A package whose tests
+// start the agent calls it first in TestMain.
+func ServeAgentIfAsked() {
+	if len(os.Args) < 3 || os.Args[1] != agentArg {
+		return
+	}
+	if err := serveAgent(os.Args[2], os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "scripted agent:", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func serveAgent(scriptPath string, in io.Reader, out io.Writer) error {
+	body, err := os.ReadFile(scriptPath)
+	if err != nil {
+		return err
+	}
+	agent := &scriptedAgent{dir: filepath.Dir(scriptPath)}
+	if err := json.Unmarshal(body, &agent.script); err != nil {
+		return err
+	}
+	agent.conn = sdk.NewAgentSideConnection(agent, out, in)
+	<-agent.conn.Done()
+	return nil
+}
+
+type scriptedAgent struct {
+	script AgentScript
+	dir    string
+	conn   *sdk.AgentSideConnection
+
+	mu sync.Mutex
+}
+
+var _ sdk.AgentLoader = (*scriptedAgent)(nil)
+
+func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.InitializeResponse, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return sdk.InitializeResponse{}, err
+	}
+	if err := a.log(AgentLogEntry{Method: "initialize", Cwd: wd}); err != nil {
+		return sdk.InitializeResponse{}, err
+	}
+	for _, name := range a.script.Env {
+		_, present := os.LookupEnv(name)
+		if err := a.log(AgentLogEntry{Method: "env", Text: name, Present: present}); err != nil {
+			return sdk.InitializeResponse{}, err
+		}
+	}
+	capabilities := sdk.AgentCapabilities{LoadSession: !a.script.NoLoad}
+	if !a.script.NoResume {
+		capabilities.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
+	}
+	return sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: capabilities, AuthMethods: []sdk.AuthMethod{}}, nil
+}
+
+func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
+	if a.script.NeedsLogin {
+		return sdk.NewSessionResponse{}, sdk.NewAuthRequired(nil)
+	}
+	id := sdk.SessionId(fmt.Sprintf("fake_%d", time.Now().UnixNano()))
+	if err := a.saveSession(id, nil); err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
+	return sdk.NewSessionResponse{SessionId: id}, a.log(AgentLogEntry{Method: "session/new", Session: string(id), Cwd: p.Cwd})
+}
+
+func (a *scriptedAgent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
+	if a.script.NoResume {
+		return sdk.ResumeSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionResume)
+	}
+	if err := a.reattach("session/resume", p.SessionId, p.Cwd); err != nil {
+		return sdk.ResumeSessionResponse{}, err
+	}
+	return sdk.ResumeSessionResponse{}, nil
+}
+
+func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
+	if a.script.NoLoad {
+		return sdk.LoadSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionLoad)
+	}
+	if err := a.reattach("session/load", p.SessionId, p.Cwd); err != nil {
+		return sdk.LoadSessionResponse{}, err
+	}
+	prompts, err := a.sessionPrompts(p.SessionId)
+	if err != nil {
+		return sdk.LoadSessionResponse{}, err
+	}
+	for i, prompt := range prompts {
+		replay := []sdk.SessionUpdate{
+			sdk.UpdateUserMessageText(prompt),
+			sdk.StartToolCall(sdk.ToolCallId(fmt.Sprintf("replayed_%d", i)), "replayed call", sdk.WithStartKind(sdk.ToolKindRead), sdk.WithStartStatus(sdk.ToolCallStatusCompleted)),
+			sdk.UpdateAgentMessageText("replayed reply"),
+		}
+		for _, update := range replay {
+			if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.SessionId, Update: update}); err != nil {
+				return sdk.LoadSessionResponse{}, err
+			}
+		}
+	}
+	return sdk.LoadSessionResponse{}, nil
+}
+
+func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string) error {
+	if a.script.NeedsLogin {
+		return sdk.NewAuthRequired(nil)
+	}
+	if _, err := a.sessionPrompts(id); err != nil {
+		return err
+	}
+	return a.log(AgentLogEntry{Method: method, Session: string(id), Cwd: cwd})
+}
+
+func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
+	var text strings.Builder
+	for _, block := range p.Prompt {
+		if block.Text != nil {
+			text.WriteString(block.Text.Text)
+		}
+	}
+	if err := a.log(AgentLogEntry{Method: "session/prompt", Session: string(p.SessionId), Text: text.String()}); err != nil {
+		return sdk.PromptResponse{}, err
+	}
+	prompts, err := a.sessionPrompts(p.SessionId)
+	if err != nil {
+		return sdk.PromptResponse{}, err
+	}
+	if len(prompts) >= len(a.script.Turns) {
+		return sdk.PromptResponse{}, sdk.NewInternalError(map[string]any{"error": fmt.Sprintf("no scripted turn %d", len(prompts)+1)})
+	}
+	turn := a.script.Turns[len(prompts)]
+	if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
+		return sdk.PromptResponse{}, err
+	}
+	play := &turnPlayer{agent: a, session: p.SessionId}
+	noise := []sdk.SessionUpdate{
+		{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: []sdk.AvailableCommand{{Name: "compact", Description: "Compact the conversation"}}}},
+		{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{Title: sdk.PatchSet("scripted")}},
+		{UsageUpdate: &sdk.SessionUsageUpdate{Used: 100, Size: 1000}},
+	}
+	for _, update := range noise {
+		if err := play.send(ctx, update); err != nil {
+			return sdk.PromptResponse{}, err
+		}
+	}
+	for _, step := range turn.Steps {
+		stop, err := play.step(ctx, step)
+		if err != nil {
+			return sdk.PromptResponse{}, err
+		}
+		if stop != "" {
+			return sdk.PromptResponse{StopReason: stop}, nil
+		}
+	}
+	if turn.StopReason != "" {
+		return sdk.PromptResponse{StopReason: sdk.StopReason(turn.StopReason)}, nil
+	}
+	return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+}
+
+// Cancel logs the cancel; the connection itself ends the context of the
+// session's prompt.
+func (a *scriptedAgent) Cancel(_ context.Context, p sdk.CancelNotification) error {
+	return a.log(AgentLogEntry{Method: "session/cancel", Session: string(p.SessionId)})
+}
+
+func (*scriptedAgent) Authenticate(context.Context, sdk.AuthenticateRequest) (sdk.AuthenticateResponse, error) {
+	return sdk.AuthenticateResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodAuthenticate)
+}
+
+func (*scriptedAgent) Logout(context.Context, sdk.LogoutRequest) (sdk.LogoutResponse, error) {
+	return sdk.LogoutResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodLogout)
+}
+
+func (*scriptedAgent) CloseSession(context.Context, sdk.CloseSessionRequest) (sdk.CloseSessionResponse, error) {
+	return sdk.CloseSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionClose)
+}
+
+func (*scriptedAgent) DeleteSession(context.Context, sdk.DeleteSessionRequest) (sdk.DeleteSessionResponse, error) {
+	return sdk.DeleteSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionDelete)
+}
+
+func (*scriptedAgent) ListSessions(context.Context, sdk.ListSessionsRequest) (sdk.ListSessionsResponse, error) {
+	return sdk.ListSessionsResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionList)
+}
+
+func (*scriptedAgent) SetSessionConfigOption(context.Context, sdk.SetSessionConfigOptionRequest) (sdk.SetSessionConfigOptionResponse, error) {
+	return sdk.SetSessionConfigOptionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetConfigOption)
+}
+
+func (*scriptedAgent) SetSessionMode(context.Context, sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
+	return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+}
+
+// turnPlayer plays the steps of one turn.
+type turnPlayer struct {
+	agent   *scriptedAgent
+	session sdk.SessionId
+}
+
+func (p *turnPlayer) send(ctx context.Context, update sdk.SessionUpdate) error {
+	return p.agent.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.session, Update: update})
+}
+
+// step plays one step and returns the turn's stop reason when the step ends
+// the turn.
+func (p *turnPlayer) step(ctx context.Context, step AgentStep) (sdk.StopReason, error) {
+	switch {
+	case step.Say != "":
+		return "", p.chunks(ctx, step.Say, sdk.UpdateAgentMessageText)
+	case step.Think != "":
+		return "", p.chunks(ctx, step.Think, sdk.UpdateAgentThoughtText)
+	case len(step.Plan) > 0:
+		entries := make([]sdk.PlanEntry, 0, len(step.Plan))
+		for _, entry := range step.Plan {
+			entries = append(entries, sdk.PlanEntry{Content: entry.Content, Status: sdk.PlanEntryStatus(entry.Status), Priority: sdk.PlanEntryPriorityMedium})
+		}
+		return "", p.send(ctx, sdk.UpdatePlan(entries...))
+	case step.Tool != nil:
+		return p.tool(ctx, *step.Tool)
+	case step.WaitCancel:
+		<-ctx.Done()
+		return sdk.StopReasonCancelled, nil
+	case step.Exit:
+		fmt.Fprintln(os.Stderr, "the scripted agent exits in the middle of its turn")
+		os.Exit(3)
+	}
+	return "", errors.New("an agent step sets nothing")
+}
+
+func (p *turnPlayer) chunks(ctx context.Context, text string, chunk func(string) sdk.SessionUpdate) error {
+	runes := []rune(text)
+	half := len(runes) / 2
+	for _, part := range []string{string(runes[:half]), string(runes[half:])} {
+		if part == "" {
+			continue
+		}
+		if err := p.send(ctx, chunk(part)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *turnPlayer) tool(ctx context.Context, tool AgentTool) (sdk.StopReason, error) {
+	id := sdk.ToolCallId(tool.ID)
+	kind := sdk.ToolKind(tool.Kind)
+	if tool.Late {
+		if err := p.send(ctx, sdk.StartToolCall(id, tool.ID, sdk.WithStartStatus(sdk.ToolCallStatusPending))); err != nil {
+			return "", err
+		}
+		if err := p.send(ctx, sdk.UpdateToolCall(id, sdk.WithUpdateKind(kind), sdk.WithUpdateTitle(tool.Title), sdk.WithUpdateRawInput(tool.Input))); err != nil {
+			return "", err
+		}
+	} else if err := p.send(ctx, sdk.StartToolCall(id, tool.Title, sdk.WithStartKind(kind), sdk.WithStartStatus(sdk.ToolCallStatusPending), sdk.WithStartRawInput(tool.Input))); err != nil {
+		return "", err
+	}
+	if tool.Ask {
+		allowed, err := p.ask(ctx, tool)
+		if err != nil || allowed == "" {
+			return sdk.StopReasonCancelled, err
+		}
+		if allowed != sdk.PermissionOptionKindAllowOnce {
+			return "", p.send(ctx, sdk.UpdateToolCall(id, sdk.WithUpdateStatus(sdk.ToolCallStatusFailed), sdk.WithUpdateContent([]sdk.ToolCallContent{sdk.ToolContent(sdk.TextBlock("the owner refused"))})))
+		}
+	}
+	if err := p.send(ctx, sdk.UpdateToolCall(id, sdk.WithUpdateStatus(sdk.ToolCallStatusInProgress))); err != nil {
+		return "", err
+	}
+	if tool.Write != "" {
+		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
+			return "", err
+		}
+	}
+	status := sdk.ToolCallStatusCompleted
+	if tool.Fail {
+		status = sdk.ToolCallStatusFailed
+	}
+	return "", p.send(ctx, sdk.UpdateToolCall(id,
+		sdk.WithUpdateStatus(status),
+		sdk.WithUpdateContent([]sdk.ToolCallContent{sdk.ToolContent(sdk.TextBlock(tool.Output))}),
+		sdk.WithUpdateRawOutput(map[string]any{"output": tool.Output}),
+	))
+}
+
+// ask asks the client's permission for tool and returns the kind of the
+// option it chose, or empty when it cancelled.
+func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOptionKind, error) {
+	options := []sdk.PermissionOption{
+		{OptionId: "allow", Name: "Allow", Kind: sdk.PermissionOptionKindAllowOnce},
+		{OptionId: "reject", Name: "Deny", Kind: sdk.PermissionOptionKindRejectOnce},
+	}
+	answer, err := p.agent.conn.RequestPermission(ctx, sdk.RequestPermissionRequest{
+		SessionId: p.session,
+		ToolCall: sdk.ToolCallUpdate{
+			ToolCallId: sdk.ToolCallId(tool.ID),
+			Title:      sdk.PatchSet(tool.Title),
+			Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
+			RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
+		},
+		Options: options,
+	})
+	if err != nil && ctx.Err() == nil {
+		return "", err
+	}
+	if err != nil || answer.Outcome.Selected == nil {
+		return "", p.agent.log(AgentLogEntry{Method: "permission", Session: string(p.session), Text: "cancelled"})
+	}
+	for _, option := range options {
+		if option.OptionId == answer.Outcome.Selected.OptionId {
+			return option.Kind, p.agent.log(AgentLogEntry{Method: "permission", Session: string(p.session), Text: string(option.Kind)})
+		}
+	}
+	return "", fmt.Errorf("the client chose option %q, which was not offered", answer.Outcome.Selected.OptionId)
+}
+
+func (a *scriptedAgent) log(entry AgentLogEntry) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	file, err := os.OpenFile(filepath.Join(a.dir, "agent.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	_, err = file.Write(append(line, '\n'))
+	return errors.Join(err, file.Close())
+}
+
+// sessionPrompts reads the prompts a session has played, or fails as the
+// agent does for a session it does not know.
+func (a *scriptedAgent) sessionPrompts(id sdk.SessionId) ([]string, error) {
+	sessions, err := a.sessions()
+	if err != nil {
+		return nil, err
+	}
+	prompts, ok := sessions[id]
+	if !ok {
+		return nil, sdk.NewRequestError(-32002, "Resource not found", map[string]any{"sessionId": id})
+	}
+	return prompts, nil
+}
+
+func (a *scriptedAgent) saveSession(id sdk.SessionId, prompts []string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sessions, err := a.readSessions()
+	if err != nil {
+		return err
+	}
+	if prompts == nil {
+		prompts = []string{}
+	}
+	sessions[id] = prompts
+	body, err := json.Marshal(sessions)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(a.dir, "sessions.json"), body, 0o600)
+}
+
+func (a *scriptedAgent) sessions() (map[sdk.SessionId][]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.readSessions()
+}
+
+func (a *scriptedAgent) readSessions() (map[sdk.SessionId][]string, error) {
+	body, err := os.ReadFile(filepath.Join(a.dir, "sessions.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[sdk.SessionId][]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	sessions := map[sdk.SessionId][]string{}
+	return sessions, json.Unmarshal(body, &sessions)
+}

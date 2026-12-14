@@ -24,6 +24,8 @@ type SystemCapabilities struct {
 	Skills            SystemSkillCapabilities       `json:"skills"`
 	MCPProviders      []SystemMCPProviderCapability `json:"mcp_providers,omitempty"`
 	ProviderReadiness []ProviderReadinessSummary    `json:"provider_readiness,omitempty"`
+	// Agents are the configured agents a thread can be opened with.
+	Agents []string `json:"agents,omitempty"`
 }
 
 type SystemCapabilitySummary struct {
@@ -150,6 +152,7 @@ func (s *CapabilitiesService) Snapshot(ctx context.Context, opts CapabilitySnaps
 		Skills:            skillsCap,
 		MCPProviders:      providers,
 		ProviderReadiness: providerReadiness,
+		Agents:            s.cfg.AgentNames(),
 	}
 }
 

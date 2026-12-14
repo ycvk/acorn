@@ -19,6 +19,9 @@ func (c *Config) ValidateBase() error {
 	if err := c.validateReview(); err != nil {
 		return err
 	}
+	if err := c.validateAgents(); err != nil {
+		return err
+	}
 	return c.validateMCP()
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ycvk/acorn/core"
@@ -178,5 +179,53 @@ func TestCloseRemovesProcessLock(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("process lock after close = %v, want removed", err)
+	}
+}
+
+// A run that its process left running no longer waits for the owner: what
+// it asked them is declined with the run.
+func TestFailAbandonedRunsDeclinesWhatTheRunsWaitedFor(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	crashed, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedRunningRun(t, crashed, "thread_crashed", "run_crashed")
+	if _, err := crashed.CreatePendingAction(ctx, core.PendingActionInput{ActionID: "act_waiting", RunID: "run_crashed", Kind: core.PendingActionKindToolApproval, Subject: "Approve edit", PayloadJSON: `{"tool_name":"edit"}`}); err != nil {
+		t.Fatal(err)
+	}
+	crash(t, crashed)
+	current, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = current.Close() })
+	if _, err := current.FailAbandonedRuns(ctx, "acorn stopped"); err != nil {
+		t.Fatal(err)
+	}
+	action, err := current.LoadPendingAction(ctx, "act_waiting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Status != core.PendingActionStatusRejected || !strings.Contains(action.DecisionJSON, "acorn stopped") {
+		t.Fatalf("the abandoned run's approval = %s %s", action.Status, action.DecisionJSON)
+	}
+	events, err := current.LoadEvents(ctx, "run_crashed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(events, func(e core.EventRecord) bool { return e.Kind == "action.decided" }) {
+		t.Fatalf("no action.decided among %d events", len(events))
+	}
+	steps, err := current.LoadStepEvents(ctx, []string{"run_crashed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(steps["run_crashed"], func(e core.EventRecord) bool {
+		payload, _ := e.Payload.(map[string]any)
+		return e.Kind == "tool_approval.decided" && payload["action_id"] == "act_waiting" && payload["decision"] == "decline"
+	}) {
+		t.Fatalf("the thread's history does not show the decline: %+v", steps["run_crashed"])
 	}
 }

@@ -12,26 +12,44 @@ import (
 )
 
 func (s *Store) CreateSession(ctx context.Context, sessionID, title string) (*core.SessionRecord, error) {
-	return s.CreateSessionInDir(ctx, sessionID, title, "")
+	return s.CreateSessionInDir(ctx, sessionID, title, "", "")
 }
 
-// CreateSessionInDir creates a thread whose commands run in workDir, which
-// stays the thread's for good.
-func (s *Store) CreateSessionInDir(ctx context.Context, sessionID, title, workDir string) (*core.SessionRecord, error) {
+// CreateSessionInDir creates a thread whose commands run in workDir and
+// whose turns agent runs; both stay the thread's for good.
+func (s *Store) CreateSessionInDir(ctx context.Context, sessionID, title, workDir, agent string) (*core.SessionRecord, error) {
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO sessions(session_id, title, created_at, updated_at, work_dir) VALUES(?, ?, ?, ?, ?)`,
+		`INSERT INTO sessions(session_id, title, created_at, updated_at, work_dir, agent) VALUES(?, ?, ?, ?, ?, ?)`,
 		sessionID,
 		title,
 		FormatTimestamp(now),
 		FormatTimestamp(now),
 		workDir,
+		agent,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
-	return &core.SessionRecord{SessionID: sessionID, Title: title, WorkDir: workDir, CreatedAt: now, UpdatedAt: now}, nil
+	return &core.SessionRecord{SessionID: sessionID, Title: title, WorkDir: workDir, Agent: agent, CreatedAt: now, UpdatedAt: now}, nil
+}
+
+// SetSessionAgentSession records the session the thread's agent opened for
+// it.
+func (s *Store) SetSessionAgentSession(ctx context.Context, sessionID, agentSession string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE sessions SET agent_session = ? WHERE session_id = ? AND agent != ''`, agentSession, sessionID)
+	if err != nil {
+		return fmt.Errorf("set agent session: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return fmt.Errorf("%w: no thread %s run by an agent", core.ErrSessionNotFound, sessionID)
+	}
+	return nil
 }
 
 // RequireSession fails with core.ErrSessionNotFound unless the session exists.
@@ -47,13 +65,13 @@ func RequireSession(ctx context.Context, tx *sql.Tx, sessionID string) error {
 }
 
 func (s *Store) LoadSession(ctx context.Context, sessionID string) (*core.SessionRecord, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT session_id, title, work_dir, created_at, updated_at FROM sessions WHERE session_id = ?`, sessionID)
+	row := s.db.QueryRowContext(ctx, `SELECT session_id, title, work_dir, agent, agent_session, created_at, updated_at FROM sessions WHERE session_id = ?`, sessionID)
 	var (
 		rec     core.SessionRecord
 		created string
 		updated string
 	)
-	if err := row.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &created, &updated); err != nil {
+	if err := row.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("%w: %s", core.ErrSessionNotFound, sessionID)
 		}
@@ -79,7 +97,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 	}
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT session_id, title, work_dir, created_at, updated_at
+		`SELECT session_id, title, work_dir, agent, agent_session, created_at, updated_at
          FROM sessions
          ORDER BY updated_at DESC, created_at DESC
          LIMIT ?`,
@@ -97,7 +115,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 			created string
 			updated string
 		)
-		if err := rows.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &created, &updated); err != nil {
+		if err := rows.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &created, &updated); err != nil {
 			return nil, fmt.Errorf("scan session: %w", err)
 		}
 		createdAt, err := ParseTimestamp(created, "session.created_at")

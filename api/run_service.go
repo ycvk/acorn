@@ -135,6 +135,13 @@ func (s *RunService) SendMessage(ctx context.Context, threadID, input string, fi
 		return nil, err
 	}
 	if len(fileIDs) > 0 {
+		thread, err := s.store.LoadSession(ctx, threadID)
+		if err != nil {
+			return nil, err
+		}
+		if thread.Agent != "" {
+			return nil, fmt.Errorf("%w: agent %s takes no files", ErrInvalidRequest, thread.Agent)
+		}
 		sent, err := s.store.OwnerMessageSent(ctx, threadID, clientID)
 		if err != nil {
 			return nil, err

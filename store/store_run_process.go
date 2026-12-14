@@ -94,7 +94,8 @@ func (s *Store) lockStoppedProcess(process string) (release func() error, stoppe
 // returns their ids. A process that stops mid-run leaves its runs running,
 // which keeps their threads busy; this records how they ended, as a run
 // failure would: a run.failed event with reason, the failed status and no
-// checkpoint. It also removes the lock files of stopped processes.
+// checkpoint. What they waited on the owner for is declined. It also removes
+// the lock files of stopped processes.
 func (s *Store) FailAbandonedRuns(ctx context.Context, reason string) ([]string, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nil, errors.New("fail abandoned runs requires reason")
@@ -149,8 +150,46 @@ func (s *Store) FailAbandonedRuns(ctx context.Context, reason string) ([]string,
 	return failed, nil
 }
 
+// declinePendingActions declines what a run that ended still waited on the
+// owner for: no run waits for the answer any more.
+func declinePendingActions(ctx context.Context, tx *sql.Tx, runID, reason string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT `+pendingActionColumns+` FROM pending_actions WHERE run_id = ? AND status = ?`, runID, string(core.PendingActionStatusPending))
+	if err != nil {
+		return fmt.Errorf("list pending actions of %s: %w", runID, err)
+	}
+	actions, err := scanPendingActionRows(rows, "pending actions of "+runID)
+	if err != nil {
+		return err
+	}
+	decision, err := json.Marshal(map[string]any{"action": "decline", "reason": reason})
+	if err != nil {
+		return err
+	}
+	resolvedAt := time.Now().UTC()
+	for i := range actions {
+		if err := decideApplyUpdate(ctx, tx, &actions[i], core.PendingActionStatusRejected, string(decision), resolvedAt); err != nil {
+			return err
+		}
+		if err := decideAppendEvent(ctx, tx, &actions[i], core.PendingActionStatusRejected, resolvedAt); err != nil {
+			return err
+		}
+		// The thread's history reads a decision from the event of the action's
+		// own kind, the one an owner's decline appends.
+		decided, err := json.Marshal(map[string]any{"action_id": actions[i].ActionID, "decision": "decline"})
+		if err != nil {
+			return err
+		}
+		kind := string(actions[i].Kind) + ".decided"
+		if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id, kind, payload_json, created_at) VALUES(?, ?, ?, ?)`, runID, kind, string(decided), FormatTimestamp(resolvedAt)); err != nil {
+			return fmt.Errorf("insert %s event: %w", kind, err)
+		}
+	}
+	return nil
+}
+
 // failRunsOfStoppedProcess fails the runs that are still running under the
-// stopped process and returns their ids.
+// stopped process, declines what they waited on the owner for, and returns
+// their ids.
 func (s *Store) failRunsOfStoppedProcess(ctx context.Context, process string, runIDs []string, reason string) ([]string, error) {
 	payload, err := json.Marshal(map[string]any{"error": reason})
 	if err != nil {
@@ -183,6 +222,9 @@ func (s *Store) failRunsOfStoppedProcess(ctx context.Context, process string, ru
 				if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
 					return fmt.Errorf("fail run %s: %w", runID, err)
 				}
+			}
+			if err := declinePendingActions(ctx, tx, runID, reason); err != nil {
+				return err
 			}
 			failed = append(failed, runID)
 		}
