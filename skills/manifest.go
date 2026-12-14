@@ -35,26 +35,16 @@ type MCPServer struct {
 	Args    []string `yaml:"args" json:"args,omitempty"`
 }
 
-// Deliver says where a trigger's events go.
-type Deliver string
-
-const (
-	// DeliverImmediate events start a run in the package's thread.
-	DeliverImmediate Deliver = "immediate"
-	// DeliverDigest events wait for the morning briefing.
-	DeliverDigest Deliver = "digest"
-)
-
 // Trigger runs a command from the package's directory on a cron schedule in
-// the owner's time zone. Each line the command prints is an event. Timeout
+// the owner's time zone. Each event the command prints starts a run in the
+// package's thread. Timeout
 // is how many seconds the command may run, up to MaxTriggerTimeoutSeconds;
 // zero leaves the host's command timeout.
 type Trigger struct {
-	Name     string  `yaml:"name" json:"name"`
-	Schedule string  `yaml:"schedule" json:"schedule"`
-	Run      string  `yaml:"run" json:"run"`
-	Deliver  Deliver `yaml:"deliver" json:"deliver"`
-	Timeout  int     `yaml:"timeout" json:"timeout,omitempty"`
+	Name     string `yaml:"name" json:"name"`
+	Schedule string `yaml:"schedule" json:"schedule"`
+	Run      string `yaml:"run" json:"run"`
+	Timeout  int    `yaml:"timeout" json:"timeout,omitempty"`
 }
 
 // MaxTriggerTimeoutSeconds is the longest a trigger's command may run, the
@@ -141,8 +131,6 @@ func checkTrigger(t Trigger) (Trigger, error) {
 		return Trigger{}, fmt.Errorf("trigger %s needs a command to run", t.Name)
 	case strings.ContainsRune(t.Run, 0):
 		return Trigger{}, fmt.Errorf("trigger %s: run cannot hold NUL", t.Name)
-	case t.Deliver != DeliverImmediate && t.Deliver != DeliverDigest:
-		return Trigger{}, fmt.Errorf("trigger %s: deliver must be immediate or digest, not %q", t.Name, t.Deliver)
 	case t.Timeout < 0 || t.Timeout > MaxTriggerTimeoutSeconds:
 		return Trigger{}, fmt.Errorf("trigger %s: timeout must be between 1 and %d seconds, not %d", t.Name, MaxTriggerTimeoutSeconds, t.Timeout)
 	}

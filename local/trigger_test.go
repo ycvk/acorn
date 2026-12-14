@@ -14,7 +14,7 @@ func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 	client, _ := newTestHost(t)
 	ctx := t.Context()
 	files := []core.SkillFile{
-		{Path: skills.ManifestFileName, Content: []byte("triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.sh --above 100\n    deliver: immediate\nsecrets: [PRICE_TOKEN]\n")},
+		{Path: skills.ManifestFileName, Content: []byte("triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.sh --above 100\nsecrets: [PRICE_TOKEN]\n")},
 		{Path: "scripts/check.sh", Content: []byte("#!/bin/bash\nprintf '{\"key\":\"%s\",\"text\":\"%s %s\"}\\n' \"$(pwd)\" \"$1\" \"${#PRICE_TOKEN}\"\necho warn >&2\n")},
 	}
 	if err := client.PutSkillPackage(ctx, "price-watch", "hash-1", "---\nname: price-watch\n---\nx\n", files); err != nil {

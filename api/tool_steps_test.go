@@ -391,7 +391,7 @@ func TestSkillImportApprovalSaysWhatThePackageChanges(t *testing.T) {
 func TestSkillApprovalsListThePackageManifestBeforeTheText(t *testing.T) {
 	env, service, _ := newSkillApprovals(t)
 	ctx := t.Context()
-	manifest := "mcp:\n  command: uvx\n  args: [mcp-server-github, --read-only]\ntriggers:\n  - name: issues\n    schedule: \"*/30 * * * *\"\n    run: scripts/issues.py --open\n    deliver: immediate\n  - name: weekly\n    schedule: \"0 9 * * 1\"\n    run: scripts/weekly.py\n    deliver: digest\nsecrets: [GITHUB_TOKEN]\n"
+	manifest := "mcp:\n  command: uvx\n  args: [mcp-server-github, --read-only]\ntriggers:\n  - name: issues\n    schedule: \"*/30 * * * *\"\n    run: scripts/issues.py --open\n  - name: weekly\n    schedule: \"0 9 * * 1\"\n    run: scripts/weekly.py\nsecrets: [GITHUB_TOKEN]\n"
 	markdown := "---\nname: github\ndescription: Read GitHub issues.\n---\nUse the tools.\n"
 	staged, err := env.library.Stage(ctx, []core.SkillFile{
 		{Path: "github/SKILL.md", Content: []byte(markdown)}, {Path: "github/acorn-package.yaml", Content: []byte(manifest)}, {Path: "github/notes.md", Content: []byte("n")},
@@ -399,7 +399,7 @@ func TestSkillApprovalsListThePackageManifestBeforeTheText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := "Runs on this computer from the package's directory:\nMCP server: uvx mcp-server-github --read-only\nTrigger issues at \"*/30 * * * *\" (owner's time), events start a run at once: scripts/issues.py --open\nTrigger weekly at \"0 9 * * 1\" (owner's time), events wait for the morning briefing: scripts/weekly.py\nSecrets: GITHUB_TOKEN\n\n"
+	header := "Runs on this computer from the package's directory:\nMCP server: uvx mcp-server-github --read-only\nTrigger issues at \"*/30 * * * *\" (owner's time), events start a run at once: scripts/issues.py --open\nTrigger weekly at \"0 9 * * 1\" (owner's time), events start a run at once: scripts/weekly.py\nSecrets: GITHUB_TOKEN\n\n"
 	created := "新建技能 github，附 1 个文件：Read GitHub issues.\n\n"
 	imported, err := service.toolDetail(ctx, "skill_import", callArguments(t, map[string]any{"name": "github", "sha256": staged.SHA256}))
 	if err != nil || !strings.HasPrefix(imported, "导入技能包，新建技能 github，附 2 个文件：Read GitHub issues.\n\n"+header+"---\nname: github") || !strings.Contains(imported, "── acorn-package.yaml (") {

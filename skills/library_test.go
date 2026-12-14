@@ -216,7 +216,7 @@ func TestBuiltInSkillsShipWithTheirFiles(t *testing.T) {
 	for _, pkg := range builtIn {
 		byName[pkg.Spec.Name] = pkg
 	}
-	for _, name := range []string{"browser", "browser-skill", "capability-recall", "morning-briefing", "night-reflection", "skill-creator", "views", "wander"} {
+	for _, name := range []string{"browser", "browser-skill", "capability-recall", "night-reflection", "skill-creator", "views", "wander"} {
 		if _, ok := byName[name]; !ok {
 			t.Errorf("built-in skill %s is missing", name)
 		}

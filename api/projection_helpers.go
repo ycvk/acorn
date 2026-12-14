@@ -208,7 +208,7 @@ func manifestDetail(content []byte, note string) string {
 		lines = append(lines, "MCP server: "+m.MCP.CommandLine())
 	}
 	for _, t := range m.Triggers {
-		line := fmt.Sprintf("Trigger %s at %q (owner's time), events %s: %s", t.Name, t.Schedule, deliverText(t.Deliver), t.Run)
+		line := fmt.Sprintf("Trigger %s at %q (owner's time), events start a run at once: %s", t.Name, t.Schedule, t.Run)
 		if t.Timeout > 0 {
 			line += fmt.Sprintf(" (may run %d seconds)", t.Timeout)
 		}
@@ -219,13 +219,6 @@ func manifestDetail(content []byte, note string) string {
 		secrets = strings.Join(m.Secrets, ", ")
 	}
 	return strings.Join(append(lines, "Secrets: "+secrets), "\n")
-}
-
-func deliverText(d skills.Deliver) string {
-	if d == skills.DeliverImmediate {
-		return "start a run at once"
-	}
-	return "wait for the morning briefing"
 }
 
 // CompactWhitespace joins the words of value with single spaces.

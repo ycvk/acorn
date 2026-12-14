@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ycvk/acorn/core"
 )
@@ -34,14 +33,14 @@ func TestParseManifestIsStrict(t *testing.T) {
 	}
 	triggers, err := ParseManifest([]byte(priceManifest))
 	want := []Trigger{
-		{Name: "price", Schedule: "*/30 * * * *", Run: "scripts/check_price.py --above 100", Deliver: DeliverImmediate},
-		{Name: "weekly", Schedule: "0 9 * * 1", Run: "scripts/weekly.sh", Deliver: DeliverDigest, Timeout: 1800},
+		{Name: "price", Schedule: "*/30 * * * *", Run: "scripts/check_price.py --above 100"},
+		{Name: "weekly", Schedule: "0 9 * * 1", Run: "scripts/weekly.sh", Timeout: 1800},
 	}
 	if err != nil || triggers.MCP != nil || !slices.Equal(triggers.Triggers, want) || !slices.Equal(triggers.Secrets, []string{"PRICE_TOKEN"}) {
 		t.Fatalf("triggers = %+v, %v", triggers, err)
 	}
 	trigger := func(fields string) string {
-		return "triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.py\n    deliver: digest\n" + fields
+		return "triggers:\n  - name: price\n    schedule: \"*/30 * * * *\"\n    run: scripts/check.py\n" + fields
 	}
 	for name, content := range map[string]string{
 		"empty":                 "",
@@ -56,15 +55,13 @@ func TestParseManifestIsStrict(t *testing.T) {
 		"repeated secret":       "mcp:\n  command: uvx\nsecrets: [A, A]\n",
 		"two documents":         "mcp:\n  command: uvx\n---\nmcp:\n  command: npx\n",
 		"not a mapping":         "- uvx\n",
-		"webhook":               "triggers:\n  - name: issues\n    webhook: true\n    run: x\n    deliver: digest\n",
-		"trigger without name":  "triggers:\n  - schedule: \"* * * * *\"\n    run: x\n    deliver: digest\n",
-		"bad trigger name":      "triggers:\n  - name: Price_1\n    schedule: \"* * * * *\"\n    run: x\n    deliver: digest\n",
-		"no schedule":           "triggers:\n  - name: price\n    run: x\n    deliver: digest\n",
-		"bad schedule":          "triggers:\n  - name: price\n    schedule: \"every hour\"\n    run: x\n    deliver: digest\n",
-		"no run":                "triggers:\n  - name: price\n    schedule: \"* * * * *\"\n    deliver: digest\n",
-		"no deliver":            "triggers:\n  - name: price\n    schedule: \"* * * * *\"\n    run: x\n",
-		"unknown deliver":       "triggers:\n  - name: price\n    schedule: \"* * * * *\"\n    run: x\n    deliver: later\n",
-		"repeated trigger name": trigger("  - name: price\n    schedule: \"0 * * * *\"\n    run: y\n    deliver: digest\n"),
+		"webhook":               "triggers:\n  - name: issues\n    webhook: true\n    run: x\n",
+		"trigger without name":  "triggers:\n  - schedule: \"* * * * *\"\n    run: x\n",
+		"bad trigger name":      "triggers:\n  - name: Price_1\n    schedule: \"* * * * *\"\n    run: x\n",
+		"no schedule":           "triggers:\n  - name: price\n    run: x\n",
+		"bad schedule":          "triggers:\n  - name: price\n    schedule: \"every hour\"\n    run: x\n",
+		"no run":                "triggers:\n  - name: price\n    schedule: \"* * * * *\"\n",
+		"repeated trigger name": trigger("  - name: price\n    schedule: \"0 * * * *\"\n    run: y\n"),
 		"timeout over an hour":  trigger("    timeout: 3601\n"),
 		"negative timeout":      trigger("    timeout: -1\n"),
 		"timeout in minutes":    trigger("    timeout: 30m\n"),
@@ -82,11 +79,9 @@ const priceManifest = `triggers:
   - name: price
     schedule: "*/30 * * * *"
     run: scripts/check_price.py --above 100
-    deliver: immediate
   - name: weekly
     schedule: "0 9 * * 1"
     run: scripts/weekly.sh
-    deliver: digest
     timeout: 1800
 secrets: [PRICE_TOKEN]
 `
@@ -222,8 +217,8 @@ func TestServeRunsTheServersOfEligibleSkillsWithTheirSecrets(t *testing.T) {
 		"fetch":  fetchManifest,
 		"broken": "mcp:\n  command: nonexistent\n",
 		"locked": "mcp:\n  command: npx\nsecrets: [API_KEY, API_SECRET]\n",
-		"quiet":  "triggers:\n  - name: poll\n    schedule: \"0 * * * *\"\n    run: scripts/poll.sh\n    deliver: digest\nsecrets: [POLL_KEY]\n",
-		"timer":  "triggers:\n  - name: poll\n    schedule: \"0 * * * *\"\n    run: scripts/poll.sh\n    deliver: digest\n",
+		"quiet":  "triggers:\n  - name: poll\n    schedule: \"0 * * * *\"\n    run: scripts/poll.sh\nsecrets: [POLL_KEY]\n",
+		"timer":  "triggers:\n  - name: poll\n    schedule: \"0 * * * *\"\n    run: scripts/poll.sh\n",
 	} {
 		markdown := strings.ReplaceAll(fetchSkill, "fetch", name)
 		if !strings.HasPrefix(manifest, "mcp:") {
@@ -379,38 +374,6 @@ func TestParseOutputReadsEventsAndViewDataOnePerLine(t *testing.T) {
 		`{"view_data":null}`,
 		`{"view_data":{"a":1},"key":"a"}`,
 		`{"view_data":{"a":1}} trailing`,
-	} {
-		if _, err := ParseOutput(line); err == nil {
-			t.Fatalf("parsed %q", line)
-		}
-	}
-}
-
-func TestParseOutputReadsNewsItems(t *testing.T) {
-	out, err := ParseOutput(`{"item": {"key": "h1", "title": " 热榜第一 ", "url": "https://hot.test/1", "summary": "讨论很多", "published": "2026-10-22T08:00:00+08:00"}}` + "\n" +
-		`{"key":"e","text":"event"}` + "\n" + `{"item":{"key":"h2","title":"第二"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Items) != 2 || len(out.Events) != 1 {
-		t.Fatalf("output = %+v", out)
-	}
-	first := out.Items[0]
-	if first.Key != "h1" || first.Title != "热榜第一" || first.URL != "https://hot.test/1" || first.Summary != "讨论很多" || !first.PublishedAt.Equal(time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("item = %+v", first)
-	}
-	if second := out.Items[1]; second.Key != "h2" || second.URL != "" || !second.PublishedAt.IsZero() {
-		t.Fatalf("bare item = %+v", second)
-	}
-	for _, line := range []string{
-		`{"item":{"title":"no key"}}`,
-		`{"item":{"key":"k"}}`,
-		`{"item":{"key":"k","title":"t","extra":1}}`,
-		`{"item":{"key":"k","title":"t","url":"/relative"}}`,
-		`{"item":{"key":"k","title":"t","url":"javascript:alert(1)"}}`,
-		`{"item":{"key":"k","title":"t","published":"yesterday"}}`,
-		`{"item":{"key":"k","title":"t"}}` + "\n" + `{"item":{"key":"k","title":"again"}}`,
-		`{"item":"k"}`,
 	} {
 		if _, err := ParseOutput(line); err == nil {
 			t.Fatalf("parsed %q", line)
