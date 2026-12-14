@@ -47,7 +47,7 @@ func buildToolset(ctx context.Context, deps RuntimeDeps) (*tools.Catalog, error)
 	return catalog, nil
 }
 
-// buildLocalToolSpecs builds the run-scoped web and workstation tool specs from
+// buildLocalToolSpecs builds the run-scoped web and host tool specs from
 // per-run services, and the extension's tools.
 func buildLocalToolSpecs(deps RuntimeDeps) ([]core.ToolSpec, error) {
 	webCfg, err := buildWebToolsConfig(deps)
@@ -58,11 +58,11 @@ func buildLocalToolSpecs(deps RuntimeDeps) ([]core.ToolSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	workstationSpecs, err := tools.BuildWorkstationToolSpecs(deps.Workstation)
+	hostSpecs, err := tools.BuildHostToolSpecs(deps.HostTools)
 	if err != nil {
 		return nil, err
 	}
-	specs = append(specs, workstationSpecs...)
+	specs = append(specs, hostSpecs...)
 	if deps.Extension.Tools == nil {
 		return specs, nil
 	}
@@ -125,7 +125,7 @@ func buildRunCapabilities(ctx context.Context, deps RuntimeDeps, mcpManager *mcp
 	if err != nil {
 		return nil, err
 	}
-	// The workstation holds the packages and runs the servers of what a run
+	// The host holds the packages and runs the servers of what a run
 	// of the conversation can use, delegate included, whichever run syncs
 	// them; a sub-run keeping fewer tools leaves them in place.
 	eligibility := tools.EligibilityContext(base)
@@ -201,7 +201,7 @@ func keptSpecs(specs []core.ToolSpec, keep func(name string) bool) []core.ToolSp
 // merging three sources:
 //   - registry specs: static native tools + MCP main tools (MCP tools
 //     are registered into the registry at provider-connect time)
-//   - toolset catalog specs: run-scoped native tools (web, workstation,
+//   - toolset catalog specs: run-scoped native tools (web, host,
 //     built per run from live services)
 //   - MCP auxiliary specs: resource/prompt wrappers (session-derived, outside
 //     the registry lifecycle)

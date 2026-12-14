@@ -160,8 +160,8 @@ func resolveCommandPath(command string) (string, error) {
 
 // inheritedEnvNames and inheritedEnvPrefixes are the variables of Acorn's own
 // environment a stdio server gets: what a program needs to find its tools,
-// locale, temp directory and proxy. Everything else, API keys and the
-// workstation token included, reaches a server only through its env setting.
+// locale, temp directory and proxy. Everything else, API keys included,
+// reaches a server only through its env setting.
 var (
 	inheritedEnvNames = map[string]bool{
 		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "TERM": true,

@@ -3,32 +3,16 @@ package api
 import (
 	"context"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/ycvk/acorn/core"
 )
 
-// ArtifactSummary represents a stored run artifact exposed through client detail.
-type ArtifactSummary struct {
-	ArtifactID          string
-	RunID               string
-	SessionID           string
-	SourceToolResultRef string
-	Kind                string
-	Title               string
-	MIMEType            string
-	SizeBytes           int64
-	SHA256              string
-	CreatedAt           time.Time
-}
-
-// EventService loads run events and artifacts for client-facing detail and
-// streaming endpoints. It is the read-side projection of persisted run state.
+// EventService loads run events for client-facing detail and streaming. It
+// is the read-side projection of persisted run state.
 type EventService struct {
-	store     core.SessionStore
-	artifacts core.ArtifactService
-	events    RunEventProjection
+	store  core.SessionStore
+	events RunEventProjection
 }
 
 // eventPollInterval is how often a followed run's stream checks for new events.
@@ -36,11 +20,10 @@ const eventPollInterval = 100 * time.Millisecond
 
 // NewEventService constructs an EventService backed by the given store; events
 // projects the events clients are shown.
-func NewEventService(store core.SessionStore, artifacts core.ArtifactService, events RunEventProjection) *EventService {
+func NewEventService(store core.SessionStore, events RunEventProjection) *EventService {
 	return &EventService{
-		store:     store,
-		artifacts: artifacts,
-		events:    events,
+		store:  store,
+		events: events,
 	}
 }
 
@@ -151,42 +134,4 @@ func projectLiveEvents(records []core.EventRecord, projection RunEventProjection
 		events = append(events, event)
 	}
 	return events, nil
-}
-
-func (s *EventService) ListRunArtifacts(ctx context.Context, runID string) ([]ArtifactSummary, error) {
-	if _, err := s.store.LoadRun(ctx, runID); err != nil {
-		return nil, err
-	}
-	records, err := s.artifacts.ListByRun(ctx, runID)
-	if err != nil {
-		return nil, fmt.Errorf("list run artifacts for %s: %w", runID, err)
-	}
-	return buildArtifactSummaries(records), nil
-}
-
-// buildArtifactSummaries lists a run's artifacts, an empty list for none:
-// the run detail's artifacts is an array.
-func buildArtifactSummaries(records []core.ArtifactRecord) []ArtifactSummary {
-	items := make([]ArtifactSummary, 0, len(records))
-	for _, record := range records {
-		items = append(items, ArtifactSummary{
-			ArtifactID:          record.ArtifactID,
-			RunID:               record.RunID,
-			SessionID:           record.SessionID,
-			SourceToolResultRef: record.SourceToolResultRef,
-			Kind:                string(record.Kind),
-			Title:               record.Title,
-			MIMEType:            record.MIMEType,
-			SizeBytes:           record.SizeBytes,
-			SHA256:              record.SHA256,
-			CreatedAt:           record.CreatedAt,
-		})
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].CreatedAt.Equal(items[j].CreatedAt) {
-			return items[i].ArtifactID < items[j].ArtifactID
-		}
-		return items[i].CreatedAt.Before(items[j].CreatedAt)
-	})
-	return items
 }

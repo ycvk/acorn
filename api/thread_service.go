@@ -162,7 +162,7 @@ func (s *ThreadService) UpdateThread(ctx context.Context, threadID, title string
 	return s.GetThread(ctx, threadID)
 }
 
-// DeleteThread deletes a conversation and makes Acorn forget it: its messages
+// DeleteThread deletes a conversation and forgets it: its messages
 // and tool results are excluded from memory before its records are removed. A
 // thread whose latest run is still running is refused with core.ErrThreadBusy.
 func (s *ThreadService) DeleteThread(ctx context.Context, threadID string) error {

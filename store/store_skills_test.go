@@ -164,14 +164,6 @@ func TestSkillSecretsAreSetPerSkillAndReplaced(t *testing.T) {
 	if none, err := s.SkillSecrets(ctx, "pdf"); err != nil || len(none) != 0 {
 		t.Fatalf("secrets of another skill = %v, %v", none, err)
 	}
-	for range 2 {
-		if err := s.DeleteSkillSecret(ctx, "github", "GITHUB_TOKEN"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if cleared, err := s.SkillSecrets(ctx, "github"); err != nil || len(cleared) != 0 {
-		t.Fatalf("secrets after clearing = %v, %v", cleared, err)
-	}
 	manifest, err := s.SkillFile(ctx, "github", 1, "acorn-package.yaml")
 	if err != nil || string(manifest) != "mcp:\n  command: uvx\n" {
 		t.Fatalf("manifest = %q, %v", manifest, err)

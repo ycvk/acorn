@@ -50,7 +50,7 @@ func TestTriggerCommandsRunFromTheirPackageWithTheirSecrets(t *testing.T) {
 }
 
 // A trigger may run as long as the host lets any command run.
-func TestTriggerTimeoutsStayWithinTheWorkstationLimit(t *testing.T) {
+func TestTriggerTimeoutsStayWithinTheCommandLimit(t *testing.T) {
 	if skills.MaxTriggerTimeoutSeconds != MaxTimeoutSeconds {
 		t.Fatalf("manifest timeouts go up to %d seconds, the host runs commands up to %d", skills.MaxTriggerTimeoutSeconds, MaxTimeoutSeconds)
 	}

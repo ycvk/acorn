@@ -28,7 +28,7 @@
 - **子 run 的审批只会更严**：子 run 的规则是父 run 开始时的 `approval.require`、`approval.allow` 与 `approval.block`，brief 的 block 加进 block。父 run 里会转审批的调用（require 命中、审查判断需要确认、审查出错）在子 run 里不登记 pending action，以说明它要写进 limitations 的拒绝文本作为工具结果返回；block 照常拒绝，allow 与审查放行的调用照常执行；`submit` 不受规则约束。
   - `runtime/sub_runs_test.go`
   - `runtime/agent_test.go`
-- **子 run 不是对话的 run**：对话最新的 run（线程列表状态）、对话里运行或等待审批的 run（owner 消息排队等待的 run）、`InboxService` 的进行中与最近结束列表、线程摘要的文件段落都不计子 run；子 run 不写对话消息，结束时不起排队的 run。删除对话一并删除子 run 及其 `sub_runs` 记录；Acorn 重启时还在跑的子 run 与其他 run 一样记为失败。遗忘列出读过被排除内容的 run 时一并列出它们的子 run。
+- **子 run 不是对话的 run**：对话最新的 run（线程列表状态）、对话里运行或等待审批的 run（owner 消息排队等待的 run）、线程摘要的文件段落都不计子 run；子 run 不写对话消息，结束时不起排队的 run。删除对话一并删除子 run 及其 `sub_runs` 记录；Acorn 重启时还在跑的子 run 与其他 run 一样记为失败。遗忘列出读过被排除内容的 run 时一并列出它们的子 run。
   - `store/store_sub_runs_test.go`
 - **模型使用原生协议并保留推理状态**：Responses、Chat Completions、Anthropic Messages 都经 Eino AgenticModel；推理内容块与签名参与下一轮工具结果回传和 checkpoint，公开事件投影不含签名。sampling 可省略，输出预算和上下文按模型能力验证。请求空闲超时随响应进度刷新，总请求与 run 时限可关闭。
   - `runtime/model_protocol_test.go`
@@ -67,10 +67,15 @@
   - `store/store_run_process_test.go`
   - `api/run_resume_ready_test.go`
   - `run_shutdown_e2e_test.go`
-- **被 Acorn 退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after Acorn quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。
+- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。
   - `api/run_service_resume_test.go`
   - `store/store_resume_test.go`
   - `resume_e2e_test.go`
+- **owner 决定的工具等 owner 审批**：产品经 `runtime.Extension.OwnerDecides` 交给 owner 决定的工具，`approval.allow` 没有放行时由它判断每次调用：给出理由的登记审批，它写的摘要在发起时记进待批准项；没有理由的直接执行。审批详情取自产品经 `acorn.Hooks.ToolDetails` 给的说明。
+  - `runtime/approval_test.go`
+  - `api/tool_steps_test.go`
+- **主模型用量逐次记下**：主模型的每次成功调用记一条 `model.usage`，流式调用的用量含流的末尾，写入失败时报出；缺失 usage 可观察，不改变 live 契约。
+  - `runtime/usage_test.go`
 
 ## 持久化与 store 边界
 
@@ -82,6 +87,8 @@
   - `store/schema_version_test.go`
 - **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
   - `store/store_read_pool_test.go`
+- **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
+  - `store/store_owner_messages_test.go`
 
 ## 上下文与记忆
 
@@ -114,6 +121,8 @@
   - `thread_e2e_test.go`
   - `api/thread_run_service_test.go`
   - `local/files_test.go`
+- **standalone run 只看本次输入**：standalone run 的模型只看到本次输入，不带线程历史与摘要。
+  - `history/history_test.go`
 
 ## 技能
 
@@ -136,12 +145,11 @@
 - **包清单只声明 MCP 服务器、触发器与密钥**：包根目录的 `acorn-package.yaml` 是一个 YAML 文档，以 KnownFields 严格解析，至少声明 `mcp` 或一个触发器：`mcp` 的 `command` 必填，可带 `args`；`triggers` 每项要求 name（技能名格式，包内不重复）、可解析的 cron `schedule`、`run` 与 `deliver`（immediate 或 digest），没有 webhook 字段；包级 `secrets` 是互不相同的大写环境变量名；`skill_write`、`skill_inspect`、`skill_import` 与 owner 的导入写入前校验，解析失败的写入不落库。声明了 MCP 服务器的包名与 `mcp.providers` 的工具命名空间相同时写入、暂存与导入都失败；在用技能与后来配置的 provider 同名时容器启动失败，停用的技能不算。
   - `skills/manifest_test.go`
   - `package_tools_e2e_test.go`
-- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让 Host 恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；run 在进程内连接每个起来的服务器，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、Host 起不了服务器（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。技能页（`SkillService.Page`）读 `skills.Status`：每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问 Host 至多等 10 秒，没回应时状态为 unknown。
+- **包的工具只在技能在用的 run 里**：每次 run 在包同步之后让 Host 恰好运行在用且密钥齐全的技能的 MCP 服务器，其余停止；run 在进程内连接每个起来的服务器，工具名 `mcp__<name>__<tool>`、类别 integration，run 结束时连接关闭，照常经审批规则与审查。资格判断时技能对自己 `mcp__<name>__` 工具的要求留到连上之后检查；包声明的密钥缺任一个时，不论有没有 MCP 服务器，该技能本次都不列出；缺密钥（`missing_secrets`）、服务器起不来（`mcp_server_failed`）、连不上（`mcp_connect_failed`）、Host 起不了服务器（`mcp_unavailable`）或缺自己要求的工具时，该技能与它的工具本次不列出，run 照常进行。`skills.Status` 报告每个服务器的状态、失败原因与缺的密钥，每个触发器的状态；读状态不启停服务器，问 Host 至多等 10 秒，没回应时状态为 unknown。
   - `skills/manifest_test.go`
   - `runtime/skill_tools_test.go`
   - `package_tools_e2e_test.go`
-  - `api/skill_service_test.go`
-- **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `SkillService.SetSecret` 写入，经 `SkillService.ClearSecret` 清除：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，服务只返回声明的密钥哪些已设置。值只随运行请求交给 Host，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、服务的返回值与日志。
+- **包的密钥只交给包的进程**：密钥存在 SQLite 的 `skill_secrets`，经 `SkillService.SetSecret` 写入：名字必须是技能当前清单声明的密钥，值非空且不超过 64 KiB。密钥只写不读，服务只返回声明的密钥哪些已设置。值只随运行请求交给 Host，作为环境变量传给该包的 MCP 进程与触发器命令，不进入技能快照、模型输入、审批详情、服务的返回值与日志。
   - `store/store_skills_test.go`
   - `api/skill_service_test.go`
   - `skills/manifest_test.go`
@@ -154,7 +162,7 @@
   - `tools/web_skill_eligibility_test.go`
 - **内置技能随二进制发布**：`skills/seed` 编进二进制；启动时缺少的内置技能写入 revision 1，内容与上次 release 写入的哈希不同时在当前 revision 之上写新 revision 并保留停用状态，相同则不写。二进制不再带的内置技能，当前 revision 仍是 release 写入的就写一个 release 的停用 revision；owner 或 agent 写过的保持原样。
   - `skills/library_test.go`
-- **owner 的改动基于读到的 revision**：owner 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，恢复把停用技能的当前内容写成在用的新 revision，停用写一个停用 revision；作者都是 owner，不经审批。三者都带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败，什么也不写；回滚与恢复的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），状态不对（停用已停用的、恢复在用的）或检查不过以 `ErrSkillInvalid` 拒绝。下一次 run 用写入后的内容。
+- **owner 的回滚基于读到的 revision**：owner 的回滚把选中 revision 的 `SKILL.md` 与附带文件写成在用的新 revision，作者是 owner，不经审批。回滚带 base revision，不等于当前 revision 时以 `ErrSkillConflict` 失败，什么也不写；回滚的内容经过与其他写入相同的检查（frontmatter、附带文件、清单、MCP 服务器与 provider 重名），检查不过以 `ErrSkillInvalid` 拒绝。下一次 run 用写入后的内容。
   - `skills/owner_test.go`
   - `api/skill_service_test.go`
 
@@ -176,7 +184,7 @@
   - `core/core_test.go`
   - `api/projection_test.go`
   - `approval_e2e_test.go`
-- **技能页只读后端事实**：`SkillService.Overview` 列出全部技能，已停用的也在内，带当前 revision、作者、更新时间、是否带清单、下一次 run 能否列出与原因（静态工具资格加缺的密钥）；当前 revision 的 `SKILL.md` 或清单解析不了的技能带 `problem`，列表与详情照常返回。详情给出当前 revision 的 `SKILL.md`、附带文件（不超过 64 KiB 的 UTF-8 文本带内容）与写入它的 run，有清单时给出清单内容、运行状态与密钥是否已设置；修订历史给出每个 revision 的作者、run、时间、是否停用与包哈希，任一 revision 可读。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；界面只渲染。
+- **技能的历史与差异由后端算好**：`SkillService.Revisions` 给出每个 revision 的作者、run、时间、是否停用与包哈希。两个 revision 的差异由后端逐文件按行算好：`SKILL.md` 在前，其余按路径，相同的文件省略，文本文件是带 3 行上下文的 hunk，非文本只标出变化；界面只渲染。
   - `api/skill_service_test.go`
   - `skills/diff_test.go`
   - `skills/owner_test.go`
@@ -184,20 +192,9 @@
   - `store/thread_files_test.go`
   - `core/thread_file_test.go`
   - `thread_files_e2e_test.go`
-- **触发器的视图数据按行读出**：触发器输出的每个非空行是事件、条目或 `{"view_data": {...}}`，其余失败；`view_data` 的值必须是 JSON 对象，同一行不带别的字段。
-  - `skills/manifest_test.go`
 
-## 约定、唤醒与追踪
+## 触发器与网页抓取
 
-- **任务输出从上次查到的位置接着搜**：Host 在任务的输出里从给定位置起找一段文字（至多 1024 字节），跨读取的分块也找得到，没找到时给出下一次接着搜的位置；`Stat` 查看路径是否存在、是不是目录与文件大小。产品的跟进经它们查看条件。
-  - `local/jobs_test.go`
-- **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
-  - `store/store_owner_messages_test.go`
-- **订阅源条目的 key 跨修订不变，链接只留网页地址**：`webaccess` 解析订阅源时，条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它）。
-  - `webaccess/feed_test.go`
-- **抓取只经 URL policy**：`webaccess.FetchRaw` 与 `web_fetch` 共用超时与大小上限，发现订阅源时试探的地址同样经它；loopback 与未放开的内网地址拒绝，唯一例外是产品经 `acorn.Options.Trusted` 给出的地址的 origin（协议、主机与端口）。抓取直连，不经环境变量里的代理；每次建立连接时再解析一次主机，每个地址都要过 policy，只连这些检查过的地址，重定向同样如此，校验与连接之间换了解析结果（DNS rebinding）的主机连不上。
-  - `webaccess/discover_test.go`
-  - `webaccess/url_policy_test.go`
 - **触发器的时刻只认领一次**：`skill_triggers` 记下在用技能的触发器与下一个时刻；到期触发器以 `next_at` 的条件更新认领，同一时刻只有一方认领成功，其余得到 `core.ErrTriggerNotDue`。`skills.TriggerRunner` 不运行缺密钥的包的触发器；Host 先拿到触发器所在的包（哈希不同就先放上去），再以包目录为工作目录用 `bash -c` 执行 `run`，带包的密钥环境变量，受 32 KiB 的输出上限与时限约束：默认是命令的 300 秒，清单里触发器的 `timeout` 可设 1 到 3600 秒。非零退出、超时、输出超限或有读不出的非空行都算失败。产品的调度经这些接口排时刻、运行触发器并记下结果。
   - `skills/manifest_test.go`
   - `local/trigger_test.go`
@@ -206,16 +203,13 @@
   - `store/store_skills_test.go`
 - **触发器的条目行严格解析**：输出行 `{"item": {...}}` 严格解析（key 与 title 必填，url 为绝对 http(s) 链接，published 为 RFC 3339），同一次输出里 key 不重复。
   - `skills/manifest_test.go`
-- **standalone run 只看本次输入**：standalone run 的模型只看到本次输入，不带线程历史与摘要。
-  - `history/history_test.go`
-- **owner 决定的工具等 owner 审批**：产品经 `runtime.Extension.OwnerDecides` 交给 owner 决定的工具，`approval.allow` 没有放行时由它判断每次调用：给出理由的登记审批，它写的摘要在发起时记进待批准项；没有理由的直接执行。审批详情取自产品经 `acorn.Hooks.ToolDetails` 给的说明。
-  - `runtime/approval_test.go`
-  - `api/tool_steps_test.go`
-
-## 空闲思考与用量
-
-- **主模型用量逐次记下**：主模型的每次成功调用记一条 `model.usage`，流式调用的用量含流的末尾，写入失败时报出；缺失 usage 可观察，不改变 live 契约。
-  - `runtime/usage_test.go`
+- **触发器的视图数据按行读出**：触发器输出的每个非空行是事件、条目或 `{"view_data": {...}}`，其余失败；`view_data` 的值必须是 JSON 对象，同一行不带别的字段。
+  - `skills/manifest_test.go`
+- **订阅源条目的 key 跨修订不变，链接只留网页地址**：`webaccess` 解析订阅源时，条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它）。
+  - `webaccess/feed_test.go`
+- **抓取只经 URL policy**：`webaccess.FetchRaw` 与 `web_fetch` 共用超时与大小上限，发现订阅源时试探的地址同样经它；loopback 与未放开的内网地址拒绝，唯一例外是产品经 `acorn.Options.Trusted` 给出的地址的 origin（协议、主机与端口）。抓取直连，不经环境变量里的代理；每次建立连接时再解析一次主机，每个地址都要过 policy，只连这些检查过的地址，重定向同样如此，校验与连接之间换了解析结果（DNS rebinding）的主机连不上。
+  - `webaccess/discover_test.go`
+  - `webaccess/url_policy_test.go`
 
 ## 外部 agent
 
@@ -241,16 +235,15 @@
   - `runtime/approval_review_test.go`
   - `local/jobs_test.go`
   - `store/schema_version_test.go`
-- **本机执行在进程内，总是可用**：`shell`、`job`、`files`、`send_file` 与 `skill_inspect` 由 `local.Host` 在 Acorn 进程里直接执行，没有 HTTP 服务与 token；Host 自己的文件放在 `<storage_dir>/local/` 下。配置里还有 `workstation` 一节时加载失败并指出这一节。
+- **本机执行在进程内，总是可用**：`shell`、`job`、`files`、`send_file` 与 `skill_inspect` 由 `local.Host` 在 Acorn 进程里直接执行，没有 HTTP 服务与 token；Host 自己的文件放在 `<storage_dir>/local/` 下。
   - `local/host_test.go`
-  - `config/config_load_test.go`
 - **按段编辑只改旧文本所在之处**：`files` 的 edit 经 `textedit` 修改文本：每段旧文本对照修改前的全文，必须只出现一次；完全对不上时把行尾空白、弯引号、破折号与不换行空格归一后再找，仍然对不上或出现多次就报错并指出是第几段；各段不能重叠；要么全部生效，要么文本不变。CRLF 换行与 BOM 保持原样，结果给出每段新文本所在的行。Host 写到旁边的临时文件再整体换入，保留文件权限，只改 UTF-8 文本文件。
   - `textedit/textedit_test.go`
   - `local/host_test.go`
-  - `tools/workstation_tools_test.go`
+  - `tools/host_tools_test.go`
 - **shell 的命令是任务，长命令留在后台**：Host 为每条命令建 `<storage_dir>/local/jobs/<id>/`，记下命令、状态与起止时间，stdout 与 stderr 交错写进 `output.log`，超过 64 MiB 的部分计数后丢弃；命令在自己的进程组里运行，至多 24 小时，到时或经 `job stop` 先 SIGTERM、5 秒后 SIGKILL 整组。`shell` 等到 `wait_seconds`（0 到 600，默认 120）为止：结束了就返回退出码与输出的首尾，还在跑就返回任务 id 与输出的末尾，任务继续。输出摘录与分页读取都不切断 UTF-8 字符，摘录写明省略了多少字节、从哪读回。Host 关闭时停掉仍在运行的任务，记为 stopped，说明是 Acorn 退出时停止的；Host 重新打开时仍记为 running 的任务标为 lost（Acorn 在它运行时退出，没来得及停掉），结束超过 7 天的任务目录被删除。
   - `local/jobs_test.go`
-  - `tools/workstation_tools_test.go`
+  - `tools/host_tools_test.go`
 - **命令在 owner 的账户与环境里执行，看不到配置里的密钥**：Host 用 `bash -c` 以 Acorn 进程的用户执行命令，环境是进程的环境去掉配置文件在密钥字段（模型、搜索、审查的 key，MCP provider 的 `env`，以及产品经 `config.Config.ExpandSecrets` 加进来的字段）里用 `${NAME}` 引用过的变量，不覆盖 `HOME`，也不改 `PATH`；技能包的 MCP 服务器与触发器同样如此，另加该包的密钥。`~` 是 owner 的主目录，相对路径从 `<storage_dir>/local/home/` 解析。
   - `config/config_load_test.go`
   - `local/host_test.go`
@@ -261,7 +254,7 @@
   - `mcp/manager_connection_test.go`
 - **文件经 Host 往返**：每次 run 前，对话里已发送的 owner 文件按 id 复制到 `<storage_dir>/local/uploads/<file_id>/<文件名>`（写在旁边再整体换入），不再属于任何对话的副本被删除；复制失败时 run 继续，模型从消息附注里得知原因。模型看到每条 owner 消息附带的文件名、类型、大小与路径，≤10 MiB 的 JPEG/PNG/WebP/GIF 作为图片输入随消息交给模型并按 `core.ImageInputTokens` 计入输入预算。`send_file` 是 eager 工具，经 Host 读取文件，超过 `files.max_send_mib` 时失败，存为本 run 的 agent 文件。对话的消息把 agent 文件列在本 run 的回复下；run 没有回复时，列在它的输入之后一条以 run id 为 id 的无文本 assistant 消息里。
   - `local/files_test.go`
-  - `tools/workstation_tools_test.go`
+  - `tools/host_tools_test.go`
   - `runtime/tokens_test.go`
   - `thread_files_e2e_test.go`
 - **包的 MCP 服务器由 Host 守护**：`RunMCPServers` 给出应运行的包（名字、包哈希、密钥环境变量），Host 停止其余服务器，包哈希或环境变了的重启，新的启动，最多等 90 秒报告每个服务器能否服务。服务器在 supervisor 下运行：以包目录为工作目录、独立进程组、退避重启，Host 关闭时连同子进程一起结束；stderr 以 `mcp:<name>` 为前缀、去掉终端颜色码写入 `<storage_dir>/local/servers.log`；包目录的哈希必须与请求一致。Host 以 MCP 客户端经 stdio 连接服务器，把它的工具挂在进程内的一个 MCP 服务上，run 经内存里的会话连接，不开监听端口，会话跨重启保留；服务器 stdout 里不是 JSON-RPC 消息的行以 `stray stdout:` 记进 `mcp:<name>` 日志并跳过，会话照常；进程退出或 stdio 会话仍然断开（管道关闭、客户端解不开的消息、超长的行）都算一次失败，停掉进程后退避重启，重启进行中的调用等它结束再报告；不再运行的服务器的会话随之结束，也不再接受新会话。
@@ -271,4 +264,6 @@
   - `local/render_test.go`
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
   - `local/host_test.go`
-  - `tools/workstation_tools_test.go`
+  - `tools/host_tools_test.go`
+- **任务输出从上次查到的位置接着搜**：Host 在任务的输出里从给定位置起找一段文字（至多 1024 字节），跨读取的分块也找得到，没找到时给出下一次接着搜的位置；`Stat` 查看路径是否存在、是不是目录与文件大小。产品的跟进经它们查看条件。
+  - `local/jobs_test.go`

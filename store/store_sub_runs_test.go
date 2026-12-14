@@ -168,16 +168,8 @@ func TestSubRunsStayOutOfTheConversation(t *testing.T) {
 	if err != nil || latestBySession["chat"] == nil || latestBySession["chat"].RunID != "parent" {
 		t.Fatalf("latest runs = %+v, %v", latestBySession, err)
 	}
-	active, err := s.ListActiveRuns(ctx, 10)
-	if err != nil || len(active) != 1 || active[0].RunID != "parent" {
-		t.Fatalf("active runs = %+v, %v", active, err)
-	}
 	endRun(t, s, "sub_running", core.RunStatusFailed)
 	endRun(t, s, "parent", core.RunStatusSucceeded)
-	terminal, err := s.ListRecentTerminalRuns(ctx, 10)
-	if err != nil || len(terminal) != 1 || terminal[0].RunID != "parent" {
-		t.Fatalf("terminal runs = %+v, %v", terminal, err)
-	}
 
 	if err := s.CreateRun(ctx, core.RunCreateParams{RunID: "next", SessionID: "chat", TurnIndex: 2, Input: "再读"}); err != nil {
 		t.Fatal(err)

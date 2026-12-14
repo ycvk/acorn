@@ -9,8 +9,8 @@ import (
 )
 
 // buildAcceptDeclineDecision handles pending actions whose only choices are
-// accept and decline. The mobile client sends the chosen option id alongside
-// the decision, so a selected_option_id equal to the decision is accepted.
+// accept and decline. The interface sends the chosen option id alongside the
+// decision, so a selected_option_id equal to the decision is accepted.
 func buildAcceptDeclineDecision(record core.PendingActionRecord, input PendingActionDecisionInput, eventKind string) (core.PendingActionStatus, []byte, string, map[string]any, error) {
 	selected := strings.TrimSpace(input.SelectedOptionID)
 	if strings.TrimSpace(input.Answer) != "" || (selected != "" && selected != strings.TrimSpace(strings.ToLower(input.Decision))) {

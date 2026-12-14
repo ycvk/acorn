@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,13 +11,6 @@ import (
 	"github.com/ycvk/acorn/skills"
 	"github.com/ycvk/acorn/store"
 )
-
-// noServers is a host that runs no package servers.
-type noServers struct{}
-
-func (noServers) MCPServers(context.Context) ([]skills.ServerStatus, error) {
-	return nil, nil
-}
 
 type testSkillFixture struct {
 	name        string
@@ -50,20 +42,16 @@ func newSkillTestEnv(t *testing.T) skillTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := skills.NewStatus(library, db, noServers{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg := config.DefaultConfig()
 	cfg.Runtime.StorageDir = t.TempDir()
-	service, err := NewSkillService(cfg, library, status, nil)
+	service, err := NewSkillService(cfg, library, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return skillTestEnv{db: db, library: library, service: service}
 }
 
-// importSkill installs a package as the owner does with acorn skills import.
+// importSkill installs a package as the owner's import does.
 func (e skillTestEnv) importSkill(t *testing.T, files ...core.SkillFile) core.Skill {
 	t.Helper()
 	skill, err := e.library.Import(t.Context(), files, false)

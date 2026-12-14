@@ -16,15 +16,15 @@ import (
 	"github.com/ycvk/acorn/store"
 )
 
-func workstationSpecs(t *testing.T) map[string]core.ToolSpec {
+func hostSpecs(t *testing.T) map[string]core.ToolSpec {
 	t.Helper()
-	specs, _ := workstationSpecsWithFiles(t, 1<<20)
+	specs, _ := hostSpecsWithFiles(t, 1<<20)
 	return specs
 }
 
-// workstationSpecsWithFiles builds the workstation tools on a real host and
+// hostSpecsWithFiles builds the host tools on a real host and
 // store; send_file runs as run_send in thread thread_send.
-func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.ToolSpec, *store.Store) {
+func hostSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.ToolSpec, *store.Store) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	client, err := local.New(local.Config{Dir: t.TempDir(), Supervisor: local.NewSupervisor(io.Discard)})
@@ -40,7 +40,7 @@ func workstationSpecsWithFiles(t *testing.T, maxSend int64) (map[string]core.Too
 	if _, err := db.CreateSession(context.Background(), "thread_send", "files"); err != nil {
 		t.Fatal(err)
 	}
-	specs, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{
+	specs, err := BuildHostToolSpecs(HostToolsConfig{
 		Service: client, WorkDir: client.Home(), Thread: "thread_send", Files: db, Context: fixedArtifactContext{runID: "run_send", sessionID: "thread_send"},
 		MaxOutputBytes: 4096, MaxSendBytes: maxSend,
 	})
@@ -59,8 +59,8 @@ func invoke(t *testing.T, spec core.ToolSpec, args string) (string, error) {
 	return spec.Tool.(einotool.InvokableTool).InvokableRun(context.Background(), args)
 }
 
-func TestWorkstationToolsRunCommandsAndFiles(t *testing.T) {
-	specs := workstationSpecs(t)
+func TestHostToolsRunCommandsAndFiles(t *testing.T) {
+	specs := hostSpecs(t)
 	for _, name := range []string{"shell", "job", "files"} {
 		spec := specs[name]
 		if !spec.Enabled() {
@@ -98,7 +98,7 @@ func TestWorkstationToolsRunCommandsAndFiles(t *testing.T) {
 // A command still running when shell stops waiting keeps running as a job,
 // which job reads and stops.
 func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
-	specs := workstationSpecs(t)
+	specs := hostSpecs(t)
 	out, err := invoke(t, specs["shell"], `{"command":"echo start; sleep 2; echo 完成","wait_seconds":0}`)
 	if err != nil {
 		t.Fatal(err)
@@ -153,14 +153,14 @@ func TestShellLeavesLongCommandsRunningAsJobs(t *testing.T) {
 	}
 }
 
-func TestWorkstationToolsNeedAHost(t *testing.T) {
-	if _, err := BuildWorkstationToolSpecs(WorkstationToolsConfig{}); err == nil {
+func TestHostToolsNeedAHost(t *testing.T) {
+	if _, err := BuildHostToolSpecs(HostToolsConfig{}); err == nil {
 		t.Fatal("tools without a host were built")
 	}
 }
 
-func TestSendFileHandsTheOwnerAWorkstationFile(t *testing.T) {
-	specs, db := workstationSpecsWithFiles(t, 1<<20)
+func TestSendFileHandsTheOwnerAHostFile(t *testing.T) {
+	specs, db := hostSpecsWithFiles(t, 1<<20)
 	if spec := specs["send_file"]; !spec.Enabled() {
 		t.Fatalf("send_file is disabled: %+v", spec.Health)
 	}

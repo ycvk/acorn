@@ -17,9 +17,9 @@ import (
 	"github.com/ycvk/acorn/textedit"
 )
 
-// WorkstationService is what the shell, job, files and send_file tools need
+// HostService is what the shell, job, files and send_file tools need
 // of the host that runs them.
-type WorkstationService interface {
+type HostService interface {
 	Resolve(base, path string) string
 	StartJob(ctx context.Context, req local.JobStartRequest) (local.JobResult, error)
 	Jobs(ctx context.Context, thread string) ([]local.Job, error)
@@ -32,13 +32,13 @@ type WorkstationService interface {
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 }
 
-// WorkstationToolsConfig carries the host behind shell, job, files and
+// HostToolsConfig carries the host behind shell, job, files and
 // send_file and the thread files send_file stores into. WorkDir is the
 // directory commands start in and relative paths resolve in: the run's
 // thread's own, or the agent's when the thread has none. Thread is the run's
 // thread, whose jobs job lists.
-type WorkstationToolsConfig struct {
-	Service        WorkstationService
+type HostToolsConfig struct {
+	Service        HostService
 	WorkDir        string
 	Thread         string
 	Files          core.ThreadFiles
@@ -164,20 +164,20 @@ type FilesOutput struct {
 	Lines []int `json:"lines,omitempty"`
 }
 
-// BuildWorkstationToolSpecs returns the specs for shell, job, files and
+// BuildHostToolSpecs returns the specs for shell, job, files and
 // send_file.
-func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, error) {
+func BuildHostToolSpecs(cfg HostToolsConfig) ([]core.ToolSpec, error) {
 	if cfg.Service == nil {
-		return nil, errors.New("workstation tools need the host that runs them")
+		return nil, errors.New("host tools need the host that runs them")
 	}
 	if cfg.MaxOutputBytes < 1 || cfg.MaxSendBytes < 1 {
-		return nil, errors.New("workstation tools need a positive MaxOutputBytes and MaxSendBytes")
+		return nil, errors.New("host tools need a positive MaxOutputBytes and MaxSendBytes")
 	}
 	if cfg.WorkDir == "" {
-		return nil, errors.New("workstation tools need the directory commands start in")
+		return nil, errors.New("host tools need the directory commands start in")
 	}
 	if cfg.Files == nil || cfg.Context == nil {
-		return nil, errors.New("workstation tools need thread files and the tool call context")
+		return nil, errors.New("host tools need thread files and the tool call context")
 	}
 	shell, err := buildShellTool(cfg)
 	if err != nil {
@@ -198,7 +198,7 @@ func BuildWorkstationToolSpecs(cfg WorkstationToolsConfig) ([]core.ToolSpec, err
 	return []core.ToolSpec{enabledLocalSpec("shell", shell), enabledLocalSpec("job", job), enabledLocalSpec("files", files), enabledLocalSpec("send_file", send)}, nil
 }
 
-func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
+func buildShellTool(cfg HostToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Run a bash command on the owner's Mac, as the owner's own user, with the programs the owner installed, such as git and gh. Commands start in %s unless dir says otherwise; ~ is the owner's home directory. "+
 		"Every command runs as a job: shell waits up to wait_seconds for it, and a command still running then keeps running in the background, for up to %d hours, with its job_id. "+
 		"Output is stdout and stderr together; the whole of it stays in output_path, and the result shows its beginning and end. Check, read or stop a job with the job tool, and set a follow_up to be woken when it ends.", cfg.WorkDir, local.MaxJobSeconds/3600)
@@ -241,8 +241,8 @@ func buildShellTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	})
 }
 
-func buildJobTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
-	description := fmt.Sprintf("Check on the jobs shell started in this conversation: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when Acorn quit while it ran.", cfg.MaxOutputBytes)
+func buildJobTool(cfg HostToolsConfig) (einotool.BaseTool, error) {
+	description := fmt.Sprintf("Check on the jobs shell started in this conversation: list the newest, see one's state, read its output %d bytes at a time from an offset, or stop it. A job is running, exited (with its exit code), stopped, or lost when the app quit while it ran.", cfg.MaxOutputBytes)
 	return LocalTool("job", description, func(ctx context.Context, input JobInput) (JobToolOutput, error) {
 		if input.Action != "list" && strings.TrimSpace(input.JobID) == "" {
 			return JobToolOutput{}, fmt.Errorf("job: job_id is required for %s", input.Action)
@@ -289,7 +289,7 @@ func jobView(job local.Job) JobView {
 	return JobView{ID: job.ID, Command: job.Command, State: job.State, ExitCode: job.ExitCode, Note: job.Note, StartedAt: job.StartedAt, EndedAt: job.EndedAt, OutputBytes: job.OutputBytes, OutputPath: job.OutputPath, OutputGone: job.OutputGone}
 }
 
-func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
+func buildFilesTool(cfg HostToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Read, write or edit a UTF-8 text file on the owner's Mac. Relative paths are in %s; ~ is the owner's home directory. read returns at most %d bytes and says when the file is longer. To change part of a file, such as a line of a script or a setting, use edit instead of writing the whole file again; line endings stay as they were. Use shell for other files and listings.", cfg.WorkDir, cfg.MaxOutputBytes)
 	return LocalTool("files", description, func(ctx context.Context, input FilesInput) (FilesOutput, error) {
 		if strings.TrimSpace(input.Path) == "" {
@@ -321,7 +321,7 @@ func buildFilesTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
 	})
 }
 
-func buildSendFileTool(cfg WorkstationToolsConfig) (einotool.BaseTool, error) {
+func buildSendFileTool(cfg HostToolsConfig) (einotool.BaseTool, error) {
 	description := fmt.Sprintf("Send the owner a file from the owner's Mac, such as a book or document you downloaded or a file you made. It appears under your reply in this conversation, where the owner can open or save it; images show inline. Files are at most %d MiB. Say in your reply what you sent.", cfg.MaxSendBytes>>20)
 	return LocalTool("send_file", description, func(ctx context.Context, input SendFileInput) (SendFileOutput, error) {
 		if strings.TrimSpace(input.Path) == "" {

@@ -341,22 +341,6 @@ func (s *Store) SetSkillSecret(ctx context.Context, skill, name, value string, a
 	return nil
 }
 
-// DeleteSkillSecret removes the value of one secret of a skill; a secret
-// without a value stays without one.
-func (s *Store) DeleteSkillSecret(ctx context.Context, skill, name string) error {
-	if skill == "" || name == "" {
-		return errors.New("delete skill secret: skill and name are required")
-	}
-	err := s.Transaction(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM skill_secrets WHERE skill = ? AND name = ?`, skill, name)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("delete secret %s of skill %s: %w", name, skill, err)
-	}
-	return nil
-}
-
 // SkillSecrets reads the values of a skill's secrets by name.
 func (s *Store) SkillSecrets(ctx context.Context, skill string) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT name, value FROM skill_secrets WHERE skill = ? ORDER BY name`, skill)

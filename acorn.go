@@ -119,7 +119,7 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		return nil, err
 	}
 	if len(abandoned) > 0 {
-		slog.Warn("failed runs whose Acorn process stopped before they ended", "runs", abandoned)
+		slog.Warn("failed runs whose process stopped before they ended", "runs", abandoned)
 	}
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
@@ -238,7 +238,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 		ToolRegistry:    registry,
 		Sources:         hooks.Sources,
 		History:         threads,
-		Workstation:     buildWorkstationTools(k.cfg, k.local, k.store, k.bridge),
+		HostTools:       buildHostTools(k.cfg, k.local, k.store, k.bridge),
 		SubRunScratch:   k.local.SubRunScratch(),
 		LocalDir:        k.local.Dir(),
 		Reviewer:        actionReviewer,
@@ -270,7 +270,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 	}
 
 	k.runResume = api.NewRunResumeService(k.store).WithResume(resumeRun)
-	skillService, err := api.NewSkillService(k.cfg, k.skills, k.packageStatus, hooks.ToolNames)
+	skillService, err := api.NewSkillService(k.cfg, k.skills, hooks.ToolNames)
 	if err != nil {
 		return err
 	}
@@ -289,11 +289,10 @@ func (k *Kernel) Start(hooks Hooks) error {
 	k.services = api.Services{
 		Threads:       threadService,
 		Runs:          runs,
-		Events:        api.NewEventService(k.store, k.store, events),
+		Events:        api.NewEventService(k.store, events),
 		PendingAction: api.NewPendingActionService(k.store).WithSkillPackages(k.store).WithSkillChanges(k.skills).WithToolDetails(hooks.ToolDetails).WithResumer(k.runResume),
 		Skills:        skillService,
 		Capabilities:  capabilities,
-		Inbox:         api.NewInboxService(k.store, capabilities),
 	}
 	return nil
 }

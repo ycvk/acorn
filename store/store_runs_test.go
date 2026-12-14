@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,98 +166,6 @@ func TestLoadEventsAfterFiltersExclusiveCursor(t *testing.T) {
 	if items[0].Sequence != second.Sequence || items[1].Sequence != third.Sequence {
 		t.Fatalf("sequences = [%d, %d], want [%d, %d]", items[0].Sequence, items[1].Sequence, second.Sequence, third.Sequence)
 	}
-}
-
-func TestListInboxRunsFiltersSessionRunsByStatus(t *testing.T) {
-	dir := t.TempDir()
-	store, err := Open(filepath.Join(dir, "state"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	ctx := context.Background()
-	for _, sessionID := range []string{"session_active", "session_done", "session_failed"} {
-		if _, err := store.CreateSession(ctx, sessionID, ""); err != nil {
-			t.Fatalf("create session %s: %v", sessionID, err)
-		}
-	}
-	if err := store.CreateRun(ctx, core.RunCreateParams{
-		RunID:     "run_active",
-		SessionID: "session_active",
-		TurnIndex: 1,
-		Input:     "working",
-	}); err != nil {
-		t.Fatalf("create active run: %v", err)
-	}
-	if err := store.CreateRun(ctx, core.RunCreateParams{
-		RunID:     "run_done",
-		SessionID: "session_done",
-		TurnIndex: 1,
-		Input:     "done",
-	}); err != nil {
-		t.Fatalf("create done run: %v", err)
-	}
-	if _, _, err := store.FinishRun(ctx, core.RunEnd{RunID: "run_done", Status: core.RunStatusSucceeded, Output: "done", Error: "", Event: "run.completed"}); err != nil {
-		t.Fatalf("finish done run: %v", err)
-	}
-	if err := store.CreateRun(ctx, core.RunCreateParams{
-		RunID:     "run_failed",
-		SessionID: "session_failed",
-		TurnIndex: 1,
-		Input:     "failed",
-	}); err != nil {
-		t.Fatalf("create failed run: %v", err)
-	}
-	if _, _, err := store.FinishRun(ctx, core.RunEnd{RunID: "run_failed", Status: core.RunStatusFailed, Output: "", Error: "boom", Event: "run.failed"}); err != nil {
-		t.Fatalf("finish failed run: %v", err)
-	}
-	if err := store.CreateRun(ctx, core.RunCreateParams{
-		RunID: "run_cli",
-		Input: "cli",
-	}); err != nil {
-		t.Fatalf("create cli run: %v", err)
-	}
-
-	active, err := store.ListActiveRuns(ctx, 10)
-	if err != nil {
-		t.Fatalf("ListActiveRuns: %v", err)
-	}
-	if len(active) != 1 || active[0].RunID != "run_active" {
-		t.Fatalf("active runs = %#v, want only run_active", active)
-	}
-
-	terminal, err := store.ListRecentTerminalRuns(ctx, 10)
-	if err != nil {
-		t.Fatalf("ListRecentTerminalRuns: %v", err)
-	}
-	got := runIDs(terminal)
-	want := []string{"run_failed", "run_done"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("terminal runs = %#v, want %#v", got, want)
-	}
-
-	// A deleted thread takes its runs along; one with a running run stays.
-	if err := store.DeleteThread(ctx, "session_active"); !errors.Is(err, core.ErrThreadBusy) {
-		t.Fatalf("delete busy thread: err = %v", err)
-	}
-	if err := store.DeleteThread(ctx, "session_done"); err != nil {
-		t.Fatalf("delete session_done: %v", err)
-	}
-	if active, err := store.ListActiveRuns(ctx, 10); err != nil || len(active) != 1 {
-		t.Fatalf("active runs after delete = %#v, %v", active, err)
-	}
-	if terminal, err := store.ListRecentTerminalRuns(ctx, 10); err != nil || strings.Join(runIDs(terminal), ",") != "run_failed" {
-		t.Fatalf("terminal runs after delete = %#v, %v", runIDs(terminal), err)
-	}
-}
-
-func runIDs(items []core.RunRecord) []string {
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		out = append(out, item.RunID)
-	}
-	return out
 }
 
 func TestLoadEventsAfterFailsLoudlyOnCorruptPayloadJSON(t *testing.T) {

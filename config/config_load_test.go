@@ -198,18 +198,6 @@ context:
 	}
 }
 
-// Commands and files run on this computer; a config that still points at a
-// workstation is rejected at that section.
-func TestLoadRejectsTheWorkstationSection(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "acorn.yaml")
-	if err := os.WriteFile(path, []byte("workstation:\n  url: http://127.0.0.1:7810\n  token: ${ACORN_WORKSTATION_TOKEN}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "field workstation not found") {
-		t.Fatalf("Load = %v", err)
-	}
-}
-
 // The browser that renders pages is found on PATH by name or resolved
 // against the config's directory.
 func TestLoadResolvesTheChromiumPath(t *testing.T) {

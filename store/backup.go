@@ -102,7 +102,7 @@ func RestoreStorage(ctx context.Context, storageDir, copyPath string, modules []
 	}
 	lock, err := lockStorage(storageDir, true)
 	if err != nil {
-		return fmt.Errorf("restore needs Acorn stopped: %w", err)
+		return fmt.Errorf("restore needs the app stopped: %w", err)
 	}
 	defer lock.Close()
 	target := filepath.Join(storageDir, "acorn.db")

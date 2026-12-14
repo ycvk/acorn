@@ -54,18 +54,18 @@ func SkillRetireApproval(ctx context.Context, changes SkillChanges, arguments st
 	if skill.SeedSHA256 != "" {
 		kind = "内置技能"
 	}
-	return fmt.Sprintf("停用%s %s（现为第 %d 版，%s写的）：之后的 run 不再用它，在技能页可以恢复。", kind, name, skill.Revision, skillAuthorName(skill.Author)), nil
+	return fmt.Sprintf("停用%s %s（现为第 %d 版，%s）：之后的 run 不再用它。", kind, name, skill.Revision, skillWrittenBy(skill.Author)), nil
 }
 
-// skillAuthorName is who wrote a revision, as the owner reads it.
-func skillAuthorName(author core.SkillAuthor) string {
+// skillWrittenBy says who wrote a revision, as the owner reads it.
+func skillWrittenBy(author core.SkillAuthor) string {
 	switch author {
 	case core.SkillAuthorOwner:
-		return "你"
+		return "你写的"
 	case core.SkillAuthorAgent:
-		return "Acorn"
+		return "agent 写的"
 	default:
-		return "发布版本"
+		return "发布版本写的"
 	}
 }
 

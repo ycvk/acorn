@@ -138,8 +138,8 @@ func TestApprovalDescriberSaysWhichSkillARetirementTakesOutOfUse(t *testing.T) {
 		"old":           {ID: "old", Revision: 3, Retired: true, Author: core.SkillAuthorOwner},
 	}}}
 	for _, tc := range []struct{ arguments, want string }{
-		{`{"name":"skill-creator","base_revision":6}`, "停用内置技能 skill-creator（现为第 6 版，发布版本写的）：之后的 run 不再用它，在技能页可以恢复。"},
-		{`{"name":"shop-orders","base_revision":2}`, "停用技能 shop-orders（现为第 2 版，Acorn写的）：之后的 run 不再用它，在技能页可以恢复。"},
+		{`{"name":"skill-creator","base_revision":6}`, "停用内置技能 skill-creator（现为第 6 版，发布版本写的）：之后的 run 不再用它。"},
+		{`{"name":"shop-orders","base_revision":2}`, "停用技能 shop-orders（现为第 2 版，agent 写的）：之后的 run 不再用它。"},
 		{`{"name":"shop-orders","base_revision":1}`, "技能 shop-orders 现在是第 2 版，这次停用基于第 1 版，会失败。"},
 		{`{"name":"old","base_revision":3}`, "技能 old 已经停用，这次停用会失败。"},
 		{`{"name":"gone","base_revision":1}`, "技能 gone 不存在，这次停用会失败。"},

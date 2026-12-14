@@ -6,7 +6,7 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
-// RunEvent is the client-visible live event envelope used by /v1 run detail and SSE.
+// RunEvent is the live event envelope the interface is shown.
 type RunEvent struct {
 	EventID string    `json:"event_id"`
 	RunID   string    `json:"run_id"`

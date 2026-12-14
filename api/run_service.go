@@ -207,16 +207,16 @@ func (s *RunService) StartQueuedRuns(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// ResumeWake is what wakes a run that continues one Acorn cut off as it
+// ResumeWake is what wakes a run that continues one the app cut off as it
 // quit, and ResumeInput its input, which starts with "[resume]".
 const (
-	ResumeWake  = "resume after Acorn quit"
-	ResumeInput = "[resume] Acorn quit while your previous run in this conversation was still working, and that run stopped halfway. " +
+	ResumeWake  = "resume after the app quit"
+	ResumeInput = "[resume] The app quit while your previous run in this conversation was still working, and that run stopped halfway. " +
 		"First find out what it left half done, such as files it was changing and the commands and jobs that were cut off (job lists them), then carry on with the owner's request from the conversation."
 )
 
-// maxResumes is how many runs in a row continue the work of runs Acorn cut
-// off; past them the thread waits for the owner.
+// maxResumes is how many runs in a row continue the work of runs the app
+// cut off; past them the thread waits for the owner.
 const maxResumes = 2
 
 // ResumeCutRuns starts a run in every thread whose newest run Acorn cut off

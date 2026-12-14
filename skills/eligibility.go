@@ -10,7 +10,7 @@ type EligibilityContext struct {
 	AvailableTools []string
 }
 
-// filesTool reads a skill's files on the workstation.
+// filesTool reads a skill's files on the host.
 const filesTool = "files"
 
 // MCPToolPrefix starts the names of the tools a skill's MCP server provides.
@@ -27,7 +27,7 @@ func BuildSnapshot(scan ScanResult, ctx EligibilityContext) Snapshot {
 }
 
 // Evaluate says whether a run can use the skill: it has every required tool,
-// and the workstation's files tool when the skill carries files. The tools of
+// and the host's files tool when the skill carries files. The tools of
 // the skill's own MCP server are checked once the server is connected.
 func Evaluate(item Spec, ctx EligibilityContext) View {
 	var reasons []string
@@ -44,7 +44,7 @@ func Evaluate(item Spec, ctx EligibilityContext) View {
 		reasons = append(reasons, "missing_required_tools:"+strings.Join(missing, ","))
 	}
 	if len(item.Files) > 0 && !slices.Contains(ctx.AvailableTools, filesTool) {
-		reasons = append(reasons, "files_need_workstation")
+		reasons = append(reasons, "missing_files_tool")
 	}
 	return View{Spec: CopySpec(item), Eligible: len(reasons) == 0, DisabledReasons: reasons}
 }

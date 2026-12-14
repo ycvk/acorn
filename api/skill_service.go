@@ -18,40 +18,29 @@ import (
 // own changes, which no approval gates.
 type SkillLibrary interface {
 	Scan(ctx context.Context) (*skills.ScanResult, error)
-	Entries(ctx context.Context) ([]skills.Entry, error)
 	Entry(ctx context.Context, name string) (skills.Entry, error)
 	Revisions(ctx context.Context, name string) ([]core.SkillRevision, error)
 	Version(ctx context.Context, name string, revision int64) (skills.Version, error)
 	MissingSecrets(ctx context.Context, spec skills.Spec) ([]string, error)
 	Import(ctx context.Context, entries []core.SkillFile, replace bool) (core.Skill, error)
-	RetireForOwner(ctx context.Context, name string, baseRevision int64) (core.Skill, error)
-	Restore(ctx context.Context, name string, baseRevision int64) (core.Skill, error)
 	Rollback(ctx context.Context, name string, revision, baseRevision int64) (core.Skill, error)
 	SetSecret(ctx context.Context, name, secret, value string) error
-	ClearSecret(ctx context.Context, name, secret string) error
-}
-
-// PackageStatus reads how the packages of the skills in use run.
-type PackageStatus interface {
-	Servers(ctx context.Context) ([]skills.ServerReport, error)
-	Triggers(ctx context.Context) ([]skills.TriggerReport, error)
 }
 
 type SkillService struct {
 	cfg     *config.Config
 	library SkillLibrary
-	status  PackageStatus
 	// extraTools are the tools runs have besides the runtime's own, by name.
 	extraTools []string
 }
 
 // NewSkillService judges skills eligible by the runtime's tools, those of
 // the configured MCP providers and extraTools.
-func NewSkillService(cfg *config.Config, library SkillLibrary, status PackageStatus, extraTools []string) (*SkillService, error) {
-	if library == nil || status == nil {
-		return nil, errors.New("skill service: library and package status are required")
+func NewSkillService(cfg *config.Config, library SkillLibrary, extraTools []string) (*SkillService, error) {
+	if library == nil {
+		return nil, errors.New("skill service: library is required")
 	}
-	return &SkillService{cfg: cfg, library: library, status: status, extraTools: extraTools}, nil
+	return &SkillService{cfg: cfg, library: library, extraTools: extraTools}, nil
 }
 
 // Import installs a package the owner read from a directory or zip. An
@@ -115,25 +104,6 @@ type SkillOverview struct {
 	Reasons  []string
 }
 
-// Overview lists every stored skill, retired ones and ones that no longer
-// parse included.
-func (s *SkillService) Overview(ctx context.Context) ([]SkillSummaryDTO, error) {
-	entries, err := s.library.Entries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	eligibility := s.eligibility()
-	out := make([]SkillSummaryDTO, 0, len(entries))
-	for _, entry := range entries {
-		overview, err := s.overview(ctx, entry, eligibility)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, skillSummaryDTO(overview))
-	}
-	return out, nil
-}
-
 // overview says whether the next run lists a skill: it is in use, parses,
 // has the tools it requires and the values of its package's secrets.
 func (s *SkillService) overview(ctx context.Context, entry skills.Entry, eligibility skills.EligibilityContext) (SkillOverview, error) {
@@ -169,82 +139,10 @@ func (s *SkillService) summaryOf(ctx context.Context, name string) (SkillSummary
 	return skillSummaryDTO(overview), nil
 }
 
-// SkillPage is a skill as its page shows it: the overview, the content of
-// its current revision, and its package when the skill has a manifest that
-// parses.
-type SkillPage struct {
-	Overview SkillOverview
-	Current  skills.Version
-	Package  *SkillPackageState
-}
-
-// SkillPackageState is what a skill's package declares and how it runs.
-// Server and Triggers report how the package runs only while the skill is in
-// use; Secrets says which declared secrets have a value.
-type SkillPackageState struct {
-	Spec     skills.Spec
-	Server   *skills.ServerReport
-	Triggers []skills.TriggerReport
-	Secrets  []SkillSecretState
-}
-
 // SkillSecretState says whether a secret a package declares has a value.
 type SkillSecretState struct {
 	Name string
 	Set  bool
-}
-
-// Page reads a skill with its current content and how its package runs.
-func (s *SkillService) Page(ctx context.Context, name string) (SkillDetailDTO, error) {
-	page, err := s.page(ctx, name)
-	if err != nil {
-		return SkillDetailDTO{}, err
-	}
-	return skillDetailDTO(page), nil
-}
-
-func (s *SkillService) page(ctx context.Context, name string) (SkillPage, error) {
-	overview, err := s.overviewOf(ctx, name)
-	if err != nil {
-		return SkillPage{}, err
-	}
-	entry := overview.Entry
-	current, err := s.library.Version(ctx, entry.Skill.ID, entry.Skill.Revision)
-	if err != nil {
-		return SkillPage{}, err
-	}
-	page := SkillPage{Overview: overview, Current: current}
-	if entry.Problem != "" || !skills.HasManifest(entry.Skill.Files) {
-		return page, nil
-	}
-	state := &SkillPackageState{Spec: entry.Spec}
-	if state.Secrets, err = s.secretStates(ctx, entry.Spec); err != nil {
-		return SkillPage{}, err
-	}
-	if !entry.Skill.Retired {
-		if entry.Spec.MCP != nil {
-			servers, err := s.status.Servers(ctx)
-			if err != nil {
-				return SkillPage{}, err
-			}
-			if i := slices.IndexFunc(servers, func(r skills.ServerReport) bool { return r.Skill == entry.Skill.ID }); i >= 0 {
-				state.Server = &servers[i]
-			}
-		}
-		if len(entry.Spec.Triggers) > 0 {
-			triggers, err := s.status.Triggers(ctx)
-			if err != nil {
-				return SkillPage{}, err
-			}
-			for _, t := range triggers {
-				if t.Skill == entry.Skill.ID {
-					state.Triggers = append(state.Triggers, t)
-				}
-			}
-		}
-	}
-	page.Package = state
-	return page, nil
 }
 
 func (s *SkillService) secretStates(ctx context.Context, spec skills.Spec) ([]SkillSecretState, error) {
@@ -270,15 +168,6 @@ func (s *SkillService) Revisions(ctx context.Context, name string) ([]SkillRevis
 		out = append(out, skillRevisionSummaryDTO(r))
 	}
 	return out, nil
-}
-
-// Revision reads one revision of a skill with its files.
-func (s *SkillService) Revision(ctx context.Context, name string, revision int64) (SkillRevisionDTO, error) {
-	version, err := s.library.Version(ctx, name, revision)
-	if err != nil {
-		return SkillRevisionDTO{}, err
-	}
-	return skillRevisionDTO(version), nil
 }
 
 // Diff compares two revisions of a skill file by file.
@@ -307,46 +196,11 @@ func (s *SkillService) Rollback(ctx context.Context, name string, revision, base
 	return s.summaryOf(ctx, skill.ID)
 }
 
-// Retire takes a skill out of use as the owner's revision on top of
-// baseRevision.
-func (s *SkillService) Retire(ctx context.Context, name string, baseRevision int64) (SkillSummaryDTO, error) {
-	if baseRevision < 1 {
-		return SkillSummaryDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrSkillInvalid)
-	}
-	skill, err := s.library.RetireForOwner(ctx, name, baseRevision)
-	if err != nil {
-		return SkillSummaryDTO{}, err
-	}
-	return s.summaryOf(ctx, skill.ID)
-}
-
-// Restore brings a retired skill back into use as the owner's revision on
-// top of baseRevision.
-func (s *SkillService) Restore(ctx context.Context, name string, baseRevision int64) (SkillSummaryDTO, error) {
-	if baseRevision < 1 {
-		return SkillSummaryDTO{}, fmt.Errorf("%w: base_revision must be a positive integer", core.ErrSkillInvalid)
-	}
-	skill, err := s.library.Restore(ctx, name, baseRevision)
-	if err != nil {
-		return SkillSummaryDTO{}, err
-	}
-	return s.summaryOf(ctx, skill.ID)
-}
-
 // SetSecret stores the value of a secret a skill's package declares; its
 // MCP server and trigger commands get it from the next run on. It returns
 // which declared secrets have a value, never a value.
 func (s *SkillService) SetSecret(ctx context.Context, name, secret, value string) ([]SkillSecretDTO, error) {
 	if err := s.library.SetSecret(ctx, name, secret, value); err != nil {
-		return nil, err
-	}
-	return s.secretsOf(ctx, name)
-}
-
-// ClearSecret removes the value of a secret a skill's package declares. It
-// returns which declared secrets have a value.
-func (s *SkillService) ClearSecret(ctx context.Context, name, secret string) ([]SkillSecretDTO, error) {
-	if err := s.library.ClearSecret(ctx, name, secret); err != nil {
 		return nil, err
 	}
 	return s.secretsOf(ctx, name)

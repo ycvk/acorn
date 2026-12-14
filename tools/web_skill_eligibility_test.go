@@ -9,8 +9,8 @@ import (
 )
 
 // With only web_fetch configured, the default self-hosted setup, the seed
-// skills that need the workstation stay listed and ineligible.
-func TestSeedWorkstationSkillsIneligibleWithOnlyWebFetch(t *testing.T) {
+// skills that need the host stay listed and ineligible.
+func TestSeedHostSkillsIneligibleWithOnlyWebFetch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cfg := testWebToolsConfig(t)
 	cfg.Search = nil
@@ -39,11 +39,11 @@ func TestSeedWorkstationSkillsIneligibleWithOnlyWebFetch(t *testing.T) {
 	for _, view := range snapshot.Skills {
 		eligible[view.Name] = view.Eligible
 	}
-	// The browser skill drives bsk through shell, so it waits for a workstation.
+	// The browser skill drives bsk through shell, so it waits for the host tools.
 	if ok, found := eligible["browser"]; !found || ok {
 		t.Fatalf("browser skill found=%v eligible=%v, want present and ineligible without shell", found, ok)
 	}
-	// browser-skill carries reference files, which only the workstation holds.
+	// browser-skill carries reference files, which only the host holds.
 	if ok, found := eligible["browser-skill"]; !found || ok {
 		t.Fatalf("browser-skill found=%v eligible=%v, want present and ineligible without files", found, ok)
 	}

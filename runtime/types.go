@@ -68,7 +68,7 @@ type RuntimeDeps struct {
 	History         ThreadHistory
 	Files           core.ThreadFiles
 	Uploads         UploadHost
-	Workstation     tools.WorkstationToolsConfig
+	HostTools       tools.HostToolsConfig
 	// SubRunScratch is where sub-runs get their scratch directories, one
 	// per run. LocalDir is the directory Acorn keeps the agent's own files
 	// in, where files writes without asking, as in the thread's directory.

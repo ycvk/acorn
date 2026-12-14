@@ -6,8 +6,8 @@ import (
 )
 
 // ReviewConfig sets up the review of calls the approval rules leave open:
-// a SubQ decision model judges whether a call has consequences outside the
-// workstation, and those pause for the owner's approval. An empty APIKey
+// a SubQ decision model judges whether a call has consequences outside this
+// computer, and those pause for the owner's approval. An empty APIKey
 // turns review off; environment variables expand.
 type ReviewConfig struct {
 	APIKey         string `yaml:"api_key"`

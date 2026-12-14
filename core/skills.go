@@ -121,6 +121,5 @@ type SkillStore interface {
 	// SkillSecrets reads them by name. Values only go to the package's own
 	// processes.
 	SetSkillSecret(ctx context.Context, skill, name, value string, at time.Time) error
-	DeleteSkillSecret(ctx context.Context, skill, name string) error
 	SkillSecrets(ctx context.Context, skill string) (map[string]string, error)
 }

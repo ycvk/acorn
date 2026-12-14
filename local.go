@@ -40,10 +40,10 @@ func openLocal(cfg *config.Config) (*local.Host, *os.File, error) {
 	return host, log, nil
 }
 
-// buildWorkstationTools connects the shell, job, files and send_file tools to
+// buildHostTools connects the shell, job, files and send_file tools to
 // the host; send_file keeps the files it sends in files.
-func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.WorkstationToolsConfig {
-	return tools.WorkstationToolsConfig{
+func buildHostTools(cfg *config.Config, host *local.Host, files core.ThreadFiles, bridge core.ToolCallContextBridge) tools.HostToolsConfig {
+	return tools.HostToolsConfig{
 		Service:        host,
 		WorkDir:        host.Home(),
 		Files:          files,
@@ -53,7 +53,7 @@ func buildWorkstationTools(cfg *config.Config, host *local.Host, files core.Thre
 	}
 }
 
-// LocalStatus is what acorn doctor reports about running the agent's
+// LocalStatus is what doctor reports about running the agent's
 // commands on this computer: the host's directory, the browser that renders
 // pages for watches, and whether bsk has a browser connected.
 type LocalStatus struct {
