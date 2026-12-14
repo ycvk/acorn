@@ -218,4 +218,14 @@ func TestFailAbandonedRunsDeclinesWhatTheRunsWaitedFor(t *testing.T) {
 	if !slices.ContainsFunc(events, func(e core.EventRecord) bool { return e.Kind == "action.decided" }) {
 		t.Fatalf("no action.decided among %d events", len(events))
 	}
+	steps, err := current.LoadStepEvents(ctx, []string{"run_crashed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(steps["run_crashed"], func(e core.EventRecord) bool {
+		payload, _ := e.Payload.(map[string]any)
+		return e.Kind == "tool_approval.decided" && payload["action_id"] == "act_waiting" && payload["decision"] == "decline"
+	}) {
+		t.Fatalf("the thread's history does not show the decline: %+v", steps["run_crashed"])
+	}
 }

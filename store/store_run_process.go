@@ -173,6 +173,16 @@ func declinePendingActions(ctx context.Context, tx *sql.Tx, runID, reason string
 		if err := decideAppendEvent(ctx, tx, &actions[i], core.PendingActionStatusRejected, resolvedAt); err != nil {
 			return err
 		}
+		// The thread's history reads a decision from the event of the action's
+		// own kind, the one an owner's decline appends.
+		decided, err := json.Marshal(map[string]any{"action_id": actions[i].ActionID, "decision": "decline"})
+		if err != nil {
+			return err
+		}
+		kind := string(actions[i].Kind) + ".decided"
+		if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id, kind, payload_json, created_at) VALUES(?, ?, ?, ?)`, runID, kind, string(decided), FormatTimestamp(resolvedAt)); err != nil {
+			return fmt.Errorf("insert %s event: %w", kind, err)
+		}
 	}
 	return nil
 }
