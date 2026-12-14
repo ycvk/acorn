@@ -71,6 +71,11 @@
   - `api/run_service_resume_test.go`
   - `store/store_resume_test.go`
   - `resume_e2e_test.go`
+- **owner 决定的工具等 owner 审批**：产品经 `runtime.Extension.OwnerDecides` 交给 owner 决定的工具，`approval.allow` 没有放行时由它判断每次调用：给出理由的登记审批，它写的摘要在发起时记进待批准项；没有理由的直接执行。审批详情取自产品经 `acorn.Hooks.ToolDetails` 给的说明。
+  - `runtime/approval_test.go`
+  - `api/tool_steps_test.go`
+- **主模型用量逐次记下**：主模型的每次成功调用记一条 `model.usage`，流式调用的用量含流的末尾，写入失败时报出；缺失 usage 可观察，不改变 live 契约。
+  - `runtime/usage_test.go`
 
 ## 持久化与 store 边界
 
@@ -82,6 +87,8 @@
   - `store/schema_version_test.go`
 - **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
   - `store/store_read_pool_test.go`
+- **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
+  - `store/store_owner_messages_test.go`
 
 ## 上下文与记忆
 
@@ -114,6 +121,8 @@
   - `thread_e2e_test.go`
   - `api/thread_run_service_test.go`
   - `local/files_test.go`
+- **standalone run 只看本次输入**：standalone run 的模型只看到本次输入，不带线程历史与摘要。
+  - `history/history_test.go`
 
 ## 技能
 
@@ -184,20 +193,9 @@
   - `store/thread_files_test.go`
   - `core/thread_file_test.go`
   - `thread_files_e2e_test.go`
-- **触发器的视图数据按行读出**：触发器输出的每个非空行是事件、条目或 `{"view_data": {...}}`，其余失败；`view_data` 的值必须是 JSON 对象，同一行不带别的字段。
-  - `skills/manifest_test.go`
 
-## 约定、唤醒与追踪
+## 触发器与网页抓取
 
-- **任务输出从上次查到的位置接着搜**：Host 在任务的输出里从给定位置起找一段文字（至多 1024 字节），跨读取的分块也找得到，没找到时给出下一次接着搜的位置；`Stat` 查看路径是否存在、是不是目录与文件大小。产品的跟进经它们查看条件。
-  - `local/jobs_test.go`
-- **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
-  - `store/store_owner_messages_test.go`
-- **订阅源条目的 key 跨修订不变，链接只留网页地址**：`webaccess` 解析订阅源时，条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它）。
-  - `webaccess/feed_test.go`
-- **抓取只经 URL policy**：`webaccess.FetchRaw` 与 `web_fetch` 共用超时与大小上限，发现订阅源时试探的地址同样经它；loopback 与未放开的内网地址拒绝，唯一例外是产品经 `acorn.Options.Trusted` 给出的地址的 origin（协议、主机与端口）。抓取直连，不经环境变量里的代理；每次建立连接时再解析一次主机，每个地址都要过 policy，只连这些检查过的地址，重定向同样如此，校验与连接之间换了解析结果（DNS rebinding）的主机连不上。
-  - `webaccess/discover_test.go`
-  - `webaccess/url_policy_test.go`
 - **触发器的时刻只认领一次**：`skill_triggers` 记下在用技能的触发器与下一个时刻；到期触发器以 `next_at` 的条件更新认领，同一时刻只有一方认领成功，其余得到 `core.ErrTriggerNotDue`。`skills.TriggerRunner` 不运行缺密钥的包的触发器；Host 先拿到触发器所在的包（哈希不同就先放上去），再以包目录为工作目录用 `bash -c` 执行 `run`，带包的密钥环境变量，受 32 KiB 的输出上限与时限约束：默认是命令的 300 秒，清单里触发器的 `timeout` 可设 1 到 3600 秒。非零退出、超时、输出超限或有读不出的非空行都算失败。产品的调度经这些接口排时刻、运行触发器并记下结果。
   - `skills/manifest_test.go`
   - `local/trigger_test.go`
@@ -206,16 +204,13 @@
   - `store/store_skills_test.go`
 - **触发器的条目行严格解析**：输出行 `{"item": {...}}` 严格解析（key 与 title 必填，url 为绝对 http(s) 链接，published 为 RFC 3339），同一次输出里 key 不重复。
   - `skills/manifest_test.go`
-- **standalone run 只看本次输入**：standalone run 的模型只看到本次输入，不带线程历史与摘要。
-  - `history/history_test.go`
-- **owner 决定的工具等 owner 审批**：产品经 `runtime.Extension.OwnerDecides` 交给 owner 决定的工具，`approval.allow` 没有放行时由它判断每次调用：给出理由的登记审批，它写的摘要在发起时记进待批准项；没有理由的直接执行。审批详情取自产品经 `acorn.Hooks.ToolDetails` 给的说明。
-  - `runtime/approval_test.go`
-  - `api/tool_steps_test.go`
-
-## 空闲思考与用量
-
-- **主模型用量逐次记下**：主模型的每次成功调用记一条 `model.usage`，流式调用的用量含流的末尾，写入失败时报出；缺失 usage 可观察，不改变 live 契约。
-  - `runtime/usage_test.go`
+- **触发器的视图数据按行读出**：触发器输出的每个非空行是事件、条目或 `{"view_data": {...}}`，其余失败；`view_data` 的值必须是 JSON 对象，同一行不带别的字段。
+  - `skills/manifest_test.go`
+- **订阅源条目的 key 跨修订不变，链接只留网页地址**：`webaccess` 解析订阅源时，条目的 key 是 guid 或 id，它是带纯数字片段的 http(s) 地址时去掉片段（BBC 以 `#0`、`#1` 记文章的修订），条目改版不算新条目。条目的链接只留绝对的 http(s) 地址，别的协议与相对地址的链接不进条目（key 照旧可以取它）。
+  - `webaccess/feed_test.go`
+- **抓取只经 URL policy**：`webaccess.FetchRaw` 与 `web_fetch` 共用超时与大小上限，发现订阅源时试探的地址同样经它；loopback 与未放开的内网地址拒绝，唯一例外是产品经 `acorn.Options.Trusted` 给出的地址的 origin（协议、主机与端口）。抓取直连，不经环境变量里的代理；每次建立连接时再解析一次主机，每个地址都要过 policy，只连这些检查过的地址，重定向同样如此，校验与连接之间换了解析结果（DNS rebinding）的主机连不上。
+  - `webaccess/discover_test.go`
+  - `webaccess/url_policy_test.go`
 
 ## 外部 agent
 
@@ -272,3 +267,5 @@
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
   - `local/host_test.go`
   - `tools/workstation_tools_test.go`
+- **任务输出从上次查到的位置接着搜**：Host 在任务的输出里从给定位置起找一段文字（至多 1024 字节），跨读取的分块也找得到，没找到时给出下一次接着搜的位置；`Stat` 查看路径是否存在、是不是目录与文件大小。产品的跟进经它们查看条件。
+  - `local/jobs_test.go`
