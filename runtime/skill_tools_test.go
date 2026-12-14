@@ -148,7 +148,7 @@ func invokeSpec(ctx context.Context, spec core.ToolSpec, args string) (string, e
 	return spec.Tool.(einotool.InvokableTool).InvokableRun(ctx, args)
 }
 
-func TestSkillsWithServersLeaveTheRunWhenTheWorkstationCannotServe(t *testing.T) {
+func TestSkillsWithServersLeaveTheRunWhenTheHostCannotServe(t *testing.T) {
 	library := &fakeServeLibrary{err: context.DeadlineExceeded}
 	snapshot := skills.Snapshot{Skills: []skills.View{packageView("fetch", true), {Spec: skills.Spec{Name: "plain", Description: "plain"}, Eligible: true}}}
 	served, specs := serveSkillTools(t.Context(), RuntimeDeps{Config: config.DefaultConfig(), Skills: library, SkillServers: &fakeSkillServers{}}, snapshot)

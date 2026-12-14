@@ -205,33 +205,3 @@ func (s *Store) CreateFreshSessionTurn(ctx context.Context, sessionID, title, in
 	}
 	return turnIndex, nil
 }
-
-func (s *Store) NextTurnIndex(ctx context.Context, sessionID string) (int, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn_index), 0) FROM runs WHERE session_id = ?`, sessionID)
-	var current int
-	if err := row.Scan(&current); err != nil {
-		return 0, fmt.Errorf("next turn index: %w", err)
-	}
-	return current + 1, nil
-}
-
-func (s *Store) PrepareChatTurn(ctx context.Context, sessionID, input, title string, historyLimit int) (int, []core.SessionMessageRecord, error) {
-	if _, err := s.LoadSession(ctx, sessionID); err != nil {
-		return 0, nil, err
-	}
-	turnIndex, err := s.NextTurnIndex(ctx, sessionID)
-	if err != nil {
-		return 0, nil, err
-	}
-	if _, err := s.AppendSessionMessage(ctx, sessionID, turnIndex, "user", input, ""); err != nil {
-		return 0, nil, err
-	}
-	if err := s.UpdateSessionTitleIfEmpty(ctx, sessionID, title); err != nil {
-		return 0, nil, err
-	}
-	items, err := s.ListSessionMessages(ctx, sessionID, historyLimit)
-	if err != nil {
-		return 0, nil, err
-	}
-	return turnIndex, items, nil
-}

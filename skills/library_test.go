@@ -134,11 +134,6 @@ func (m *memorySkillStore) SetSkillSecret(_ context.Context, skill, name, value 
 	return nil
 }
 
-func (m *memorySkillStore) DeleteSkillSecret(_ context.Context, skill, name string) error {
-	delete(m.secrets[skill], name)
-	return nil
-}
-
 func (m *memorySkillStore) SkillSecrets(_ context.Context, skill string) (map[string]string, error) {
 	out := map[string]string{}
 	for name, value := range m.secrets[skill] {
@@ -461,10 +456,10 @@ func TestSyncKeepsExactlyTheEligiblePackagesOnTheHost(t *testing.T) {
 	if _, err := library.Sync(ctx, host, snapshot); err != nil || len(host.put) != 0 {
 		t.Fatalf("an unchanged package was put again: %v, %v", host.put, err)
 	}
-	withoutWorkstation := BuildSnapshot(*scan, EligibilityContext{AvailableTools: []string{"shell"}})
-	for _, view := range withoutWorkstation.Skills {
-		if view.Name == "shop-orders" && (view.Eligible || !slices.Contains(view.DisabledReasons, "files_need_workstation")) {
-			t.Fatalf("a skill with files needs the workstation: %+v", view)
+	withoutFiles := BuildSnapshot(*scan, EligibilityContext{AvailableTools: []string{"shell"}})
+	for _, view := range withoutFiles.Skills {
+		if view.Name == "shop-orders" && (view.Eligible || !slices.Contains(view.DisabledReasons, "missing_files_tool")) {
+			t.Fatalf("a skill with files needs the files tool: %+v", view)
 		}
 	}
 }

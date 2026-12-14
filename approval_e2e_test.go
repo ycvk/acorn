@@ -90,13 +90,6 @@ func TestDecidedRunResumesFromSweepAndShowsRunning(t *testing.T) {
 	if run.Status != "running" {
 		t.Fatalf("status during resume = %s, want running", run.Status)
 	}
-	inbox, err := second.Services().Inbox.Load(ctx)
-	if err != nil {
-		t.Fatalf("inbox: %v", err)
-	}
-	if len(inbox.ActiveRuns) != 1 || inbox.ActiveRuns[0].RunID != runID {
-		t.Fatalf("inbox active runs = %+v, want the resumed run", inbox.ActiveRuns)
-	}
 	release()
 	waitRun(t, second, runID, "completed")
 }

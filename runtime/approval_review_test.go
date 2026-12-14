@@ -60,21 +60,21 @@ L1 page
 	toCheckout = "bsk navigate " + checkoutURL + " --session s1 && bsk observe --session s1"
 )
 
-// gateWorkstation is the workstation behind the gate tests' shell: it records
+// gateHost is the host behind the gate tests' shell: it records
 // the commands it runs; a bsk navigate reports the checkout page's address
 // and a bsk observe prints the page. job, when set, changes the result of a
 // command.
-type gateWorkstation struct {
-	tools.WorkstationService
+type gateHost struct {
+	tools.HostService
 	ran *[]string
 	job func(command string, result *local.JobResult)
 }
 
-func (w gateWorkstation) Resolve(base, name string) string {
+func (w gateHost) Resolve(base, name string) string {
 	return path.Join(base, name)
 }
 
-func (w gateWorkstation) StartJob(_ context.Context, req local.JobStartRequest) (local.JobResult, error) {
+func (w gateHost) StartJob(_ context.Context, req local.JobStartRequest) (local.JobResult, error) {
 	*w.ran = append(*w.ran, req.Command)
 	at, exit := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC), 0
 	result := local.JobResult{Job: local.Job{ID: "job-00000001", Command: req.Command, State: local.JobExited, ExitCode: &exit, StartedAt: at, EndedAt: &at}}
@@ -90,7 +90,7 @@ func (w gateWorkstation) StartJob(_ context.Context, req local.JobStartRequest) 
 	return result, nil
 }
 
-// gateFiles are the workstation's files behind the gate tests, by the path
+// gateFiles are the host's files behind the gate tests, by the path
 // the gate asks for: text holds the ones that are text and compiled names
 // the ones that are not.
 type gateFiles struct {
@@ -127,7 +127,7 @@ func (g *gateFiles) ReadFile(_ context.Context, req local.ReadRequest) (local.Re
 type threadFiles = core.ThreadFiles
 
 // gateTool is the endpoint the gate wraps. shell is the shell tool itself
-// over gateWorkstation, so the gate reads the result the tool returns; any
+// over gateHost, so the gate reads the result the tool returns; any
 // other tool records the command it was given.
 func gateTool(t *testing.T, name string, ran *[]string, job func(string, *local.JobResult)) adk.InvokableToolCallEndpoint {
 	t.Helper()
@@ -143,8 +143,8 @@ func gateTool(t *testing.T, name string, ran *[]string, job func(string, *local.
 			return "{}", nil
 		}
 	}
-	specs, err := tools.BuildWorkstationToolSpecs(tools.WorkstationToolsConfig{
-		Service:        gateWorkstation{ran: ran, job: job},
+	specs, err := tools.BuildHostToolSpecs(tools.HostToolsConfig{
+		Service:        gateHost{ran: ran, job: job},
 		WorkDir:        "/acorn/local/home",
 		Files:          struct{ threadFiles }{},
 		Context:        artifactToolBridge{},
@@ -159,7 +159,7 @@ func gateTool(t *testing.T, name string, ran *[]string, job func(string, *local.
 			return spec.Tool.(einotool.InvokableTool).InvokableRun
 		}
 	}
-	t.Fatal("the workstation tools have no shell")
+	t.Fatal("the host tools have no shell")
 	return nil
 }
 
@@ -174,7 +174,7 @@ type gateFixture struct {
 	reviewer *fakeReviewer
 	files    *gateFiles
 	ran      []string
-	// job changes what the workstation returns for a command.
+	// job changes what the host returns for a command.
 	job func(command string, result *local.JobResult)
 }
 

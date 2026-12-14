@@ -31,7 +31,7 @@ var localToolNames = []string{
 }
 
 // runScopedTool reports whether the runtime toolset builds the tool for each
-// run from live services (web access, workstation, the run's sub-runs)
+// run from live services (web access, the host, the run's sub-runs)
 // instead of the registry resolving it from wire-time dependencies.
 func runScopedTool(name string) bool {
 	switch name {

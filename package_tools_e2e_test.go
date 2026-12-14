@@ -22,7 +22,7 @@ const packageSecret = "fixture-secret-0b5e"
 // TestPackageToolsComeWithTheirSkill installs a package whose MCP server
 // needs a secret: the skill and its tools stay out of runs until the owner
 // sets the secret, then a call to the package's tool waits for approval and
-// runs on the workstation, and retiring the skill takes the tools away and
+// runs on the host, and retiring the skill takes the tools away and
 // stops the server. The secret's value never reaches the model or the
 // approval.
 func TestPackageToolsComeWithTheirSkill(t *testing.T) {
@@ -70,13 +70,6 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 	// The owner sets the secret: the answer names the secrets that are set
 	// and never holds a value.
 	skillService := c.Services().Skills
-	page, err := skillService.Page(ctx, "fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pkg := page.Package; pkg == nil || pkg.MCP == nil || pkg.MCP.State != "missing_secrets" || len(pkg.Secrets) != 1 || pkg.Secrets[0].Set || page.Eligible {
-		t.Fatalf("skill page before the secret = %+v", page)
-	}
 	secrets, err := skillService.SetSecret(ctx, "fixture", "FIXTURE_TOKEN", packageSecret)
 	if err != nil {
 		t.Fatalf("set secret: %v", err)
@@ -112,10 +105,8 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 		t.Fatalf("doctor while it serves = %+v, %v", status, err)
 	}
 	readSkills := map[string]func() (any, error){
-		"overview":   func() (any, error) { return skillService.Overview(ctx) },
-		"page":       func() (any, error) { return skillService.Page(ctx, "fixture") },
-		"revisions":  func() (any, error) { return skillService.Revisions(ctx, "fixture") },
-		"revision 1": func() (any, error) { return skillService.Revision(ctx, "fixture", 1) },
+		"in use":    func() (any, error) { return skillService.List(ctx, 0) },
+		"revisions": func() (any, error) { return skillService.Revisions(ctx, "fixture") },
 	}
 	for what, read := range readSkills {
 		got, err := read()
@@ -125,12 +116,6 @@ func TestPackageToolsComeWithTheirSkill(t *testing.T) {
 		if body, err := json.Marshal(got); err != nil || strings.Contains(string(body), packageSecret) {
 			t.Fatalf("skill %s holds the secret: %v", what, err)
 		}
-	}
-	if page, err = skillService.Page(ctx, "fixture"); err != nil {
-		t.Fatal(err)
-	}
-	if pkg := page.Package; pkg.MCP.State != "ready" || !pkg.Secrets[0].Set || !page.Eligible {
-		t.Fatalf("skill page while it serves = %+v", page)
 	}
 
 	if _, err := c.Skills().Retire(ctx, "fixture", skill.Revision, ""); err != nil {

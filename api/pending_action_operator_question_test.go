@@ -235,7 +235,7 @@ func TestOperatorQuestionResumeTargetsRequireADecidedAction(t *testing.T) {
 		{"another run", decided(func(r *core.PendingActionRecord) { r.RunID = "run_2" }), operatorInterrupt("action_00000000000000b1"), "belongs to run run_2"},
 		{"another kind", decided(func(r *core.PendingActionRecord) { r.Kind = core.PendingActionKindToolApproval }), operatorInterrupt("action_00000000000000b1"), `has kind "tool_approval"`},
 		{"still pending", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatusPending }), operatorInterrupt("action_00000000000000b1"), "still pending"},
-		{"resolved", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatusResolved }), operatorInterrupt("action_00000000000000b1"), `unsupported status "resolved"`},
+		{"resolved", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatus("resolved") }), operatorInterrupt("action_00000000000000b1"), `unsupported status "resolved"`},
 		{"invalid decision json", decided(func(r *core.PendingActionRecord) { r.DecisionJSON = "" }), operatorInterrupt("action_00000000000000b1"), "invalid decision_json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -266,7 +266,7 @@ func TestToolApprovalResumeTargetsRequireADecidedAction(t *testing.T) {
 		{"another run", decided(func(r *core.PendingActionRecord) { r.RunID = "run_2" }), "tool_approval action action_00000000000000b1 belongs to run run_2"},
 		{"another kind", decided(func(r *core.PendingActionRecord) { r.Kind = core.PendingActionKindOperatorQuestion }), `has kind "operator_question"`},
 		{"still pending", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatusPending }), "tool_approval action action_00000000000000b1 is still pending"},
-		{"resolved", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatusResolved }), `unsupported status "resolved"`},
+		{"resolved", decided(func(r *core.PendingActionRecord) { r.Status = core.PendingActionStatus("resolved") }), `unsupported status "resolved"`},
 		{"invalid decision json", decided(func(r *core.PendingActionRecord) { r.DecisionJSON = "" }), "tool_approval action action_00000000000000b1 has invalid decision_json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

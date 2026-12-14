@@ -185,7 +185,7 @@ func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.Se
 			return err
 		}
 		for _, message := range queued {
-			// Files reach the workstation before a run starts, so a message
+			// Files reach the host before a run starts, so a message
 			// that sends them waits for the next run, and so do the ones after it.
 			if len(message.FileIDs) > 0 {
 				break

@@ -10,43 +10,6 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
-const (
-	defaultInboxPendingActionLimit = 20
-	defaultInboxActiveRunLimit     = 20
-	defaultInboxTerminalRunLimit   = 20
-	runSummaryPreviewMaxRunes      = 96
-	runSummaryTitleMaxRunes        = 64
-)
-
-type InboxService struct {
-	store        core.SessionStore
-	capabilities *CapabilitiesService
-}
-
-func NewInboxService(store core.SessionStore, capabilities *CapabilitiesService) *InboxService {
-	return &InboxService{store: store, capabilities: capabilities}
-}
-
-type MobileInbox struct {
-	PendingActions     []PendingActionSummary
-	ActiveRuns         []RunSummary
-	RecentTerminalRuns []RunSummary
-	System             SystemCapabilities
-}
-
-type RunSummary struct {
-	RunID          string
-	ThreadID       string
-	ThreadTitle    string
-	Status         string
-	Preview        string
-	LastEventLabel string
-	AttentionLevel string
-	DurationMS     int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
 type PendingActionSummary struct {
 	ActionID  string
 	RunID     string
@@ -72,28 +35,6 @@ type PendingActionOption struct {
 	Description string
 }
 
-func (s *InboxService) Load(ctx context.Context) (*MobileInbox, error) {
-	pendingActions, err := listPendingActionSummaries(ctx, s.store, defaultInboxPendingActionLimit)
-	if err != nil {
-		return nil, err
-	}
-	activeRuns, err := s.loadRunSummaries(ctx, s.store.ListActiveRuns, defaultInboxActiveRunLimit)
-	if err != nil {
-		return nil, err
-	}
-	recentTerminalRuns, err := s.loadRunSummaries(ctx, s.store.ListRecentTerminalRuns, defaultInboxTerminalRunLimit)
-	if err != nil {
-		return nil, err
-	}
-	snapshot := s.capabilities.Snapshot(ctx, CapabilitySnapshotOptions{ProbeMCP: false})
-	return &MobileInbox{
-		PendingActions:     pendingActions,
-		ActiveRuns:         activeRuns,
-		RecentTerminalRuns: recentTerminalRuns,
-		System:             snapshot,
-	}, nil
-}
-
 // listPendingActionSummaries lists up to limit pending actions with the runs
 // they belong to.
 func listPendingActionSummaries(ctx context.Context, store core.SessionStore, limit int) ([]PendingActionSummary, error) {
@@ -108,24 +49,6 @@ func listPendingActionSummaries(ctx context.Context, store core.SessionStore, li
 			return nil, err
 		}
 		summary, err := buildPendingActionSummary(record, *run)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, summary)
-	}
-	return items, nil
-}
-
-type runListFunc func(context.Context, int) ([]core.RunRecord, error)
-
-func (s *InboxService) loadRunSummaries(ctx context.Context, list runListFunc, limit int) ([]RunSummary, error) {
-	records, err := list(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]RunSummary, 0, len(records))
-	for _, record := range records {
-		summary, err := s.projectRunSummary(ctx, record)
 		if err != nil {
 			return nil, err
 		}
@@ -259,124 +182,4 @@ func pendingActionOptionsFromEventOptions(items []core.PendingActionOption) []Pe
 		})
 	}
 	return out
-}
-
-func (s *InboxService) projectRunSummary(ctx context.Context, record core.RunRecord) (RunSummary, error) {
-	status, err := projectRunStatus(record.Status)
-	if err != nil {
-		return RunSummary{}, err
-	}
-	session, err := s.store.LoadSession(ctx, record.SessionID)
-	if err != nil {
-		return RunSummary{}, err
-	}
-	return RunSummary{
-		RunID:          record.RunID,
-		ThreadID:       record.SessionID,
-		ThreadTitle:    runSummaryThreadTitle(*session, record),
-		Status:         status,
-		Preview:        runSummaryPreview(record),
-		LastEventLabel: runSummaryLastEventLabel(record.Status),
-		AttentionLevel: runSummaryAttentionLevel(record.Status),
-		DurationMS:     runSummaryDurationMS(record),
-		CreatedAt:      record.CreatedAt,
-		UpdatedAt:      record.FinishedAt,
-	}, nil
-}
-
-func runSummaryThreadTitle(session core.SessionRecord, run core.RunRecord) string {
-	title := strings.TrimSpace(session.Title)
-	if title != "" {
-		return truncateRunes(title, runSummaryTitleMaxRunes)
-	}
-	title = strings.TrimSpace(run.Input)
-	if title != "" {
-		return truncateRunes(CompactWhitespace(title), runSummaryTitleMaxRunes)
-	}
-	return "Untitled thread"
-}
-
-func runSummaryPreview(record core.RunRecord) string {
-	switch record.Status {
-	case core.RunStatusFailed:
-		if preview := previewText(record.Error); preview != "" {
-			return preview
-		}
-		if preview := previewText(record.Output); preview != "" {
-			return preview
-		}
-	case core.RunStatusSucceeded:
-		if preview := previewText(record.Output); preview != "" {
-			return preview
-		}
-	}
-	if preview := previewText(record.Input); preview != "" {
-		return preview
-	}
-	if preview := previewText(record.Output); preview != "" {
-		return preview
-	}
-	return ""
-}
-
-func previewText(value string) string {
-	return truncateRunes(CompactWhitespace(value), runSummaryPreviewMaxRunes)
-}
-
-// CompactWhitespace joins the words of value with single spaces.
-func CompactWhitespace(value string) string {
-	return strings.Join(strings.Fields(value), " ")
-}
-
-func truncateRunes(value string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
-	runes := []rune(value)
-	if len(runes) <= maxRunes {
-		return value
-	}
-	if maxRunes <= 3 {
-		return string(runes[:maxRunes])
-	}
-	return string(runes[:maxRunes-3]) + "..."
-}
-
-func runSummaryLastEventLabel(status core.RunStatus) string {
-	switch status {
-	case core.RunStatusRunning:
-		return "Run is running"
-	case core.RunStatusSucceeded:
-		return "Run completed"
-	case core.RunStatusInterrupted:
-		return "Run interrupted"
-	case core.RunStatusFailed:
-		return "Run failed"
-	default:
-		return string(status)
-	}
-}
-
-func runSummaryAttentionLevel(status core.RunStatus) string {
-	switch status {
-	case core.RunStatusRunning:
-		return "running"
-	case core.RunStatusFailed:
-		return "failed"
-	case core.RunStatusInterrupted:
-		return "needs_action"
-	default:
-		return "normal"
-	}
-}
-
-func runSummaryDurationMS(record core.RunRecord) int64 {
-	if record.FinishedAt.IsZero() || record.CreatedAt.IsZero() {
-		return 0
-	}
-	duration := record.FinishedAt.Sub(record.CreatedAt)
-	if duration < 0 {
-		return 0
-	}
-	return duration.Milliseconds()
 }

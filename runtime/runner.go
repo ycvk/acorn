@@ -37,9 +37,9 @@ func (f *RunnerFactory) forThread(ctx context.Context, sessionID string) (*Runne
 		return nil, fmt.Errorf("the run's thread: %w", err)
 	}
 	deps := f.deps
-	deps.Workstation.Thread = sessionID
+	deps.HostTools.Thread = sessionID
 	if session.WorkDir != "" {
-		deps.Workstation.WorkDir = session.WorkDir
+		deps.HostTools.WorkDir = session.WorkDir
 	}
 	return &RunnerFactory{deps: deps, mcpCache: f.mcpCache}, nil
 }
@@ -187,7 +187,7 @@ func validateRuntimeDeps(deps RuntimeDeps) error {
 type runCapabilities struct {
 	catalog       *tools.Catalog
 	skillSnapshot *skills.Snapshot
-	// skillDir is where the workstation holds the files of skills that carry
+	// skillDir is where the host holds the files of skills that carry
 	// them.
 	skillDir string
 }
@@ -318,7 +318,7 @@ func syncSkillPackages(ctx context.Context, library SkillLibrary, host skills.Pa
 	for i, view := range out.Skills {
 		if view.Eligible && len(view.Files) > 0 {
 			out.Skills[i].Eligible = false
-			out.Skills[i].DisabledReasons = append(out.Skills[i].DisabledReasons, "workstation_sync_failed")
+			out.Skills[i].DisabledReasons = append(out.Skills[i].DisabledReasons, "package_sync_failed")
 		}
 	}
 	return "", out

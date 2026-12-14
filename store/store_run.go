@@ -222,49 +222,6 @@ func (s *Store) RunWoken(ctx context.Context, runID string) (bool, error) {
 	return woken, nil
 }
 
-// ListActiveRuns and ListRecentTerminalRuns list the runs of threads, without
-// their sub-runs.
-func (s *Store) ListActiveRuns(ctx context.Context, limit int) ([]core.RunRecord, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT r.run_id, r.session_id, r.turn_index, r.status, r.input_text, r.output_text, r.error_text, r.created_at, r.finished_at
-		 FROM runs r JOIN sessions s ON s.session_id = r.session_id
-		 WHERE r.status = ? AND `+notSubRun("r")+`
-		 ORDER BY r.created_at DESC
-		 LIMIT ?`,
-		string(core.RunStatusRunning),
-		normalizeRunListLimit(limit),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list active runs: %w", err)
-	}
-	return scanRunRows(rows, "list active runs")
-}
-
-func (s *Store) ListRecentTerminalRuns(ctx context.Context, limit int) ([]core.RunRecord, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT r.run_id, r.session_id, r.turn_index, r.status, r.input_text, r.output_text, r.error_text, r.created_at, r.finished_at
-		 FROM runs r JOIN sessions s ON s.session_id = r.session_id
-		 WHERE r.status IN (?, ?, ?) AND `+notSubRun("r")+`
-		 ORDER BY r.finished_at DESC
-		 LIMIT ?`,
-		string(core.RunStatusSucceeded),
-		string(core.RunStatusInterrupted),
-		string(core.RunStatusFailed),
-		normalizeRunListLimit(limit),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list recent terminal runs: %w", err)
-	}
-	return scanRunRows(rows, "list recent terminal runs")
-}
-
-func normalizeRunListLimit(limit int) int {
-	if limit <= 0 {
-		return 20
-	}
-	return limit
-}
-
 func scanRunRows(rows *sql.Rows, source string) ([]core.RunRecord, error) {
 	defer rows.Close()
 	items := make([]core.RunRecord, 0)

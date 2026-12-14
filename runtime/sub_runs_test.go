@@ -188,7 +188,7 @@ func TestSubRunInputCarriesTheBriefAndTheRedo(t *testing.T) {
 	}
 }
 
-// Sub-runs get the tools that look things up or work on the workstation and
+// Sub-runs get the tools that look things up or work on the host and
 // those the extension names, and none that reach the owner or change
 // Acorn's records. An MCP provider's tools stay out, since its server may
 // ask the owner; a skill package's server tools come with their skill while
@@ -230,9 +230,9 @@ func (unusedSubmissions) SubmitSubRun(context.Context, string, core.SubRunSubmis
 }
 
 // A sub-run syncs and serves the skills a run of the conversation can use,
-// delegate included, so the workstation keeps its packages and servers; it
+// delegate included, so the host keeps its packages and servers; it
 // lists only the skills its own tools allow.
-func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
+func TestSubRunKeepsTheHostsSkillsInPlace(t *testing.T) {
 	ctx := context.Background()
 	registry := tools.NewToolRegistry()
 	ask, ok := tools.ConfiguredLocalSpec("ask_operator")
@@ -251,8 +251,8 @@ func TestSubRunKeepsTheWorkstationsSkillsInPlace(t *testing.T) {
 	deps := RuntimeDeps{
 		Config: config.DefaultConfig(), ToolRegistry: registry, Skills: library, SkillPackages: nopPackageHost{},
 		ArtifactService: unusedArtifacts{},
-		Workstation: tools.WorkstationToolsConfig{
-			Service: struct{ tools.WorkstationService }{}, WorkDir: "/agent", Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
+		HostTools: tools.HostToolsConfig{
+			Service: struct{ tools.HostService }{}, WorkDir: "/agent", Files: struct{ threadFiles }{}, Context: artifactToolBridge{},
 			MaxOutputBytes: 4096, MaxSendBytes: 1 << 20,
 		},
 	}

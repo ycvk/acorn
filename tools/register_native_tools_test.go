@@ -44,7 +44,7 @@ func testNativeToolDeps(t *testing.T) NativeToolDeps {
 
 // TestRegisterNativeToolsRegistersEagerLocalTools verifies that
 // RegisterNativeTools registers every static local tool from localToolNames,
-// skips the run-scoped web and workstation tools, and returns specs sorted by name.
+// skips the run-scoped web and host tools, and returns specs sorted by name.
 func TestRegisterNativeToolsRegistersEagerLocalTools(t *testing.T) {
 	reg := NewToolRegistry()
 	if err := RegisterNativeTools(reg, testNativeToolDeps(t)); err != nil {

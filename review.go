@@ -23,7 +23,7 @@ func buildReviewer(cfg *config.Config) (*review.SubQ, error) {
 	return subq, nil
 }
 
-// ReviewStatus is what acorn doctor reports about action review.
+// ReviewStatus is what doctor reports about action review.
 type ReviewStatus struct {
 	State string `json:"state"`
 	Model string `json:"model,omitempty"`

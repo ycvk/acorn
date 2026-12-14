@@ -133,7 +133,7 @@ func TestARunCutOffAsAcornQuitIsContinued(t *testing.T) {
 		} `json:"jobs"`
 	}
 	decodeJSON(t, toolResult(t, model.Request(2), "jobs"), &listed)
-	if len(listed.Jobs) != 1 || listed.Jobs[0].Command != "sleep 30" || listed.Jobs[0].State != local.JobStopped || listed.Jobs[0].Note != "stopped when Acorn quit" {
+	if len(listed.Jobs) != 1 || listed.Jobs[0].Command != "sleep 30" || listed.Jobs[0].State != local.JobStopped || listed.Jobs[0].Note != "stopped when the app quit" {
 		t.Fatalf("jobs the continuing run read = %+v", listed.Jobs)
 	}
 	runs, err := second.store.LatestStartedRuns(ctx, thread, 5)

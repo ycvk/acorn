@@ -39,8 +39,8 @@ func Midnight(now time.Time, loc *time.Location) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 }
 
-// NewActionID generates a pending action identifier. Clients address actions
-// as /v1/pending-actions/{action_id}:decide, so the ID holds only [a-z0-9_].
+// NewActionID generates a pending action identifier that holds only
+// [a-z0-9_].
 func NewActionID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error.

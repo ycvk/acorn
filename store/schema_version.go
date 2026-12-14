@@ -108,7 +108,7 @@ func (s *Store) OpenModule(ctx context.Context, m Module) error {
 	case version == 0:
 		return createModule(ctx, s.db, m)
 	case version > m.Version():
-		return fmt.Errorf("%w: the %s schema is at version %d and this build reads up to %d; install a newer Acorn", core.ErrUnsupportedStorageSchema, m.Name, version, m.Version())
+		return fmt.Errorf("%w: the %s schema is at version %d and this build reads up to %d; install a newer version", core.ErrUnsupportedStorageSchema, m.Name, version, m.Version())
 	case version < m.Version():
 		if err := s.lockForUpgrade(); err != nil {
 			return err

@@ -386,9 +386,9 @@ func TestSyncAssistantMessageForRunPersistsFailureContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
-	turnIndex, _, err := store.PrepareChatTurn(context.Background(), session.SessionID, "inspect repo", "inspect repo", 12)
-	if err != nil {
-		t.Fatalf("prepare chat turn: %v", err)
+	turnIndex := 1
+	if _, err := store.AppendSessionMessage(context.Background(), session.SessionID, turnIndex, "user", "inspect repo", ""); err != nil {
+		t.Fatalf("append user message: %v", err)
 	}
 	if err := store.CreateRun(context.Background(), core.RunCreateParams{RunID: "run_failed", SessionID: session.SessionID, TurnIndex: turnIndex, Input: "inspect repo"}); err != nil {
 		t.Fatalf("create bound run: %v", err)
@@ -431,9 +431,9 @@ func TestSyncAssistantMessageForRunAllowsFinalSuccessAfterInterruptedContext(t *
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
-	turnIndex, _, err := store.PrepareChatTurn(context.Background(), session.SessionID, "fix the command", "fix the command", 12)
-	if err != nil {
-		t.Fatalf("prepare chat turn: %v", err)
+	turnIndex := 1
+	if _, err := store.AppendSessionMessage(context.Background(), session.SessionID, turnIndex, "user", "fix the command", ""); err != nil {
+		t.Fatalf("append user message: %v", err)
 	}
 	if err := store.CreateRun(context.Background(), core.RunCreateParams{RunID: "run_resume", SessionID: session.SessionID, TurnIndex: turnIndex, Input: "fix the command"}); err != nil {
 		t.Fatalf("create bound run: %v", err)
@@ -469,7 +469,7 @@ func TestSyncAssistantMessageForRunAllowsFinalSuccessAfterInterruptedContext(t *
 	}
 }
 
-func TestPrepareChatTurnAndCreateBoundRun(t *testing.T) {
+func TestBindLatestUserMessageRunID(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	store, err := Open(dir)
 	if err != nil {
@@ -482,15 +482,9 @@ func TestPrepareChatTurnAndCreateBoundRun(t *testing.T) {
 		t.Fatalf("create session: %v", err)
 	}
 
-	turnIndex, items, err := store.PrepareChatTurn(context.Background(), session.SessionID, "hello acorn", "hello acorn", 12)
-	if err != nil {
-		t.Fatalf("prepare chat turn: %v", err)
-	}
-	if turnIndex != 1 {
-		t.Fatalf("turnIndex = %d, want 1", turnIndex)
-	}
-	if len(items) != 1 || items[0].Role != "user" || items[0].Content != "hello acorn" {
-		t.Fatalf("unexpected prepared items: %#v", items)
+	turnIndex := 1
+	if _, err := store.AppendSessionMessage(context.Background(), session.SessionID, turnIndex, "user", "hello acorn", ""); err != nil {
+		t.Fatalf("append user message: %v", err)
 	}
 
 	if err := store.CreateRun(context.Background(), core.RunCreateParams{RunID: "run_1", SessionID: session.SessionID, TurnIndex: turnIndex, Input: "hello acorn"}); err != nil {
@@ -500,11 +494,11 @@ func TestPrepareChatTurnAndCreateBoundRun(t *testing.T) {
 		t.Fatalf("bind latest user message: %v", err)
 	}
 
-	items, err = store.ListSessionMessages(context.Background(), session.SessionID, 12)
+	items, err := store.ListSessionMessages(context.Background(), session.SessionID, 12)
 	if err != nil {
 		t.Fatalf("list session messages: %v", err)
 	}
-	if len(items) != 1 || items[0].RunID != "run_1" {
+	if len(items) != 1 || items[0].RunID != "run_1" || items[0].Role != "user" || items[0].Content != "hello acorn" {
 		t.Fatalf("expected bound user message run_id, got %#v", items)
 	}
 }

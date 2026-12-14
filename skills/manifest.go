@@ -20,7 +20,7 @@ import (
 const ManifestFileName = "acorn-package.yaml"
 
 // Manifest is a package's acorn-package.yaml: the MCP server and the
-// triggers the package runs on the workstation, and the secrets both get as
+// triggers the package runs on the host, and the secrets both get as
 // environment variables from the values the owner sets.
 type Manifest struct {
 	MCP      *MCPServer `yaml:"mcp"`
@@ -28,7 +28,7 @@ type Manifest struct {
 	Secrets  []string   `yaml:"secrets"`
 }
 
-// MCPServer is the stdio MCP server a package runs on the workstation, from
+// MCPServer is the stdio MCP server a package runs on the host, from
 // the package's directory.
 type MCPServer struct {
 	Command string   `yaml:"command" json:"command"`
@@ -48,7 +48,7 @@ const (
 // Trigger runs a command from the package's directory on a cron schedule in
 // the owner's time zone. Each line the command prints is an event. Timeout
 // is how many seconds the command may run, up to MaxTriggerTimeoutSeconds;
-// zero leaves the workstation's command timeout.
+// zero leaves the host's command timeout.
 type Trigger struct {
 	Name     string  `yaml:"name" json:"name"`
 	Schedule string  `yaml:"schedule" json:"schedule"`
@@ -58,7 +58,7 @@ type Trigger struct {
 }
 
 // MaxTriggerTimeoutSeconds is the longest a trigger's command may run, the
-// workstation's limit for any command.
+// host's limit for any command.
 const MaxTriggerTimeoutSeconds = 3600
 
 const maxManifestBytes = 64 << 10

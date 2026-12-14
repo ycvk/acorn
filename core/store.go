@@ -79,8 +79,6 @@ type SessionStore interface {
 	ResumeInterruptedRun(ctx context.Context, runID string) error
 	ListInterruptedRuns(ctx context.Context) ([]RunRecord, error)
 	UpdateRunOutput(ctx context.Context, runID, output string) error
-	ListActiveRuns(ctx context.Context, limit int) ([]RunRecord, error)
-	ListRecentTerminalRuns(ctx context.Context, limit int) ([]RunRecord, error)
 
 	// --- Events ---
 	AppendEvent(ctx context.Context, runID, kind string, payload any) (EventRecord, error)
@@ -97,7 +95,6 @@ type SessionStore interface {
 
 	// --- Agent checkpoints ---
 	LoadCheckpoint(ctx context.Context, checkpointID string) ([]byte, bool, error)
-	SaveCheckpoint(ctx context.Context, checkpointID string, data []byte) error
 	DeleteCheckpoint(ctx context.Context, checkpointID string) error
 }
 

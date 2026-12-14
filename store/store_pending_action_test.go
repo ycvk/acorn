@@ -385,7 +385,7 @@ func TestDecidePendingActionInvalidStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid decision status (pending), got nil")
 	}
-	_, err = store.DecidePendingAction(ctx, "action_invalid_status", core.PendingActionStatusResolved, `{}`)
+	_, err = store.DecidePendingAction(ctx, "action_invalid_status", core.PendingActionStatus("resolved"), `{}`)
 	if err == nil {
 		t.Fatal("expected error for invalid decision status (resolved), got nil")
 	}
@@ -465,7 +465,7 @@ func TestNormalizePendingActionDecision(t *testing.T) {
 		{core.PendingActionStatusRejected, core.PendingActionStatusRejected, false},
 		{"  approved  ", core.PendingActionStatusApproved, false},
 		{core.PendingActionStatusPending, "", true},
-		{core.PendingActionStatusResolved, "", true},
+		{core.PendingActionStatus("resolved"), "", true},
 		{"invalid", "", true},
 	}
 	for _, tc := range tests {

@@ -55,7 +55,7 @@ func mustUpload(t *testing.T, c *Kernel, threadID, name string, content []byte) 
 }
 
 // TestFilesTravelBetweenOwnerAndAgent sends the agent an image and a text
-// file with a message, has the agent send back a book from its workstation,
+// file with a message, has the agent send back a book from the host,
 // and deletes the thread.
 func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	book := []byte("PK\x03\x04 the story of the stone")
@@ -93,7 +93,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	sendMessageAs(t, c, thread, core.NewActionID(), "找一本红楼梦给我，顺便看看这两个", []string{photo.ID, text.ID}, sendStarted)
 	first := waitNewRun(t, c, thread, "")
 
-	// The model sees the photo and where both files are on the workstation.
+	// The model sees the photo and where both files are on the host.
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
 	if got := requestImageURLs(provider.Request(0)); !slices.Equal(got, []string{dataURL}) {
 		t.Fatalf("request images = %d, want the photo", len(got))
@@ -104,7 +104,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatalf("model input = %q", input)
 	}
 	if copied, err := os.ReadFile(notesPath); err != nil || !bytes.Equal(copied, notes) {
-		t.Fatalf("workstation copy = %q, %v", copied, err)
+		t.Fatalf("host copy = %q, %v", copied, err)
 	}
 
 	// The thread shows the owner's files on their message and the book under the reply.
@@ -139,7 +139,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatalf("later request images = %d, want the photo", len(got))
 	}
 
-	// Deleting the thread deletes its files; the next run anywhere removes their workstation copies.
+	// Deleting the thread deletes its files; the next run anywhere removes their copies on the host.
 	deleteThread(t, c, thread)
 	if entries, err := os.ReadDir(filepath.Join(cfg.Runtime.StorageDir, "files")); err != nil || len(entries) != 0 {
 		t.Fatalf("stored files after delete = %v, %v", entries, err)
@@ -148,7 +148,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	sendOwner(t, c, other, "在吗")
 	waitNewRun(t, c, other, "")
 	if entries, err := os.ReadDir(filepath.Join(localDir(t, cfg), "uploads")); err != nil || len(entries) != 0 {
-		t.Fatalf("workstation uploads after delete = %v, %v", entries, err)
+		t.Fatalf("host uploads after delete = %v, %v", entries, err)
 	}
 	if ids, err := c.store.OwnerThreadFileIDs(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("owner files after delete = %v, %v", ids, err)

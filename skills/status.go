@@ -32,9 +32,9 @@ type TriggerSchedules interface {
 // does not answer in time leaves them unknown.
 const serverStatusWait = 10 * time.Second
 
-// Status reads how the packages of the skills in use run, for acorn doctor
-// and the owner's skill pages. It starts and stops nothing: servers start
-// with the next run that uses their skill, and serve schedules triggers.
+// Status reads how the packages of the skills in use run, for doctor. It
+// starts and stops nothing: servers start with the next run that uses their
+// skill, and the scheduler fires triggers.
 type Status struct {
 	library   *Library
 	schedules TriggerSchedules

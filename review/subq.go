@@ -305,11 +305,11 @@ func (q *SubQ) Review(ctx context.Context, call Call) (Verdict, error) {
 	return verdict, nil
 }
 
-// Check sends a one-question request, so acorn doctor can tell a working key
+// Check sends a one-question request, so doctor can tell a working key
 // from a broken one.
 func (q *SubQ) Check(ctx context.Context) (string, error) {
 	body, err := json.Marshal(map[string]any{
-		"state": "acorn doctor", "model": q.model,
+		"state": "doctor", "model": q.model,
 		"questions": map[string]question{"ok": {
 			Type:         "noul",
 			Instructions: "Is this a test message?",

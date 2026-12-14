@@ -113,12 +113,6 @@ func (unimplementedStore) MarkInterrupted(context.Context, string, string) error
 func (unimplementedStore) UpdateRunOutput(context.Context, string, string) error {
 	return errUnexpectedClientStoreCall
 }
-func (unimplementedStore) ListActiveRuns(context.Context, int) ([]core.RunRecord, error) {
-	return nil, errUnexpectedClientStoreCall
-}
-func (unimplementedStore) ListRecentTerminalRuns(context.Context, int) ([]core.RunRecord, error) {
-	return nil, errUnexpectedClientStoreCall
-}
 func (unimplementedStore) AppendEvent(context.Context, string, string, any) (core.EventRecord, error) {
 	return core.EventRecord{}, errUnexpectedClientStoreCall
 }
@@ -151,9 +145,6 @@ func (unimplementedStore) ListPendingActionsByRun(context.Context, string) ([]co
 }
 func (unimplementedStore) LoadCheckpoint(context.Context, string) ([]byte, bool, error) {
 	return nil, false, errUnexpectedClientStoreCall
-}
-func (unimplementedStore) SaveCheckpoint(context.Context, string, []byte) error {
-	return errUnexpectedClientStoreCall
 }
 func (unimplementedStore) DeleteCheckpoint(context.Context, string) error {
 	return errUnexpectedClientStoreCall

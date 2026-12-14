@@ -15,9 +15,7 @@
 *.db-shm
 *.db-wal
 *.env
-*.jks
 *.key
-*.keystore
 *.p12
 *.pem
 *.pfx

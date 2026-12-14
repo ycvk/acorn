@@ -88,7 +88,7 @@ func summaryText(msg *schema.AgenticMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-// compactedFiles lists the workstation files that messages read and changed:
+// compactedFiles lists the files on the host that messages read and changed:
 // those an earlier compaction recorded, then the files and send_file calls in
 // order, whatever their results, which the run may since have cleared.
 func compactedFiles(messages []*schema.AgenticMessage) (history.FileTouches, error) {

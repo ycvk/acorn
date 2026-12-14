@@ -89,7 +89,7 @@ type SkillWriteOutput struct {
 }
 
 // skillTakesEffect says that a run keeps the skills, and their files on the
-// workstation, as they were when it started.
+// host, as they were when it started.
 const skillTakesEffect = "Runs that start from now on use this revision. This run keeps the skills it started with: the skill tool loads them as they were, and their files stay as they were."
 
 // SkillInspectOutput describes a package ready for skill_import.

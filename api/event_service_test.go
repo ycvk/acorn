@@ -28,7 +28,7 @@ func (s eventLoadFailureStore) LoadEventsAfter(context.Context, string, int64) (
 
 func TestEventServiceReportsStoreFailuresAsStoreErrors(t *testing.T) {
 	storeErr := errors.New("disk I/O error")
-	service := NewEventService(eventLoadFailureStore{err: storeErr}, nil, RuntimeEvents{})
+	service := NewEventService(eventLoadFailureStore{err: storeErr}, RuntimeEvents{})
 
 	_, afterErr := service.LoadRunEventsAfter(context.Background(), "run_1", 0)
 	_, detailErr := service.LoadRunEventsForDetail(context.Background(), "run_1")

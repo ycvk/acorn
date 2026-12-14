@@ -202,15 +202,6 @@ func TestSecretsMustBeDeclaredByTheSkillsServer(t *testing.T) {
 	if store.secrets["fetch"]["FETCH_TOKEN"] != "s3cret" {
 		t.Fatalf("secrets = %v", store.secrets)
 	}
-	if err := library.ClearSecret(ctx, "fetch", "OTHER"); !errors.Is(err, core.ErrSkillInvalid) {
-		t.Fatalf("clear an undeclared secret: err = %v", err)
-	}
-	if err := library.ClearSecret(ctx, "fetch", "FETCH_TOKEN"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := store.secrets["fetch"]["FETCH_TOKEN"]; ok {
-		t.Fatalf("secrets after clearing = %v", store.secrets)
-	}
 }
 
 type fakeServerHost struct {
@@ -282,7 +273,7 @@ func TestServeRunsTheServersOfEligibleSkillsWithTheirSecrets(t *testing.T) {
 		t.Fatalf("a secret's value is in the snapshot: %s", data)
 	}
 
-	host = &fakeServerHost{err: errors.New("workstation unreachable")}
+	host = &fakeServerHost{err: errors.New("host unreachable")}
 	if _, err := library.Serve(ctx, host, snapshot); err == nil {
 		t.Fatal("serve hid the host's failure")
 	}

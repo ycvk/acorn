@@ -9,5 +9,4 @@ type Services struct {
 	PendingAction *PendingActionService
 	Skills        *SkillService
 	Capabilities  *CapabilitiesService
-	Inbox         *InboxService
 }

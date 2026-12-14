@@ -265,7 +265,7 @@ func TestClosingTheHostStopsItsJobs(t *testing.T) {
 	}
 	defer again.Close()
 	job, err := again.Job(ctx, started.Job.ID)
-	if err != nil || job.State != JobStopped || job.Note != "stopped when Acorn quit" || job.EndedAt == nil {
+	if err != nil || job.State != JobStopped || job.Note != "stopped when the app quit" || job.EndedAt == nil {
 		t.Fatalf("job after the host closed = %+v, %v", job, err)
 	}
 }

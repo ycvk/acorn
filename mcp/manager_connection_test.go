@@ -301,7 +301,6 @@ func TestNewManagerAppliesPerProviderTimeout(t *testing.T) {
 }
 
 func TestStdioServerDoesNotInheritAcornSecrets(t *testing.T) {
-	t.Setenv("ACORN_WORKSTATION_TOKEN", "workstation-token")
 	t.Setenv("OPENAI_API_KEY", "sk-secret")
 	t.Setenv("SUBQ_API_KEY", "subq-secret")
 	t.Setenv("HOME", "/home/acorn")
@@ -323,7 +322,7 @@ func TestStdioServerDoesNotInheritAcornSecrets(t *testing.T) {
 		name, value, _ := strings.Cut(item, "=")
 		got[name] = value
 	}
-	for _, name := range []string{"ACORN_WORKSTATION_TOKEN", "OPENAI_API_KEY", "SUBQ_API_KEY"} {
+	for _, name := range []string{"OPENAI_API_KEY", "SUBQ_API_KEY"} {
 		if _, ok := got[name]; ok {
 			t.Errorf("stdio server inherits %s", name)
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCheckpointRoundTripSurvivesReopen(t *testing.T) {
@@ -17,10 +18,14 @@ func TestCheckpointRoundTripSurvivesReopen(t *testing.T) {
 	if _, ok, err := s.LoadCheckpoint(ctx, "run_1"); err != nil || ok {
 		t.Fatalf("missing checkpoint: ok=%v err=%v", ok, err)
 	}
-	if err := s.SaveCheckpoint(ctx, "run_1", []byte("v1")); err != nil {
+	epoch, err := s.MemoryEpoch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMemoryCheckpoint(ctx, "run_1", []byte("v1"), epoch, time.Now()); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if err := s.SaveCheckpoint(ctx, "run_1", []byte("v2")); err != nil {
+	if err := s.SaveMemoryCheckpoint(ctx, "run_1", []byte("v2"), epoch, time.Now()); err != nil {
 		t.Fatalf("overwrite: %v", err)
 	}
 	if err := s.Close(); err != nil {

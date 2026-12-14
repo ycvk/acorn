@@ -85,7 +85,7 @@ func buildWebSearchTool(search WebSearchService, artifactService core.ArtifactSe
 const webFetchInlineBytes = 16000
 
 type WebFetchInput struct {
-	URL         string `json:"url" jsonschema:"required" jsonschema_description:"HTTP or HTTPS URL to fetch through Acorn's outbound web policy."`
+	URL         string `json:"url" jsonschema:"required" jsonschema_description:"HTTP or HTTPS URL to fetch through the outbound web policy."`
 	ExtractMode string `json:"extract_mode,omitempty" jsonschema_description:"Extraction mode: auto, readability, full_page_markdown, or visible_text. Defaults to auto, the article with its links; full_page_markdown keeps the whole page, navigation included."`
 }
 

@@ -200,8 +200,8 @@ func entryID(id string) string {
 }
 
 // webLink is link when it is an absolute http or https address, else empty:
-// an entry's link reaches the briefing and the owner's phone, and a feed can
-// put any scheme there.
+// an entry's link reaches the briefing, where the owner opens it, and a feed
+// can put any scheme there.
 func webLink(link string) string {
 	u, err := url.Parse(link)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

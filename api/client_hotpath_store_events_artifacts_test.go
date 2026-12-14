@@ -59,18 +59,6 @@ func (s *hotPathStore) LoadEventsAfter(_ context.Context, _ string, afterSeq int
 	return out, nil
 }
 
-func (s *hotPathStore) ListByRun(_ context.Context, _ string) ([]core.ArtifactRecord, error) {
-	stub, err := s.stubOrErr()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]core.ArtifactRecord, 0, len(stub.artifacts))
-	for _, item := range stub.artifacts {
-		out = append(out, artifactRecordFromSummary(item))
-	}
-	return out, nil
-}
-
 func (s *hotPathStore) LoadStepEvents(_ context.Context, _ []string) (map[string][]core.EventRecord, error) {
 	if _, err := s.stubOrErr(); err != nil {
 		return nil, err

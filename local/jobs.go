@@ -149,7 +149,7 @@ func newJobs(root string) (*jobs, error) {
 		if job.State != JobRunning {
 			continue
 		}
-		job.State, job.EndedAt, job.Note = JobLost, &now, "Acorn quit while it ran"
+		job.State, job.EndedAt, job.Note = JobLost, &now, "the app quit while it ran"
 		if err := j.save(job); err != nil {
 			return nil, err
 		}
@@ -282,7 +282,7 @@ func (j *jobs) close() {
 	}
 	j.mu.Unlock()
 	for _, id := range ids {
-		j.stop(id, "stopped when Acorn quit")
+		j.stop(id, "stopped when the app quit")
 	}
 	j.wg.Wait()
 }

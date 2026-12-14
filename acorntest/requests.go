@@ -137,7 +137,7 @@ func Tools(request map[string]any) []string {
 }
 
 // subAgentPrefix opens the instruction of a sub-run.
-const subAgentPrefix = "You are a sub-agent of Acorn"
+const subAgentPrefix = "You are a sub-agent of a personal agent"
 
 // IsSubRun reports whether a request is a sub-run's.
 func IsSubRun(request map[string]any) bool {

@@ -399,7 +399,7 @@ func TestSkillApprovalsListThePackageManifestBeforeTheText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := "Runs on the workstation from the package's directory:\nMCP server: uvx mcp-server-github --read-only\nTrigger issues at \"*/30 * * * *\" (owner's time), events start a run at once: scripts/issues.py --open\nTrigger weekly at \"0 9 * * 1\" (owner's time), events wait for the morning briefing: scripts/weekly.py\nSecrets: GITHUB_TOKEN\n\n"
+	header := "Runs on this computer from the package's directory:\nMCP server: uvx mcp-server-github --read-only\nTrigger issues at \"*/30 * * * *\" (owner's time), events start a run at once: scripts/issues.py --open\nTrigger weekly at \"0 9 * * 1\" (owner's time), events wait for the morning briefing: scripts/weekly.py\nSecrets: GITHUB_TOKEN\n\n"
 	created := "新建技能 github，附 1 个文件：Read GitHub issues.\n\n"
 	imported, err := service.toolDetail(ctx, "skill_import", callArguments(t, map[string]any{"name": "github", "sha256": staged.SHA256}))
 	if err != nil || !strings.HasPrefix(imported, "导入技能包，新建技能 github，附 2 个文件：Read GitHub issues.\n\n"+header+"---\nname: github") || !strings.Contains(imported, "── acorn-package.yaml (") {

@@ -23,7 +23,7 @@ func lockStorage(dir string, exclusive bool) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.New("storage is in use; stop other Acorn processes first")
+			return nil, errors.New("storage is in use; stop the other process using it first")
 		}
 		return nil, fmt.Errorf("lock storage: %w", err)
 	}
@@ -38,7 +38,7 @@ func (s *Store) lockForUpgrade() error {
 	}
 	if err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return errors.New("storage is in use; stop other Acorn processes so the database schema can be upgraded")
+			return errors.New("storage is in use; stop the other process using it so the database schema can be upgraded")
 		}
 		return fmt.Errorf("lock storage for schema upgrade: %w", err)
 	}

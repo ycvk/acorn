@@ -42,27 +42,6 @@ func TestOwnerChangesAreOwnerRevisionsOnTheReadRevision(t *testing.T) {
 		t.Fatalf("rollback write = %+v", w)
 	}
 
-	if _, err := library.Restore(ctx, "shop-orders", 3); !errors.Is(err, core.ErrSkillInvalid) {
-		t.Fatalf("restore a skill in use: err = %v", err)
-	}
-	if _, err := library.RetireForOwner(ctx, "shop-orders", 2); !errors.Is(err, core.ErrSkillConflict) {
-		t.Fatalf("retire on a stale base: err = %v", err)
-	}
-	retired, err := library.RetireForOwner(ctx, "shop-orders", 3)
-	if err != nil || !retired.Retired || retired.Author != core.SkillAuthorOwner || retired.Revision != 4 {
-		t.Fatalf("retire = %+v, %v", retired, err)
-	}
-	if _, err := library.RetireForOwner(ctx, "shop-orders", 4); !errors.Is(err, core.ErrSkillInvalid) {
-		t.Fatalf("retire a retired skill: err = %v", err)
-	}
-	if _, err := library.Restore(ctx, "shop-orders", 3); !errors.Is(err, core.ErrSkillConflict) {
-		t.Fatalf("restore on a stale base: err = %v", err)
-	}
-	restored, err := library.Restore(ctx, "shop-orders", 4)
-	if err != nil || restored.Retired || restored.Author != core.SkillAuthorOwner || restored.Revision != 5 || restored.Markdown != rolled.Markdown || len(restored.Files) != 1 {
-		t.Fatalf("restore = %+v, %v", restored, err)
-	}
-
 	at := time.Date(2026, 10, 16, 9, 0, 0, 0, time.UTC)
 	old := core.SkillWrite{ID: "github", Markdown: "---\nname: github\ndescription: Read issues.\n---\nUse the tools.\n", Author: core.SkillAuthorAgent, At: at,
 		Files: []core.SkillFile{{Path: ManifestFileName, Content: []byte("mcp:\n  command: uvx\n  secrets: [GITHUB_TOKEN]\n")}}}
@@ -94,7 +73,7 @@ func TestEntriesReadEveryStoredSkill(t *testing.T) {
 	if _, err := library.Import(ctx, []core.SkillFile{{Path: SkillFileName, Content: []byte(ordersSkill)}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := library.RetireForOwner(ctx, "shop-orders", 1); err != nil {
+	if _, err := library.Retire(ctx, "shop-orders", 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.WriteSkill(ctx, core.SkillWrite{ID: "broken", Markdown: "no frontmatter", Author: core.SkillAuthorAgent, At: at}); err != nil {

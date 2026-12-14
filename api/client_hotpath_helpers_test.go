@@ -17,12 +17,11 @@ var errUnexpectedClientStoreCall = errors.New("unexpected client hot-path store 
 // hotPathFixture is what the hot-path store holds and what the services
 // asked it.
 type hotPathFixture struct {
-	thread    Thread
-	message   Message
-	run       Run
-	events    []RunEvent
-	artifacts []ArtifactSummary
-	err       error
+	thread  Thread
+	message Message
+	run     Run
+	events  []RunEvent
+	err     error
 
 	eventBatches              []*RunEventBatch
 	loadEventCalls            int
@@ -86,7 +85,7 @@ func newClientHotPathServices(stub *hotPathFixture) (*ThreadService, *RunService
 		panic(err)
 	}
 	runs := NewRunService(store, threads, stub.executeRun, controller)
-	events := NewEventService(store, store, RuntimeEvents{})
+	events := NewEventService(store, RuntimeEvents{})
 	return threads, runs, events
 }
 
@@ -248,20 +247,5 @@ func eventRecordFromRunEvent(item RunEvent) core.EventRecord {
 		Kind:      item.Type,
 		Payload:   payload,
 		CreatedAt: item.TS,
-	}
-}
-
-func artifactRecordFromSummary(item ArtifactSummary) core.ArtifactRecord {
-	return core.ArtifactRecord{
-		ArtifactID:          item.ArtifactID,
-		RunID:               item.RunID,
-		SessionID:           item.SessionID,
-		SourceToolResultRef: item.SourceToolResultRef,
-		Kind:                item.Kind,
-		Title:               item.Title,
-		MIMEType:            item.MIMEType,
-		SizeBytes:           item.SizeBytes,
-		SHA256:              item.SHA256,
-		CreatedAt:           item.CreatedAt,
 	}
 }

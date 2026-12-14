@@ -46,7 +46,7 @@ const (
 	agentName        = "acorn"
 	agentDescription = "Self-hosted personal agent that works on its owner's behalf and asks for approval before sensitive actions."
 	subAgentName     = "acorn_sub_run"
-	subAgentDesc     = "Sub-agent that works on one brief another Acorn run delegated."
+	subAgentDesc     = "Sub-agent that works on one brief another run delegated."
 	// maxIterations bounds the model calls of one run.
 	maxIterations = 100
 	// maskAfterTurns is how many of the most recent tool-call rounds stay
@@ -150,7 +150,7 @@ func buildAgentHandlers(ctx context.Context, deps RuntimeDeps, req agentRunnerRe
 	if err != nil {
 		return nil, err
 	}
-	approval, err := newApprovalMiddleware(req.Settings.Approval, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service, deps.Workstation.WorkDir, deps.LocalDir, deps.Extension.OwnerDecides)
+	approval, err := newApprovalMiddleware(req.Settings.Approval, deps.Reviewer, deps.Describer, deps.Store, deps.HostTools.Service, deps.HostTools.WorkDir, deps.LocalDir, deps.Extension.OwnerDecides)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func buildSubRunHandlers(ctx context.Context, deps RuntimeDeps, req subRunRunner
 	if err != nil {
 		return nil, err
 	}
-	approval, err := newApprovalMiddleware(req.Rules, deps.Reviewer, deps.Describer, deps.Store, deps.Workstation.Service, deps.Workstation.WorkDir, deps.LocalDir, deps.Extension.OwnerDecides)
+	approval, err := newApprovalMiddleware(req.Rules, deps.Reviewer, deps.Describer, deps.Store, deps.HostTools.Service, deps.HostTools.WorkDir, deps.LocalDir, deps.Extension.OwnerDecides)
 	if err != nil {
 		return nil, err
 	}

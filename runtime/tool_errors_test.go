@@ -63,9 +63,9 @@ func TestShellFailureUnderApprovalBecomesModelVisibleResult(t *testing.T) {
 		reviewer ActionReviewer
 		args     string
 	}{
-		"workstation error":            {args: shellArgs("bsk observe --session s1")},
+		"host error":                   {args: shellArgs("bsk observe --session s1")},
 		"malformed arguments":          {args: `{"command":`},
-		"reviewed workstation error":   {reviewer: &fakeReviewer{}, args: shellArgs("rm -rf build")},
+		"reviewed host error":          {reviewer: &fakeReviewer{}, args: shellArgs("rm -rf build")},
 		"reviewed malformed arguments": {reviewer: &fakeReviewer{}, args: `{"command":`},
 		"reviewed mistyped arguments":  {reviewer: &fakeReviewer{}, args: `{"command":5}`},
 	} {

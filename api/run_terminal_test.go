@@ -23,7 +23,7 @@ func TestInterruptedRunIsNotTerminal(t *testing.T) {
 		core.RunStatusSucceeded:   true,
 		core.RunStatusFailed:      true,
 	} {
-		events := NewEventService(runStatusStore{status: status}, nil, RuntimeEvents{})
+		events := NewEventService(runStatusStore{status: status}, RuntimeEvents{})
 		got, err := events.RunIsTerminal(context.Background(), "run_1")
 		if err != nil || got != want {
 			t.Fatalf("%s: terminal = %v err=%v, want %v", status, got, err, want)

@@ -97,7 +97,7 @@ func nativeToolFactory(name string, deps NativeToolDeps) (core.ToolFactory, erro
 // RegisterNativeTools registers every static local tool declared by
 // localToolNames/configuredLocalSpec into the core.ToolRegistry. Run-scoped
 // tools (runScopedTool) are excluded: they depend on services (web access,
-// workstation) built for each run, so they cannot be resolved at wire time.
+// host) built for each run, so they cannot be resolved at wire time.
 // The runtime toolset catalog contributes them instead (see BuildWebToolSpecs).
 func RegisterNativeTools(registry core.ToolRegistry, deps NativeToolDeps) error {
 	if registry == nil {

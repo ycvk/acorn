@@ -402,12 +402,6 @@ func (l *Library) Retire(ctx context.Context, name string, baseRevision int64, r
 	return l.retire(ctx, name, baseRevision, core.SkillAuthorAgent, runID)
 }
 
-// RetireForOwner takes a skill out of use as the owner's revision on top of
-// baseRevision.
-func (l *Library) RetireForOwner(ctx context.Context, name string, baseRevision int64) (core.Skill, error) {
-	return l.retire(ctx, name, baseRevision, core.SkillAuthorOwner, "")
-}
-
 func (l *Library) retire(ctx context.Context, name string, baseRevision int64, author core.SkillAuthor, runID string) (core.Skill, error) {
 	current, err := l.store.Skill(ctx, strings.TrimSpace(name))
 	if err != nil {
@@ -421,23 +415,6 @@ func (l *Library) retire(ctx context.Context, name string, baseRevision int64, a
 		return core.Skill{}, err
 	}
 	return l.store.WriteSkill(ctx, core.SkillWrite{ID: current.ID, Markdown: current.Markdown, Files: files, Retired: true, Author: author, RunID: runID, At: l.clock(), BaseRevision: baseRevision})
-}
-
-// Restore brings a retired skill back into use with the content it has, as
-// the owner's revision on top of baseRevision.
-func (l *Library) Restore(ctx context.Context, name string, baseRevision int64) (core.Skill, error) {
-	current, err := l.store.Skill(ctx, strings.TrimSpace(name))
-	if err != nil {
-		return core.Skill{}, err
-	}
-	if !current.Retired {
-		return core.Skill{}, fmt.Errorf("%w: skill %s is in use", core.ErrSkillInvalid, current.ID)
-	}
-	files, err := l.store.SkillFiles(ctx, current.ID, current.Revision)
-	if err != nil {
-		return core.Skill{}, err
-	}
-	return l.ownerWrite(ctx, current.ID, current.Markdown, files, baseRevision)
 }
 
 // Rollback writes the content of an earlier revision of a skill as the
@@ -603,16 +580,6 @@ func (l *Library) SetSecret(ctx context.Context, name, secret, value string) err
 		return fmt.Errorf("%w: the value of %s is longer than %d bytes", core.ErrSkillInvalid, secret, MaxSecretBytes)
 	}
 	return l.store.SetSkillSecret(ctx, skill.ID, secret, value, l.clock())
-}
-
-// ClearSecret removes the value of a secret the package of a skill's current
-// revision declares.
-func (l *Library) ClearSecret(ctx context.Context, name, secret string) error {
-	skill, err := l.declaring(ctx, name, secret)
-	if err != nil {
-		return err
-	}
-	return l.store.DeleteSkillSecret(ctx, skill.ID, secret)
 }
 
 // declaring reads a skill whose current package declares the secret.

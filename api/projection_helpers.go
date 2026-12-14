@@ -136,7 +136,7 @@ const skillDetailBytes = 256 << 10
 
 // skillApprovalDetail is what the owner reads before deciding on a skill
 // write: what the write changes in the stored skills, what the package's
-// manifest makes the workstation run, the lines it changes in the files the
+// manifest makes this computer run, the lines it changes in the files the
 // stored skill has, and the text it stores. Empty parts are left out.
 func skillApprovalDetail(statement, manifest, changedLines, text string) string {
 	if changedLines != "" && text != "" {
@@ -151,7 +151,7 @@ func skillApprovalDetail(statement, manifest, changedLines, text string) string 
 	return strings.Join(parts, "\n\n")
 }
 
-// packageManifestDetail says what a package's manifest makes the workstation
+// packageManifestDetail says what a package's manifest makes this computer
 // run, or that a write removes it. kept is the manifest a write keeps from
 // its base revision, nil when it keeps none. A package without a manifest
 // has nothing to say.
@@ -195,7 +195,7 @@ func packageText(markdown string, files []core.SkillFile, deletes []string) stri
 	return b.String()
 }
 
-// manifestDetail says what a package's manifest runs on the workstation: its
+// manifestDetail says what a package's manifest runs on this computer: its
 // MCP server's command, then each trigger's schedule and command, and the
 // secrets they get, by name.
 func manifestDetail(content []byte, note string) string {
@@ -203,7 +203,7 @@ func manifestDetail(content []byte, note string) string {
 	if err != nil {
 		return fmt.Sprintf("%s does not parse, and the write will fail: %v", skills.ManifestFileName, err)
 	}
-	lines := []string{"Runs on the workstation from the package's directory" + note + ":"}
+	lines := []string{"Runs on this computer from the package's directory" + note + ":"}
 	if m.MCP != nil {
 		lines = append(lines, "MCP server: "+m.MCP.CommandLine())
 	}
@@ -226,6 +226,11 @@ func deliverText(d skills.Deliver) string {
 		return "start a run at once"
 	}
 	return "wait for the morning briefing"
+}
+
+// CompactWhitespace joins the words of value with single spaces.
+func CompactWhitespace(value string) string {
+	return strings.Join(strings.Fields(value), " ")
 }
 
 // Clip cuts value to limit runes, marking the cut.
