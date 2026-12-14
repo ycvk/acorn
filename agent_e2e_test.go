@@ -309,6 +309,13 @@ func TestAgentAsksTheOwner(t *testing.T) {
 			if action.Kind != string(core.PendingActionKindToolApproval) || action.ToolName != "edit" || action.ToolSummary != "Write notes.txt" {
 				t.Fatalf("pending action = %+v", action)
 			}
+			detail, err := k.Services().PendingAction.Get(ctx, action.ActionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diffs := detail.Diffs; len(diffs) != 1 || filepath.Base(diffs[0].Path) != "notes.txt" || !sameDir(t, filepath.Dir(diffs[0].Path), dir) || diffs[0].Old != "" || diffs[0].New != "noted" {
+				t.Fatalf("the approval's diffs = %+v", diffs)
+			}
 			waitRun(t, k, run.ID, "running")
 			decide(t, k, action.ActionID, decision)
 			waitRun(t, k, run.ID, "completed")

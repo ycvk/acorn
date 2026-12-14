@@ -228,7 +228,7 @@
 - **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。第一轮 `session/new`，之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败，错误写明原因与 agent 标准错误的末尾。
   - `agent_e2e_test.go`
   - `acp/probe_test.go`
-- **agent 的权限请求成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数与 agent 给的标题），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。agent 没有问的操作不经审批规则、审查与推送审批。
+- **agent 的权限请求成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数、agent 给的标题与请求里的文件差异，差异由 `PendingActionDetail.Diffs` 给出），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。agent 没有问的操作不经审批规则、审查与推送审批。
   - `agent_e2e_test.go`
 - **停下的 agent 轮次不留下待办**：停止或关闭时先向 agent 发 `session/cancel`，5 秒内这一轮没结束就杀掉 agent 的进程组，run 以停止或关闭的原因失败；还在等 owner 的审批记为拒绝，agent 收到 cancelled。启动时 `FailAbandonedRuns` 记为失败的 run，它们还挂着的待办在同一个事务里记为拒绝。被打断的线程由产品经 `ResumeCutRuns` 起新的 run，在同一个 agent 会话里接着做。
   - `agent_e2e_test.go`

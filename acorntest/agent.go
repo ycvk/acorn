@@ -467,15 +467,32 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		{OptionId: "allow", Name: "Allow", Kind: sdk.PermissionOptionKindAllowOnce},
 		{OptionId: "reject", Name: "Deny", Kind: sdk.PermissionOptionKindRejectOnce},
 	}
+	call := sdk.ToolCallUpdate{
+		ToolCallId: sdk.ToolCallId(tool.ID),
+		Title:      sdk.PatchSet(tool.Title),
+		Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
+		RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
+	}
+	if tool.Write != "" {
+		// Like the agents that show an edit they ask about, the request
+		// carries the change the call makes.
+		path, err := filepath.Abs(tool.Write)
+		if err != nil {
+			return "", err
+		}
+		diff := sdk.ToolDiffContent(path, tool.Output)
+		switch before, err := os.ReadFile(path); {
+		case err == nil:
+			diff = sdk.ToolDiffContent(path, tool.Output, string(before))
+		case !errors.Is(err, os.ErrNotExist):
+			return "", err
+		}
+		call.Content = sdk.PatchSet([]sdk.ToolCallContent{diff})
+	}
 	answer, err := p.agent.conn.RequestPermission(ctx, sdk.RequestPermissionRequest{
 		SessionId: p.session,
-		ToolCall: sdk.ToolCallUpdate{
-			ToolCallId: sdk.ToolCallId(tool.ID),
-			Title:      sdk.PatchSet(tool.Title),
-			Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
-			RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
-		},
-		Options: options,
+		ToolCall:  call,
+		Options:   options,
 	})
 	if err != nil && ctx.Err() == nil {
 		return "", err
