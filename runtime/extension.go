@@ -33,6 +33,8 @@ type Extension struct {
 	Scope func(ctx context.Context, runID string, autonomous bool) context.Context
 	// Tools builds the tools every run gets besides the runtime's own.
 	Tools func() ([]core.ToolSpec, error)
+	// SessionTools builds tools added only to runs of sessionID.
+	SessionTools func(ctx context.Context, sessionID string) ([]core.ToolSpec, error)
 	// SubRunTools names the tools of the registry and of Tools a sub-run
 	// keeps besides the runtime's.
 	SubRunTools []string

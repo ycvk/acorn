@@ -611,3 +611,53 @@ func TestSessionRecordsItsAgentAndTheAgentsSession(t *testing.T) {
 		t.Fatalf("recording an agent session on a kernel thread: %v", err)
 	}
 }
+
+func TestSetSessionAgentSwitchesResetsAndRejectsBusy(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	if _, err := s.CreateSessionInDir(ctx, "cap", "captain", t.TempDir(), "grok"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionAgentSession(ctx, "cap", "sess_old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionAgent(ctx, "cap", "agy"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := s.LoadSession(ctx, "cap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Agent != "agy" || loaded.AgentSession != "" {
+		t.Fatalf("after switch: agent=%q session=%q", loaded.Agent, loaded.AgentSession)
+	}
+
+	if err := s.CreateRun(ctx, core.RunCreateParams{RunID: "run_active", SessionID: "cap", TurnIndex: 1, Input: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionAgent(ctx, "cap", ""); !errors.Is(err, core.ErrThreadBusy) {
+		t.Fatalf("while running: err = %v, want ErrThreadBusy", err)
+	}
+	if err := s.MarkInterrupted(ctx, "run_active", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionAgent(ctx, "cap", ""); !errors.Is(err, core.ErrThreadBusy) {
+		t.Fatalf("while interrupted: err = %v, want ErrThreadBusy", err)
+	}
+	if _, _, err := s.FinishRun(ctx, core.RunEnd{RunID: "run_active", Status: core.RunStatusSucceeded, Event: "run.completed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionAgent(ctx, "cap", ""); err != nil {
+		t.Fatalf("after run completed: %v", err)
+	}
+	loaded, err = s.LoadSession(ctx, "cap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Agent != "" || loaded.AgentSession != "" {
+		t.Fatalf("after switching to kernel: agent=%q session=%q", loaded.Agent, loaded.AgentSession)
+	}
+	if err := s.SetSessionAgent(ctx, "missing", "agy"); !errors.Is(err, core.ErrSessionNotFound) {
+		t.Fatalf("missing session: err = %v", err)
+	}
+}

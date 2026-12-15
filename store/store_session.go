@@ -52,6 +52,32 @@ func (s *Store) SetSessionAgentSession(ctx context.Context, sessionID, agentSess
 	return nil
 }
 
+// SetSessionAgent changes the thread's executor and clears its recorded
+// agent_session so the next turn opens a fresh session; passing the same agent
+// resets the session. It refuses a thread with a running or interrupted run.
+func (s *Store) SetSessionAgent(ctx context.Context, sessionID, agent string) error {
+	return s.Transaction(ctx, func(tx *sql.Tx) error {
+		if err := RequireSession(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		var active int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM runs WHERE session_id = ? AND status IN (?, ?)`,
+			sessionID, string(core.RunStatusRunning), string(core.RunStatusInterrupted),
+		).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			return fmt.Errorf("%w: %s", core.ErrThreadBusy, sessionID)
+		}
+		_, err := tx.ExecContext(ctx,
+			`UPDATE sessions SET agent = ?, agent_session = '', updated_at = ? WHERE session_id = ?`,
+			agent, FormatTimestamp(time.Now().UTC()), sessionID,
+		)
+		return err
+	})
+}
+
 // RequireSession fails with core.ErrSessionNotFound unless the session exists.
 func RequireSession(ctx context.Context, tx *sql.Tx, sessionID string) error {
 	var exists int
