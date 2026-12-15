@@ -5,6 +5,19 @@ import (
 	"time"
 )
 
+// AgentMCPServer is an HTTP MCP server mounted into one agent turn.
+type AgentMCPServer struct {
+	Name    string
+	URL     string
+	Headers map[string]string
+}
+
+// AgentMCPProvider supplies the HTTP MCP servers for an agent turn and
+// returns a release function called once the turn finishes.
+type AgentMCPProvider interface {
+	ServersForTurn(ctx context.Context, turn AgentTurn) (servers []AgentMCPServer, release func(), err error)
+}
+
 // AgentTurn is one turn of a thread an agent runs: the owner's input, sent
 // to the agent's session for the thread in the thread's directory.
 type AgentTurn struct {
@@ -16,6 +29,8 @@ type AgentTurn struct {
 	AgentSession string
 	WorkDir      string
 	Input        string
+	// MCPServers are the HTTP MCP servers mounted into the session for this turn.
+	MCPServers []AgentMCPServer
 }
 
 // AgentPermission is a tool call an agent asks the owner to allow.

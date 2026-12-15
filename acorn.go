@@ -70,6 +70,8 @@ type Hooks struct {
 	// Ready reports why runs cannot execute, or nil when they can; left out,
 	// the kernel's config decides.
 	Ready func() error
+	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
+	AgentMCP core.AgentMCPProvider
 }
 
 // Kernel is the kernel of one process: what its runs share once Open
@@ -247,6 +249,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 		Settings:        hooks.Settings,
 		Extension:       hooks.Extension,
 		Agents:          acp.NewRunner(k.cfg.Agents, func() []string { return k.local.ChildEnv(nil) }),
+		AgentMCP:        hooks.AgentMCP,
 	}); err != nil {
 		return fmt.Errorf("init runner factory: %w", err)
 	}

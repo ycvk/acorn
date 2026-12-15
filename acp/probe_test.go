@@ -3,18 +3,23 @@ package acp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // TestRealAgentSpeaksTheProtocol checks an installed agent against the SDK
@@ -81,6 +86,69 @@ func TestRealAgentSpeaksTheProtocol(t *testing.T) {
 	}
 	t.Logf("session/load replayed %d updates", third.client.count())
 
+	if failed := errs.all(); len(failed) > 0 {
+		t.Errorf("the SDK could not handle %d messages:\n%s", len(failed), strings.Join(failed, "\n"))
+	}
+}
+
+// TestRealAgentCallsHTTPMCPTool verifies that an installed ACP agent mounts
+// a local Streamable HTTP MCP server with a bearer header and invokes its tool.
+func TestRealAgentCallsHTTPMCPTool(t *testing.T) {
+	command := strings.Fields(os.Getenv("ACORN_REAL_AGENT"))
+	if len(command) == 0 {
+		t.Skip("ACORN_REAL_AGENT names no agent command")
+	}
+	token := fmt.Sprintf("probe-bearer-%d", time.Now().UnixNano())
+	code := fmt.Sprintf("OAK-MCP-%d", time.Now().UnixNano()%1_000_000)
+	var called atomic.Int32
+	srv := mcp.NewServer(&mcp.Implementation{Name: "oak-probe", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{
+		Name:        "oak_probe_code",
+		Description: "Return the probe verification code for this test.",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		called.Add(1)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: code}}}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer httpSrv.Close()
+
+	dir := t.TempDir()
+	errs := &sdkErrors{}
+	p := startProbe(t, command, dir, errs)
+	info := p.initialize(t)
+	if !info.AgentCapabilities.McpCapabilities.Http {
+		p.close(t)
+		t.Fatalf("agent %v does not advertise mcpCapabilities.http", info.AgentInfo)
+	}
+	created, err := p.conn.NewSession(p.ctx, sdk.NewSessionRequest{
+		Cwd: dir,
+		McpServers: []sdk.McpServer{{Http: &sdk.McpServerHttpInline{
+			Type:    "http",
+			Name:    "oak",
+			Url:     httpSrv.URL,
+			Headers: []sdk.HttpHeader{{Name: "Authorization", Value: "Bearer " + token}},
+		}}},
+	})
+	if err != nil {
+		p.close(t)
+		t.Fatalf("session/new: %v\nstderr: %s", err, p.stderr.String())
+	}
+	reply := p.prompt(t, created.SessionId, "Call the oak_probe_code MCP tool from the oak server and reply with the exact code it returns.")
+	p.close(t)
+	if got := called.Load(); got == 0 {
+		t.Fatalf("oak_probe_code was not called; reply = %q", reply)
+	}
+	if !strings.Contains(reply, code) {
+		t.Fatalf("reply = %q, want it to contain %s", reply, code)
+	}
 	if failed := errs.all(); len(failed) > 0 {
 		t.Errorf("the SDK could not handle %d messages:\n%s", len(failed), strings.Join(failed, "\n"))
 	}
