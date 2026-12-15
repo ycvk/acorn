@@ -120,7 +120,6 @@ type TriggerReport struct {
 	Skill          string    `json:"skill"`
 	Trigger        string    `json:"trigger"`
 	Schedule       string    `json:"schedule"`
-	Deliver        string    `json:"deliver"`
 	Run            string    `json:"run"`
 	State          string    `json:"state"`
 	NextAt         time.Time `json:"next_at,omitzero"`
@@ -146,7 +145,7 @@ func (s *Status) Triggers(ctx context.Context) ([]TriggerReport, error) {
 	}
 	out := make([]TriggerReport, 0, len(triggers))
 	for _, t := range triggers {
-		report := TriggerReport{Skill: t.Skill, Trigger: t.ID(), Schedule: t.Schedule, Deliver: string(t.Deliver), Run: t.Run}
+		report := TriggerReport{Skill: t.Skill, Trigger: t.ID(), Schedule: t.Schedule, Run: t.Run}
 		state, scheduled := byID[t.ID()]
 		switch {
 		case len(t.Missing) > 0:

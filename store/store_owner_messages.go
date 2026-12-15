@@ -28,8 +28,7 @@ const queuedMessagesTable = `CREATE TABLE IF NOT EXISTS queued_messages (
 CREATE INDEX IF NOT EXISTS idx_queued_messages_session ON queued_messages(session_id, id);`
 
 // ownerMessageSendsTable is shared with the migration that adds it. A row is
-// the client's id for an owner message it sent, typed or asked from a
-// story, with the message while it waits (queued_id) or once it is in the
+// the client's id for an owner message it sent, with the message while it waits (queued_id) or once it is in the
 // conversation (message_id), so the same send made again finds it. A client
 // id names one message in all conversations.
 const ownerMessageSendsTable = `CREATE TABLE IF NOT EXISTS owner_message_sends (

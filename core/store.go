@@ -15,8 +15,7 @@ type SessionStore interface {
 	// SetSessionAgentSession records the session the thread's agent opened.
 	SetSessionAgentSession(ctx context.Context, sessionID, agentSession string) error
 	LoadSession(ctx context.Context, sessionID string) (*SessionRecord, error)
-	// ListSessions lists the newest conversations, without those that hold
-	// only a piece about a briefing story.
+	// ListSessions lists the newest conversations.
 	ListSessions(ctx context.Context, limit int) ([]SessionRecord, error)
 	// LoadLatestRunForSession and LoadLatestRunsForSessions read the
 	// conversation's own runs; the sub-runs they delegate are left out.
@@ -68,10 +67,6 @@ type SessionStore interface {
 	// --- Runs ---
 	CreateRun(ctx context.Context, params RunCreateParams) error
 	LoadRun(ctx context.Context, runID string) (*RunRecord, error)
-	// RunWoken reports whether Acorn woke the run itself: its input is a
-	// wake message, as for the briefing, the reflections, commitments and
-	// triggers.
-	RunWoken(ctx context.Context, runID string) (bool, error)
 	// FinishRun records the run's end with its terminal event, and with
 	// end.Next set starts the next run on the conversation's queued messages.
 	FinishRun(ctx context.Context, end RunEnd) (EventRecord, *RunStart, error)

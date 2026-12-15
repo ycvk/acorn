@@ -44,7 +44,6 @@ type TriggerEventStatus string
 const (
 	TriggerEventPending TriggerEventStatus = "pending"
 	TriggerEventWoken   TriggerEventStatus = "woken"
-	TriggerEventBriefed TriggerEventStatus = "briefed"
 )
 
 // TriggerEvent is one line a trigger's command printed. Key is unique per

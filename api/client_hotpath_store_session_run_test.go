@@ -213,11 +213,6 @@ func (s *hotPathStore) LoadRun(_ context.Context, runID string) (*core.RunRecord
 	return s.runRecord(runID), nil
 }
 
-func (s *hotPathStore) RunWoken(context.Context, string) (bool, error) {
-	_, err := s.stubOrErr()
-	return false, err
-}
-
 func (s *hotPathStore) FinishRun(_ context.Context, end core.RunEnd) (core.EventRecord, *core.RunStart, error) {
 	stub, err := s.stubOrErr()
 	if err != nil {

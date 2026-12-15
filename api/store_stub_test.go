@@ -83,9 +83,6 @@ func (unimplementedStore) CreateRun(context.Context, core.RunCreateParams) error
 func (unimplementedStore) LoadRun(context.Context, string) (*core.RunRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }
-func (unimplementedStore) RunWoken(context.Context, string) (bool, error) {
-	return false, errUnexpectedClientStoreCall
-}
 func (unimplementedStore) FinishRun(context.Context, core.RunEnd) (core.EventRecord, *core.RunStart, error) {
 	return core.EventRecord{}, nil, errUnexpectedClientStoreCall
 }
