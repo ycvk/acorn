@@ -71,7 +71,15 @@ func (f *RunnerFactory) New(ctx context.Context, req RunnerBuildRequest) (*Activ
 	if err != nil {
 		return nil, err
 	}
-	capabilities, err := buildRunCapabilities(ctx, f.deps, mcpManager, []core.ToolSpec{delegate}, nil)
+	own := []core.ToolSpec{delegate}
+	if f.deps.Extension.SessionTools != nil {
+		extra, err := f.deps.Extension.SessionTools(ctx, req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		own = append(own, extra...)
+	}
+	capabilities, err := buildRunCapabilities(ctx, f.deps, mcpManager, own, nil)
 	if err != nil {
 		return nil, err
 	}

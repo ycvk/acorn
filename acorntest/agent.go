@@ -7,14 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // AgentScript is what the scripted ACP agent does. Each session plays the
@@ -24,6 +28,8 @@ type AgentScript struct {
 	// NoResume and NoLoad leave session/resume and session/load undeclared.
 	NoResume bool `json:"no_resume,omitempty"`
 	NoLoad   bool `json:"no_load,omitempty"`
+	// NoMCPHTTP leaves mcpCapabilities.http false.
+	NoMCPHTTP bool `json:"no_mcp_http,omitempty"`
 	// NeedsLogin answers every session request that the agent needs a login.
 	NeedsLogin bool `json:"needs_login,omitempty"`
 	// Env names variables the agent logs, when it starts, whether it has.
@@ -44,6 +50,9 @@ type AgentStep struct {
 	Think string           `json:"think,omitempty"`
 	Plan  []AgentPlanEntry `json:"plan,omitempty"`
 	Tool  *AgentTool       `json:"tool,omitempty"`
+	// MCP connects to an HTTP MCP server mounted into the turn (or saved by an
+	// earlier turn) with the real Streamable HTTP client.
+	MCP *AgentMCPCall `json:"mcp,omitempty"`
 	// WaitCancel holds the turn until the client cancels it; the turn then
 	// stops as cancelled.
 	WaitCancel bool `json:"wait_cancel,omitempty"`
@@ -74,9 +83,27 @@ type AgentTool struct {
 	// Write is a file the call writes in the working directory, with Output
 	// as its content.
 	Write string `json:"write,omitempty"`
+	// Exec runs a command in the session working directory when set.
+	Exec []string `json:"exec,omitempty"`
 	// Late reports the call first with only its name, then its kind and
 	// title in an update, the way Grok does.
 	Late bool `json:"late,omitempty"`
+}
+
+// AgentMCPCall exercises a mounted HTTP MCP server from inside the scripted
+// agent process.
+type AgentMCPCall struct {
+	Server     string         `json:"server,omitempty"`
+	SaveAs     string         `json:"save_as,omitempty"`
+	ReplayFrom string         `json:"replay_from,omitempty"`
+	ListTools  bool           `json:"list_tools,omitempty"`
+	Tool       string         `json:"tool,omitempty"`
+	Args       map[string]any `json:"args,omitempty"`
+	// ExtractFromPrompt populates arg keys by taking the next whitespace-delimited
+	// token after the named prefix in the current prompt.
+	ExtractFromPrompt map[string]string `json:"extract_from_prompt,omitempty"`
+	ExpectError       bool              `json:"expect_error,omitempty"`
+	SayResult         bool              `json:"say_result,omitempty"`
 }
 
 // AgentLogEntry is one thing the scripted agent saw: a request, a
@@ -91,8 +118,9 @@ type AgentLogEntry struct {
 	Text string `json:"text,omitempty"`
 	// Cwd is where the process runs, for initialize, or the session's
 	// directory.
-	Cwd     string `json:"cwd,omitempty"`
-	Present bool   `json:"present,omitempty"`
+	Cwd        string   `json:"cwd,omitempty"`
+	Present    bool     `json:"present,omitempty"`
+	MCPServers []string `json:"mcp_servers,omitempty"`
 }
 
 // agentArg is the first argument of a test binary started as the agent.
@@ -205,7 +233,8 @@ type scriptedAgent struct {
 	dir    string
 	conn   *sdk.AgentSideConnection
 
-	mu sync.Mutex
+	mu      sync.Mutex
+	servers map[string]sdk.McpServerHttpInline
 }
 
 var _ sdk.AgentLoader = (*scriptedAgent)(nil)
@@ -224,7 +253,10 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 			return sdk.InitializeResponse{}, err
 		}
 	}
-	capabilities := sdk.AgentCapabilities{LoadSession: !a.script.NoLoad}
+	capabilities := sdk.AgentCapabilities{
+		LoadSession:     !a.script.NoLoad,
+		McpCapabilities: sdk.McpCapabilities{Http: !a.script.NoMCPHTTP},
+	}
 	if !a.script.NoResume {
 		capabilities.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
 	}
@@ -235,18 +267,19 @@ func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (
 	if a.script.NeedsLogin {
 		return sdk.NewSessionResponse{}, sdk.NewAuthRequired(nil)
 	}
+	names := a.recordMCPServers(p.McpServers)
 	id := sdk.SessionId(fmt.Sprintf("fake_%d", time.Now().UnixNano()))
 	if err := a.saveSession(id, nil); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	return sdk.NewSessionResponse{SessionId: id}, a.log(AgentLogEntry{Method: "session/new", Session: string(id), Cwd: p.Cwd})
+	return sdk.NewSessionResponse{SessionId: id}, a.log(AgentLogEntry{Method: "session/new", Session: string(id), Cwd: p.Cwd, MCPServers: names})
 }
 
 func (a *scriptedAgent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
 	if a.script.NoResume {
 		return sdk.ResumeSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionResume)
 	}
-	if err := a.reattach("session/resume", p.SessionId, p.Cwd); err != nil {
+	if err := a.reattach("session/resume", p.SessionId, p.Cwd, p.McpServers); err != nil {
 		return sdk.ResumeSessionResponse{}, err
 	}
 	return sdk.ResumeSessionResponse{}, nil
@@ -256,7 +289,7 @@ func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionReques
 	if a.script.NoLoad {
 		return sdk.LoadSessionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionLoad)
 	}
-	if err := a.reattach("session/load", p.SessionId, p.Cwd); err != nil {
+	if err := a.reattach("session/load", p.SessionId, p.Cwd, p.McpServers); err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
 	prompts, err := a.sessionPrompts(p.SessionId)
@@ -278,14 +311,30 @@ func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionReques
 	return sdk.LoadSessionResponse{}, nil
 }
 
-func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string) error {
+func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, servers []sdk.McpServer) error {
 	if a.script.NeedsLogin {
 		return sdk.NewAuthRequired(nil)
 	}
 	if _, err := a.sessionPrompts(id); err != nil {
 		return err
 	}
-	return a.log(AgentLogEntry{Method: method, Session: string(id), Cwd: cwd})
+	names := a.recordMCPServers(servers)
+	return a.log(AgentLogEntry{Method: method, Session: string(id), Cwd: cwd, MCPServers: names})
+}
+
+func (a *scriptedAgent) recordMCPServers(servers []sdk.McpServer) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.servers = make(map[string]sdk.McpServerHttpInline, len(servers))
+	names := make([]string, 0, len(servers))
+	for _, srv := range servers {
+		if srv.Http == nil {
+			continue
+		}
+		a.servers[srv.Http.Name] = *srv.Http
+		names = append(names, srv.Http.Name)
+	}
+	return names
 }
 
 func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
@@ -309,7 +358,7 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 	if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
 		return sdk.PromptResponse{}, err
 	}
-	play := &turnPlayer{agent: a, session: p.SessionId}
+	play := &turnPlayer{agent: a, session: p.SessionId, prompt: text.String()}
 	noise := []sdk.SessionUpdate{
 		{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: []sdk.AvailableCommand{{Name: "compact", Description: "Compact the conversation"}}}},
 		{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{Title: sdk.PatchSet("scripted")}},
@@ -373,6 +422,7 @@ func (*scriptedAgent) SetSessionMode(context.Context, sdk.SetSessionModeRequest)
 type turnPlayer struct {
 	agent   *scriptedAgent
 	session sdk.SessionId
+	prompt  string
 }
 
 func (p *turnPlayer) send(ctx context.Context, update sdk.SessionUpdate) error {
@@ -395,6 +445,8 @@ func (p *turnPlayer) step(ctx context.Context, step AgentStep) (sdk.StopReason, 
 		return "", p.send(ctx, sdk.UpdatePlan(entries...))
 	case step.Tool != nil:
 		return p.tool(ctx, *step.Tool)
+	case step.MCP != nil:
+		return p.mcpCall(ctx, *step.MCP)
 	case step.WaitCancel:
 		<-ctx.Done()
 		return sdk.StopReasonCancelled, nil
@@ -447,6 +499,16 @@ func (p *turnPlayer) tool(ctx context.Context, tool AgentTool) (sdk.StopReason, 
 	if tool.Write != "" {
 		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
 			return "", err
+		}
+	}
+	if len(tool.Exec) > 0 {
+		cmd := exec.CommandContext(ctx, tool.Exec[0], tool.Exec[1:]...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("scripted exec %v: %w\n%s", tool.Exec, err, out)
+		}
+		if tool.Output == "" {
+			tool.Output = string(out)
 		}
 	}
 	status := sdk.ToolCallStatusCompleted
@@ -506,6 +568,143 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		}
 	}
 	return "", fmt.Errorf("the client chose option %q, which was not offered", answer.Outcome.Selected.OptionId)
+}
+
+type headerTransport struct {
+	base    http.RoundTripper
+	headers []sdk.HttpHeader
+}
+
+func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	for _, h := range t.headers {
+		cloned.Header.Set(h.Name, h.Value)
+	}
+	return t.base.RoundTrip(cloned)
+}
+
+func (p *turnPlayer) mcpCall(ctx context.Context, call AgentMCPCall) (sdk.StopReason, error) {
+	srv, err := p.resolveMCPServer(call)
+	if err != nil {
+		return p.handleMCPError(ctx, call, err)
+	}
+	if call.SaveAs != "" {
+		raw, err := json.Marshal(srv)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(p.agent.dir, "mcp-"+call.SaveAs+".json"), raw, 0o600); err != nil {
+			return "", err
+		}
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "acorntest-agent", Version: "1"}, nil)
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:             srv.Url,
+		HTTPClient:           &http.Client{Transport: &headerTransport{base: http.DefaultTransport, headers: srv.Headers}},
+		MaxRetries:           -1,
+		DisableStandaloneSSE: true,
+	}
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		return p.handleMCPError(ctx, call, err)
+	}
+	defer session.Close()
+
+	if call.ListTools {
+		listed, err := session.ListTools(ctx, nil)
+		if err != nil {
+			return p.handleMCPError(ctx, call, err)
+		}
+		names := make([]string, 0, len(listed.Tools))
+		for _, tool := range listed.Tools {
+			names = append(names, tool.Name)
+		}
+		slices.Sort(names)
+		if err := p.agent.log(AgentLogEntry{Method: "mcp/list", Session: string(p.session), Text: strings.Join(names, ",")}); err != nil {
+			return "", err
+		}
+	}
+	if call.Tool != "" {
+		args := make(map[string]any, len(call.Args)+len(call.ExtractFromPrompt))
+		for k, v := range call.Args {
+			args[k] = v
+		}
+		for argKey, prefix := range call.ExtractFromPrompt {
+			_, after, ok := strings.Cut(p.prompt, prefix)
+			if !ok {
+				return p.handleMCPError(ctx, call, fmt.Errorf("prompt missing prefix %q for arg %s", prefix, argKey))
+			}
+			fields := strings.Fields(after)
+			if len(fields) == 0 {
+				return p.handleMCPError(ctx, call, fmt.Errorf("prompt has no token after prefix %q for arg %s", prefix, argKey))
+			}
+			args[argKey] = fields[0]
+		}
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: call.Tool, Arguments: args})
+		if err != nil {
+			return p.handleMCPError(ctx, call, err)
+		}
+		if res.IsError {
+			msg := mcpResultText(res)
+			if msg == "" {
+				msg = "tool call returned error"
+			}
+			return p.handleMCPError(ctx, call, errors.New(msg))
+		}
+		text := mcpResultText(res)
+		if err := p.agent.log(AgentLogEntry{Method: "mcp/call", Session: string(p.session), Text: text}); err != nil {
+			return "", err
+		}
+		if call.SayResult && text != "" {
+			if err := p.chunks(ctx, text, sdk.UpdateAgentMessageText); err != nil {
+				return "", err
+			}
+		}
+	}
+	return "", nil
+}
+
+func (p *turnPlayer) resolveMCPServer(call AgentMCPCall) (sdk.McpServerHttpInline, error) {
+	if call.ReplayFrom != "" {
+		body, err := os.ReadFile(filepath.Join(p.agent.dir, "mcp-"+call.ReplayFrom+".json"))
+		if err != nil {
+			return sdk.McpServerHttpInline{}, err
+		}
+		var srv sdk.McpServerHttpInline
+		if err := json.Unmarshal(body, &srv); err != nil {
+			return sdk.McpServerHttpInline{}, err
+		}
+		return srv, nil
+	}
+	p.agent.mu.Lock()
+	defer p.agent.mu.Unlock()
+	srv, ok := p.agent.servers[call.Server]
+	if !ok {
+		return sdk.McpServerHttpInline{}, fmt.Errorf("no mounted HTTP MCP server named %q", call.Server)
+	}
+	return srv, nil
+}
+
+func (p *turnPlayer) handleMCPError(ctx context.Context, call AgentMCPCall, err error) (sdk.StopReason, error) {
+	select {
+	case <-ctx.Done():
+		return sdk.StopReasonCancelled, nil
+	default:
+	}
+	if call.ExpectError {
+		return "", p.agent.log(AgentLogEntry{Method: "mcp/error", Session: string(p.session), Text: err.Error()})
+	}
+	return "", err
+}
+
+func mcpResultText(res *mcp.CallToolResult) string {
+	var parts []string
+	for _, item := range res.Content {
+		if text, ok := item.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (a *scriptedAgent) log(entry AgentLogEntry) error {

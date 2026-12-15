@@ -2,14 +2,20 @@ package acorn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/core"
@@ -549,4 +555,351 @@ func TestAgentThreadGoesOnAfterARestart(t *testing.T) {
 	if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 2 || !strings.HasPrefix(prompts[1].Text, "[resume]") {
 		t.Fatalf("prompts = %+v", prompts)
 	}
+}
+
+// testAgentMCPProvider serves a real Streamable HTTP MCP server with per-turn
+// bearer tokens that are revoked as soon as each turn releases.
+type testAgentMCPProvider struct {
+	server *httptest.Server
+
+	mu       sync.Mutex
+	seq      int
+	turns    map[string]*mcp.Server
+	seen     []core.AgentTurn
+	released int
+	active   atomic.Int32
+}
+
+func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
+	t.Helper()
+	p := &testAgentMCPProvider{turns: map[string]*mcp.Server{}}
+	type key struct{}
+	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		srv, _ := r.Context().Value(key{}).(*mcp.Server)
+		return srv
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
+	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || token == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		p.mu.Lock()
+		srv := p.turns[token]
+		p.mu.Unlock()
+		if srv == nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, srv)))
+	}))
+	t.Cleanup(p.server.Close)
+	return p
+}
+
+func (p *testAgentMCPProvider) ServersForTurn(_ context.Context, turn core.AgentTurn) ([]core.AgentMCPServer, func(), error) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "oak-test", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{
+		Name:        "echo_context",
+		Description: "Return the bound session, run, and message",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"msg":{"type":"string"}}}`),
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			Msg string `json:"msg"`
+		}
+		if len(req.Params.Arguments) > 0 {
+			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+				return nil, err
+			}
+		}
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%s|%s|%s", turn.SessionID, turn.RunID, args.Msg)}},
+		}, nil
+	})
+	p.mu.Lock()
+	p.seq++
+	token := fmt.Sprintf("turn-token-%d", p.seq)
+	p.turns[token] = srv
+	p.seen = append(p.seen, turn)
+	p.mu.Unlock()
+	p.active.Add(1)
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			p.mu.Lock()
+			delete(p.turns, token)
+			p.released++
+			p.mu.Unlock()
+			p.active.Add(-1)
+		})
+	}
+	return []core.AgentMCPServer{{
+		Name:    "oak",
+		URL:     p.server.URL,
+		Headers: map[string]string{"Authorization": "Bearer " + token},
+	}}, release, nil
+}
+
+// Each agent turn receives the HTTP MCP servers from Hooks.AgentMCP on
+// session/new, session/resume and session/load, and revokes the turn's server
+// when the turn ends (whether completed, failed or stopped).
+func TestAgentTurnMountsHTTPMCPServers(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		noResume bool
+		reattach string
+	}{
+		{name: "resume", reattach: "session/resume"},
+		{name: "load", noResume: true, reattach: "session/load"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := acorntest.NewAgent(t, acorntest.AgentScript{
+				NoResume: tc.noResume,
+				Turns: []acorntest.AgentTurn{
+					{Steps: []acorntest.AgentStep{{MCP: &acorntest.AgentMCPCall{
+						Server: "oak", SaveAs: "t1", ListTools: true, Tool: "echo_context", Args: map[string]any{"msg": "first"}, SayResult: true,
+					}}}},
+					{Steps: []acorntest.AgentStep{
+						{MCP: &acorntest.AgentMCPCall{ReplayFrom: "t1", ListTools: true, ExpectError: true}},
+						{MCP: &acorntest.AgentMCPCall{Server: "oak", Tool: "echo_context", Args: map[string]any{"msg": "second"}, SayResult: true}},
+					}},
+				},
+			})
+			provider := newTestAgentMCPProvider(t)
+			k := openKernelWithMCP(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, provider)
+			defer closeKernel(t, k)
+			ctx := context.Background()
+			dir := t.TempDir()
+			thread, err := k.Services().Threads.CreateThread(ctx, "agent", dir, "fake")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			first := sendOwner(t, k, thread.ID, "one")
+			waitRun(t, k, first.ID, "completed")
+			second := sendOwner(t, k, thread.ID, "two")
+			waitRun(t, k, second.ID, "completed")
+
+			if got := provider.active.Load(); got != 0 {
+				t.Fatalf("active MCP bindings = %d, want 0", got)
+			}
+			provider.mu.Lock()
+			seen := append([]core.AgentTurn(nil), provider.seen...)
+			released := provider.released
+			provider.mu.Unlock()
+			if len(seen) != 2 || released != 2 {
+				t.Fatalf("seen=%d released=%d, want 2/2", len(seen), released)
+			}
+			if seen[0].SessionID != thread.ID || seen[0].RunID != first.ID || !sameDir(t, seen[0].WorkDir, dir) {
+				t.Fatalf("turn 1 = %+v", seen[0])
+			}
+			if seen[1].SessionID != thread.ID || seen[1].RunID != second.ID {
+				t.Fatalf("turn 2 = %+v", seen[1])
+			}
+			if created := agent.Logged(t, "session/new"); len(created) != 1 || !slices.Equal(created[0].MCPServers, []string{"oak"}) {
+				t.Fatalf("session/new = %+v", created)
+			}
+			if reattached := agent.Logged(t, tc.reattach); len(reattached) != 1 || !slices.Equal(reattached[0].MCPServers, []string{"oak"}) {
+				t.Fatalf("%s = %+v", tc.reattach, reattached)
+			}
+			if listed := agent.Logged(t, "mcp/list"); len(listed) != 1 || listed[0].Text != "echo_context" {
+				t.Fatalf("mcp/list = %+v", listed)
+			}
+			if errs := agent.Logged(t, "mcp/error"); len(errs) != 1 || !strings.Contains(errs[0].Text, "Unauthorized") {
+				t.Fatalf("turn 1 replay error = %+v, want Unauthorized", errs)
+			}
+			messages, err := k.Services().Threads.ListMessages(ctx, thread.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reply := messages[len(messages)-1].Content.Text; reply != fmt.Sprintf("%s|%s|second", thread.ID, second.ID) {
+				t.Fatalf("turn 2 reply = %q", reply)
+			}
+		})
+	}
+
+	t.Run("releases on stop and exit", func(t *testing.T) {
+		for name, step := range map[string]acorntest.AgentStep{
+			"stopped": {WaitCancel: true},
+			"exited":  {Exit: true},
+		} {
+			t.Run(name, func(t *testing.T) {
+				agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{step}}}})
+				provider := newTestAgentMCPProvider(t)
+				k := openKernelWithMCP(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, provider)
+				defer closeKernel(t, k)
+				ctx := context.Background()
+				thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+				if err != nil {
+					t.Fatal(err)
+				}
+				run := sendOwner(t, k, thread.ID, "go")
+				if step.WaitCancel {
+					waitFor(t, "prompt received", func() bool { return len(agent.Logged(t, "session/prompt")) == 1 })
+					if err := k.Services().Runs.InterruptRun(ctx, run.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				waitFailed(t, k, run.ID)
+				if got := provider.active.Load(); got != 0 {
+					t.Fatalf("active MCP bindings after %s = %d, want 0", name, got)
+				}
+			})
+		}
+	})
+}
+
+type staticAgentMCPProvider struct {
+	servers  []core.AgentMCPServer
+	err      error
+	released atomic.Int32
+}
+
+func (p *staticAgentMCPProvider) ServersForTurn(context.Context, core.AgentTurn) ([]core.AgentMCPServer, func(), error) {
+	if p.err != nil {
+		return nil, func() { p.released.Add(1) }, p.err
+	}
+	if len(p.servers) == 0 {
+		return nil, nil, nil
+	}
+	return p.servers, func() { p.released.Add(1) }, nil
+}
+
+// Mounting HTTP MCP servers on an agent that does not advertise HTTP MCP
+// fails with core.ErrAgentMCPNotSupported and still releases the turn; when
+// no MCP servers are mounted, the same agent runs normally.
+func TestAgentTurnRefusesMCPWhenAgentLacksHTTP(t *testing.T) {
+	t.Run("mounted refused", func(t *testing.T) {
+		agent := acorntest.NewAgent(t, acorntest.AgentScript{
+			NoMCPHTTP: true,
+			Turns:     []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "never"}}}},
+		})
+		provider := &staticAgentMCPProvider{servers: []core.AgentMCPServer{{Name: "oak", URL: "http://127.0.0.1:1/mcp"}}}
+		k := openKernelWithMCP(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, provider)
+		defer closeKernel(t, k)
+		thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := sendOwner(t, k, thread.ID, "hello")
+		if failure := waitFailed(t, k, run.ID); !strings.Contains(failure, core.ErrAgentMCPNotSupported.Error()) {
+			t.Fatalf("failure = %q, want %q", failure, core.ErrAgentMCPNotSupported.Error())
+		}
+		if got := provider.released.Load(); got != 1 {
+			t.Fatalf("released = %d, want 1", got)
+		}
+		if created := agent.Logged(t, "session/new"); len(created) != 0 {
+			t.Fatalf("session/new should not be called: %+v", created)
+		}
+	})
+
+	t.Run("unmounted allowed", func(t *testing.T) {
+		agent := acorntest.NewAgent(t, acorntest.AgentScript{
+			NoMCPHTTP: true,
+			Turns:     []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "ok"}}}},
+		})
+		provider := &staticAgentMCPProvider{}
+		k := openKernelWithMCP(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, provider)
+		defer closeKernel(t, k)
+		thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := sendOwner(t, k, thread.ID, "hello")
+		waitRun(t, k, run.ID, "completed")
+	})
+
+	t.Run("provider error fails before starting agent", func(t *testing.T) {
+		agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "never"}}}}})
+		provider := &staticAgentMCPProvider{err: errors.New("mcp setup boom")}
+		k := openKernelWithMCP(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, provider)
+		defer closeKernel(t, k)
+		thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := sendOwner(t, k, thread.ID, "hello")
+		if failure := waitFailed(t, k, run.ID); !strings.Contains(failure, "mcp setup boom") {
+			t.Fatalf("failure = %q", failure)
+		}
+		if got := provider.released.Load(); got != 1 {
+			t.Fatalf("released = %d, want 1", got)
+		}
+		if started := agent.Logged(t, "initialize"); len(started) != 0 {
+			t.Fatalf("agent should not have started: %+v", started)
+		}
+	})
+}
+
+// An idle thread can switch its executor or reset its agent session via
+// SetThreadAgent; the next turn opens a fresh agent session, and switching
+// while a run is active or to an unknown agent is rejected.
+func TestThreadSwitchesAgentAndResetsSession(t *testing.T) {
+	firstAgent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+		{Steps: []acorntest.AgentStep{{Say: "first-1"}}},
+		{Steps: []acorntest.AgentStep{{Say: "first-2"}}},
+	}})
+	secondAgent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+		{Steps: []acorntest.AgentStep{{Say: "second-1"}, {WaitCancel: true}}},
+	}})
+	agentsYAML := "agents:\n" +
+		fmt.Sprintf("  - name: first\n    command: %s\n", mustAgentJSON(t, firstAgent.Command)) +
+		fmt.Sprintf("  - name: second\n    command: %s\n", mustAgentJSON(t, secondAgent.Command))
+	k := openKernel(t, serveModel(t, acorntest.NewModel(), agentsYAML), core.ApprovalRules{})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	threads := k.Services().Threads
+
+	thread, err := threads.CreateThread(ctx, "captain", t.TempDir(), "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, k, sendOwner(t, k, thread.ID, "turn 1").ID, "completed")
+
+	// Resetting with the same agent clears agent_session and opens a fresh session.
+	if _, err := threads.SetThreadAgent(ctx, thread.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, k, sendOwner(t, k, thread.ID, "turn 2").ID, "completed")
+	if created := firstAgent.Logged(t, "session/new"); len(created) != 2 || created[0].Session == created[1].Session {
+		t.Fatalf("expected two distinct sessions after reset, got %+v", created)
+	}
+
+	// Switching to unknown agent is refused.
+	if _, err := threads.SetThreadAgent(ctx, thread.ID, "unknown"); !errors.Is(err, core.ErrUnknownAgent) {
+		t.Fatalf("unknown agent: err = %v", err)
+	}
+
+	// A thread without a working directory cannot switch to an external agent.
+	noDir, err := threads.CreateThread(ctx, "plain", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := threads.SetThreadAgent(ctx, noDir.ID, "first"); !errors.Is(err, api.ErrInvalidRequest) {
+		t.Fatalf("no work_dir: err = %v", err)
+	}
+
+	// Switching to second agent runs on second and refuses switching while busy.
+	updated, err := threads.SetThreadAgent(ctx, thread.ID, "second")
+	if err != nil || updated.Agent != "second" {
+		t.Fatalf("switch to second = %+v, %v", updated, err)
+	}
+	busy := sendOwner(t, k, thread.ID, "turn 3")
+	waitFor(t, "second agent prompt", func() bool { return len(secondAgent.Logged(t, "session/prompt")) == 1 })
+	if _, err := threads.SetThreadAgent(ctx, thread.ID, "first"); !errors.Is(err, core.ErrThreadBusy) {
+		t.Fatalf("switch while busy = %v, want ErrThreadBusy", err)
+	}
+	if err := k.Services().Runs.InterruptRun(ctx, busy.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFailed(t, k, busy.ID)
+}
+
+func mustAgentJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }

@@ -211,7 +211,7 @@
 
 ## 外部 agent
 
-- **线程的执行方建线程时定下**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时），之后不变；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name` 与至少一项的 `command`，没有密钥字段。agent 第一轮建的会话记在 `sessions.agent_session`。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
+- **线程的执行方建线程时定下，空闲时可切换并重置会话**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时）；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name` 与至少一项的 `command`，没有密钥字段。agent 第一轮建的会话记在 `sessions.agent_session`。空闲线程（无 running 或 interrupted 的 run）可经 `ThreadService.SetThreadAgent` 切换执行方或传入当前执行方以重置 `agent_session`，使下一轮重新 `session/new`；有活跃 run 时以 `core.ErrThreadBusy` 拒绝。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
   - `agent_e2e_test.go`
   - `config/config_agents_test.go`
   - `store/store_sessions_test.go`
@@ -225,6 +225,10 @@
 - **停下的 agent 轮次不留下待办**：停止或关闭时先向 agent 发 `session/cancel`，5 秒内这一轮没结束就杀掉 agent 的进程组，run 以停止或关闭的原因失败；还在等 owner 的审批记为拒绝，agent 收到 cancelled。启动时 `FailAbandonedRuns` 记为失败的 run，它们还挂着的待办在同一个事务里记为拒绝。被打断的线程由产品经 `ResumeCutRuns` 起新的 run，在同一个 agent 会话里接着做。
   - `agent_e2e_test.go`
   - `store/store_run_process_test.go`
+- **agent 回合按需挂载 HTTP MCP 服务器并在结束时释放**：产品经 `acorn.Hooks.AgentMCP`（`core.AgentMCPProvider`）为每次 agent 回合提供本轮 HTTP MCP 服务器列表与释放函数；`runtime.Executor` 在起回合前申请，回合无论完成、失败还是被停止均调用释放函数。`acp.Runner` 在 `initialize` 后发现本轮需要挂载服务器而 agent 未声明 `mcpCapabilities.http` 时，在建会话之前以 `core.ErrAgentMCPNotSupported` 失败；声明支持时在 `session/new`、`session/resume` 与 `session/load` 中以 `McpServerHttpInline` 挂入；本轮不挂载服务器时不要求该能力。
+  - `acp/runner_test.go`
+  - `agent_e2e_test.go`
+  - `acp/probe_test.go`
 
 ## 本机执行
 

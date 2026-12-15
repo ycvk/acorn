@@ -20,6 +20,9 @@ var (
 	// ErrUnknownAgent refuses a thread opened with an agent the config does
 	// not name.
 	ErrUnknownAgent = errors.New("no agent with that name is configured")
+	// ErrAgentMCPNotSupported is the failure of a turn that mounts HTTP MCP
+	// servers on an agent that does not advertise HTTP MCP support.
+	ErrAgentMCPNotSupported = errors.New("agent does not support HTTP MCP servers")
 )
 
 // AbandonedRunError is the failure of a run whose process stopped before the

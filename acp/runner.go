@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,6 +55,10 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	if turn.WorkDir == "" {
 		return errors.New("an agent's thread needs a working directory")
 	}
+	servers, err := mcpServers(turn.MCPServers)
+	if err != nil {
+		return err
+	}
 	proc, err := start(ctx, agent, turn.WorkDir, r.env())
 	if err != nil {
 		return err
@@ -60,7 +66,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	client := newTurnClient(turn.RunID, hooks)
 	conn := sdk.NewClientSideConnection(client, proc.stdin, proc.stdout)
 	result := make(chan error, 1)
-	go func() { result <- session(ctx, conn, client, agent.Name, turn, hooks) }()
+	go func() { result <- session(ctx, conn, client, agent.Name, turn, servers, hooks) }()
 	var turnErr error
 	select {
 	case turnErr = <-result:
@@ -114,10 +120,45 @@ func (r *Runner) agent(name string) (config.AgentConfig, bool) {
 	return config.AgentConfig{}, false
 }
 
+// mcpServers validates and converts per-turn HTTP MCP servers into ACP
+// protocol entries with non-nil slices so JSON serialization never emits null.
+func mcpServers(configured []core.AgentMCPServer) ([]sdk.McpServer, error) {
+	servers := make([]sdk.McpServer, 0, len(configured))
+	seen := make(map[string]struct{}, len(configured))
+	for _, srv := range configured {
+		name := strings.TrimSpace(srv.Name)
+		if name == "" {
+			return nil, errors.New("agent MCP server name is required")
+		}
+		if _, dup := seen[name]; dup {
+			return nil, fmt.Errorf("duplicate agent MCP server %q", name)
+		}
+		seen[name] = struct{}{}
+		url := strings.TrimSpace(srv.URL)
+		if url == "" {
+			return nil, fmt.Errorf("agent MCP server %q url is required", name)
+		}
+		headers := make([]sdk.HttpHeader, 0, len(srv.Headers))
+		for _, k := range slices.Sorted(maps.Keys(srv.Headers)) {
+			if strings.TrimSpace(k) == "" {
+				return nil, fmt.Errorf("agent MCP server %q header name is required", name)
+			}
+			headers = append(headers, sdk.HttpHeader{Name: k, Value: srv.Headers[k]})
+		}
+		servers = append(servers, sdk.McpServer{Http: &sdk.McpServerHttpInline{
+			Type:    "http",
+			Name:    name,
+			Url:     url,
+			Headers: headers,
+		}})
+	}
+	return servers, nil
+}
+
 // session speaks one turn's protocol: initialize, open or reattach the
 // session, prompt. When ctx ends during the prompt it asks the agent to
 // cancel and waits for the prompt to end.
-func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, name string, turn core.AgentTurn, hooks core.AgentTurnHooks) error {
+func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, name string, turn core.AgentTurn, servers []sdk.McpServer, hooks core.AgentTurnHooks) error {
 	info, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber})
 	if err != nil {
 		return explainRequest(name, "initialize", err)
@@ -125,8 +166,10 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	if info.ProtocolVersion != sdk.ProtocolVersionNumber {
 		return fmt.Errorf("agent %s speaks ACP version %d; the kernel speaks %d", name, info.ProtocolVersion, sdk.ProtocolVersionNumber)
 	}
+	if len(servers) > 0 && !info.AgentCapabilities.McpCapabilities.Http {
+		return fmt.Errorf("%w: agent %s", core.ErrAgentMCPNotSupported, name)
+	}
 	id := sdk.SessionId(turn.AgentSession)
-	servers := []sdk.McpServer{}
 	switch {
 	case id == "":
 		created, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: turn.WorkDir, McpServers: servers})

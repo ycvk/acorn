@@ -102,6 +102,11 @@ func loadConfig(t *testing.T, path string) *config.Config {
 // directory, with the test's settings, summaries and forgetting.
 func openKernel(t *testing.T, cfg *config.Config, rules core.ApprovalRules) *Kernel {
 	t.Helper()
+	return openKernelWithMCP(t, cfg, rules, nil)
+}
+
+func openKernelWithMCP(t *testing.T, cfg *config.Config, rules core.ApprovalRules, agentMCP core.AgentMCPProvider) *Kernel {
+	t.Helper()
 	db, err := store.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -111,7 +116,7 @@ func openKernel(t *testing.T, cfg *config.Config, rules core.ApprovalRules) *Ker
 		_ = db.Close()
 		t.Fatalf("open kernel: %v", err)
 	}
-	if err := k.Start(Hooks{Sessions: db, Sources: db, Settings: testSettings{rules}, Summarize: summarize, Forgetter: storeForgetter{db}}); err != nil {
+	if err := k.Start(Hooks{Sessions: db, Sources: db, Settings: testSettings{rules}, Summarize: summarize, Forgetter: storeForgetter{db}, AgentMCP: agentMCP}); err != nil {
 		_ = errors.Join(k.Close(), db.Close())
 		t.Fatalf("start kernel: %v", err)
 	}

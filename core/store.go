@@ -14,6 +14,10 @@ type SessionStore interface {
 	CreateSessionInDir(ctx context.Context, sessionID, title, workDir, agent string) (*SessionRecord, error)
 	// SetSessionAgentSession records the session the thread's agent opened.
 	SetSessionAgentSession(ctx context.Context, sessionID, agentSession string) error
+	// SetSessionAgent changes who executes the thread's turns and clears any
+	// recorded agent session; it fails with ErrThreadBusy while a run is
+	// running or interrupted.
+	SetSessionAgent(ctx context.Context, sessionID, agent string) error
 	LoadSession(ctx context.Context, sessionID string) (*SessionRecord, error)
 	// ListSessions lists the newest conversations.
 	ListSessions(ctx context.Context, limit int) ([]SessionRecord, error)

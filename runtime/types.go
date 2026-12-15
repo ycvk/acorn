@@ -86,4 +86,6 @@ type RuntimeDeps struct {
 	// Agents runs the turns of threads opened with an agent; without it such
 	// threads cannot run.
 	Agents core.AgentRunner
+	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
+	AgentMCP core.AgentMCPProvider
 }

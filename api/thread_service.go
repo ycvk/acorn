@@ -162,6 +162,26 @@ func (s *ThreadService) UpdateThread(ctx context.Context, threadID, title string
 	return s.GetThread(ctx, threadID)
 }
 
+// SetThreadAgent switches who runs the thread's turns and clears any recorded
+// agent session so the next turn opens a fresh session. Passing the thread's
+// current agent resets its session without changing the executor.
+func (s *ThreadService) SetThreadAgent(ctx context.Context, threadID, agent string) (*Thread, error) {
+	if agent != "" && !slices.Contains(s.agents, agent) {
+		return nil, fmt.Errorf("%w: %q", core.ErrUnknownAgent, agent)
+	}
+	session, err := s.store.LoadSession(ctx, threadID)
+	if err != nil {
+		return nil, err
+	}
+	if agent != "" && session.WorkDir == "" {
+		return nil, fmt.Errorf("%w: a thread run by an agent needs a working directory", ErrInvalidRequest)
+	}
+	if err := s.store.SetSessionAgent(ctx, threadID, agent); err != nil {
+		return nil, err
+	}
+	return s.GetThread(ctx, threadID)
+}
+
 // DeleteThread deletes a conversation and forgets it: its messages
 // and tool results are excluded from memory before its records are removed. A
 // thread whose latest run is still running is refused with core.ErrThreadBusy.

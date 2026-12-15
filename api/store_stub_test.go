@@ -23,6 +23,9 @@ func (unimplementedStore) CreateSessionInDir(context.Context, string, string, st
 func (unimplementedStore) SetSessionAgentSession(context.Context, string, string) error {
 	return errUnexpectedClientStoreCall
 }
+func (unimplementedStore) SetSessionAgent(context.Context, string, string) error {
+	return errUnexpectedClientStoreCall
+}
 func (unimplementedStore) ThreadsEndedBy(context.Context, []string) ([]string, error) {
 	return nil, errUnexpectedClientStoreCall
 }

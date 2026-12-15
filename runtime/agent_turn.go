@@ -57,14 +57,34 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 			return e.askOwner(ctx, waitCtx, runID, permission)
 		},
 	}
-	err := agents.RunTurn(runCtx, core.AgentTurn{
+	turn := core.AgentTurn{
 		RunID:        runID,
 		SessionID:    thread.SessionID,
 		Agent:        thread.Agent,
 		AgentSession: thread.AgentSession,
 		WorkDir:      thread.WorkDir,
 		Input:        input,
-	}, hooks)
+	}
+	var release func()
+	releaseTurn := func() {
+		if release != nil {
+			fn := release
+			release = nil
+			fn()
+		}
+	}
+	defer releaseTurn()
+	if provider := e.runRuntime.deps.AgentMCP; provider != nil {
+		servers, rel, err := provider.ServersForTurn(runCtx, turn)
+		release = rel
+		if err != nil {
+			releaseTurn()
+			return e.finishCollectedRun(ctx, runID, RunState{failure: err}, sink)
+		}
+		turn.MCPServers = servers
+	}
+	err := agents.RunTurn(runCtx, turn, hooks)
+	releaseTurn()
 	mu.Lock()
 	ended := state
 	mu.Unlock()
