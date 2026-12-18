@@ -67,6 +67,9 @@
   - `store/store_run_process_test.go`
   - `api/run_resume_ready_test.go`
   - `run_shutdown_e2e_test.go`
+- **进程知道自己还有没有 run 要收尾**：`Kernel.Busy` 在本进程执行或续跑的 run 直到它的 `AfterRun` 返回之前为真，在 `run_processes` 记着由本进程执行、仍在 running 的 run（包括本进程建好还没开始执行的，如结束的 run 起的下一轮）存在时也为真；先看执行计数再查库，所以 run 结束、`AfterRun` 返回和下一轮开始之间没有空档。产品据此在关闭前等本进程的 run 收尾。
+  - `busy_e2e_test.go`
+  - `store/store_run_process_test.go`
 - **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
   - `core/resume_test.go`
   - `store/store_resume_test.go`

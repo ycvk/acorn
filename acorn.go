@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/ycvk/acorn/acp"
@@ -90,7 +91,10 @@ type Kernel struct {
 	local    *local.Host
 	localLog *os.File
 	// agents runs the threads opened with an agent and reads their options.
-	agents        *acp.Runner
+	agents *acp.Runner
+	// executing counts the runs this process executes or resumes, each
+	// until its AfterRun returns.
+	executing     atomic.Int64
 	triggers      *skills.TriggerRunner
 	bridge        core.ToolCallContextBridge
 	runController *runtime.RunController
@@ -261,6 +265,8 @@ func (k *Kernel) Start(hooks Hooks) error {
 		return fmt.Errorf("init runner factory: %w", err)
 	}
 	executeRun := func(ctx context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
+		k.executing.Add(1)
+		defer k.executing.Add(-1)
 		exec, err := k.Executor()
 		if err != nil {
 			return nil, err
@@ -270,6 +276,8 @@ func (k *Kernel) Start(hooks Hooks) error {
 		return result, err
 	}
 	resumeRun := func(ctx context.Context, runID string, targets map[string]any, sink core.StreamSink) (*runtime.Result, error) {
+		k.executing.Add(1)
+		defer k.executing.Add(-1)
 		exec, err := k.Executor()
 		if err != nil {
 			return nil, err
@@ -317,6 +325,16 @@ func (k *Kernel) Services() api.Services {
 // none of its runs going.
 func (k *Kernel) ContinueRuns(ctx context.Context) error {
 	return errors.Join(k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx))
+}
+
+// Busy reports whether this process has runs to see through: a run it
+// executes, until the run's AfterRun returns, or one it created to execute,
+// such as the next run a finished one started.
+func (k *Kernel) Busy(ctx context.Context) (bool, error) {
+	if k.executing.Load() > 0 {
+		return true, nil
+	}
+	return k.store.RunsInProcess(ctx)
 }
 
 // AgentOptions starts the configured agent in dir and reads the model and

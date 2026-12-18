@@ -138,6 +138,30 @@ func TestAgentTurnFailsOnASettingTheAgentDoesNotTake(t *testing.T) {
 	}
 }
 
+// failingSettings fails every turn's settings.
+type failingSettings struct{}
+
+func (failingSettings) SettingsForTurn(context.Context, core.AgentTurn) (core.AgentSettings, error) {
+	return core.AgentSettings{}, errors.New("read the agent's settings: disk I/O error")
+}
+
+// A turn whose settings cannot be read fails before the agent starts.
+func TestAgentTurnFailsWhenItsSettingsCannotBeRead(t *testing.T) {
+	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "never"}}}}})
+	k := openKernelWithAgentHooks(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, nil, failingSettings{})
+	defer closeKernel(t, k)
+	thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure := waitFailed(t, k, sendOwner(t, k, thread.ID, "hello").ID); !strings.Contains(failure, "disk I/O error") {
+		t.Fatalf("the run failed with %q", failure)
+	}
+	if started := agent.Logged(t, "initialize"); len(started) != 0 {
+		t.Fatalf("the agent started: %+v", started)
+	}
+}
+
 // An agent that reports its permission modes only as the session's modes is
 // set with session/set_mode.
 func TestAgentWithOnlyModesIsSetBySetMode(t *testing.T) {
