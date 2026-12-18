@@ -34,6 +34,19 @@ type AgentScript struct {
 	NeedsLogin bool `json:"needs_login,omitempty"`
 	// Env names variables the agent logs, when it starts, whether it has.
 	Env []string `json:"env,omitempty"`
+	// Models and Modes are the values of the model and the permission mode
+	// the agent offers, as config options of category model and mode beside
+	// an effort option; the first is current when a process opens a session.
+	// GroupModels reports the models in a group each.
+	Models      []string `json:"models,omitempty"`
+	Modes       []string `json:"modes,omitempty"`
+	GroupModels bool     `json:"group_models,omitempty"`
+	// ModesOnly reports Modes as the session's modes and no config options.
+	ModesOnly bool `json:"modes_only,omitempty"`
+	// SessionOptions declares and answers session/options.
+	SessionOptions bool `json:"session_options,omitempty"`
+	// Coerce sets a value asked for to another one instead.
+	Coerce map[string]string `json:"coerce,omitempty"`
 }
 
 // AgentTurn is one prompt's turn: its steps, then its stop reason, empty
@@ -78,8 +91,10 @@ type AgentTool struct {
 	Fail   bool   `json:"fail,omitempty"`
 	// Ask asks the client's permission first; a refusal fails the call
 	// without carrying it out, and a cancelled answer, or a cancel of the
-	// turn while it asks, stops the turn.
-	Ask bool `json:"ask,omitempty"`
+	// turn while it asks, stops the turn. AskInModes asks the same way when
+	// the session's permission mode is one of them.
+	Ask        bool     `json:"ask,omitempty"`
+	AskInModes []string `json:"ask_in_modes,omitempty"`
 	// Write is a file the call writes in the working directory, with Output
 	// as its content.
 	Write string `json:"write,omitempty"`
@@ -110,11 +125,12 @@ type AgentMCPCall struct {
 // permission answer, or a variable it has.
 type AgentLogEntry struct {
 	// Method is initialize, session/new, session/resume, session/load,
+	// session/options, session/set_config_option, session/set_mode,
 	// session/prompt, session/cancel, permission or env.
 	Method  string `json:"method"`
 	Session string `json:"session,omitempty"`
-	// Text is the prompt, the chosen permission option or cancelled, or
-	// the variable's name.
+	// Text is the prompt, the option set as id=value, the mode set, the
+	// chosen permission option or cancelled, or the variable's name.
 	Text string `json:"text,omitempty"`
 	// Cwd is where the process runs, for initialize, or the session's
 	// directory.
@@ -235,9 +251,14 @@ type scriptedAgent struct {
 
 	mu      sync.Mutex
 	servers map[string]sdk.McpServerHttpInline
+	// current holds the session's value of each config option, by id.
+	current map[string]string
 }
 
-var _ sdk.AgentLoader = (*scriptedAgent)(nil)
+var (
+	_ sdk.AgentLoader                 = (*scriptedAgent)(nil)
+	_ sdk.AgentUnstableSessionOptions = (*scriptedAgent)(nil)
+)
 
 func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.InitializeResponse, error) {
 	wd, err := os.Getwd()
@@ -260,6 +281,9 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 	if !a.script.NoResume {
 		capabilities.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
 	}
+	if a.script.SessionOptions {
+		capabilities.SessionCapabilities.Options = &sdk.SessionOptionsCapabilities{}
+	}
 	return sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: capabilities, AuthMethods: []sdk.AuthMethod{}}, nil
 }
 
@@ -272,7 +296,20 @@ func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (
 	if err := a.saveSession(id, nil); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	return sdk.NewSessionResponse{SessionId: id}, a.log(AgentLogEntry{Method: "session/new", Session: string(id), Cwd: p.Cwd, MCPServers: names})
+	options, modes := a.open()
+	return sdk.NewSessionResponse{SessionId: id, ConfigOptions: options, Modes: modes}, a.log(AgentLogEntry{Method: "session/new", Session: string(id), Cwd: p.Cwd, MCPServers: names})
+}
+
+// UnstableSessionOptions answers with the options a new session starts with.
+func (a *scriptedAgent) UnstableSessionOptions(_ context.Context, p sdk.UnstableSessionOptionsRequest) (sdk.UnstableSessionOptionsResponse, error) {
+	if !a.script.SessionOptions {
+		return sdk.UnstableSessionOptionsResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionOptions)
+	}
+	if a.script.NeedsLogin {
+		return sdk.UnstableSessionOptionsResponse{}, sdk.NewAuthRequired(nil)
+	}
+	options, modes := a.open()
+	return sdk.UnstableSessionOptionsResponse{ConfigOptions: options, Modes: modes}, a.log(AgentLogEntry{Method: "session/options", Cwd: p.Cwd})
 }
 
 func (a *scriptedAgent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
@@ -282,7 +319,8 @@ func (a *scriptedAgent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequ
 	if err := a.reattach("session/resume", p.SessionId, p.Cwd, p.McpServers); err != nil {
 		return sdk.ResumeSessionResponse{}, err
 	}
-	return sdk.ResumeSessionResponse{}, nil
+	options, modes := a.open()
+	return sdk.ResumeSessionResponse{ConfigOptions: options, Modes: modes}, nil
 }
 
 func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
@@ -308,7 +346,8 @@ func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionReques
 			}
 		}
 	}
-	return sdk.LoadSessionResponse{}, nil
+	options, modes := a.open()
+	return sdk.LoadSessionResponse{ConfigOptions: options, Modes: modes}, nil
 }
 
 func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, servers []sdk.McpServer) error {
@@ -410,12 +449,139 @@ func (*scriptedAgent) ListSessions(context.Context, sdk.ListSessionsRequest) (sd
 	return sdk.ListSessionsResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionList)
 }
 
-func (*scriptedAgent) SetSessionConfigOption(context.Context, sdk.SetSessionConfigOptionRequest) (sdk.SetSessionConfigOptionResponse, error) {
-	return sdk.SetSessionConfigOptionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetConfigOption)
+// open starts a session at the first value of each option and returns
+// what the session reports: its config options and its modes.
+func (a *scriptedAgent) open() ([]sdk.SessionConfigOption, *sdk.SessionModeState) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.current = map[string]string{}
+	for id, values := range a.choices() {
+		if len(values) > 0 {
+			a.current[id] = values[0]
+		}
+	}
+	return a.reported()
 }
 
-func (*scriptedAgent) SetSessionMode(context.Context, sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
-	return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+// choices are the values of each config option the agent offers, by id.
+func (a *scriptedAgent) choices() map[string][]string {
+	if a.script.ModesOnly {
+		return map[string][]string{"mode": a.script.Modes}
+	}
+	choices := map[string][]string{}
+	if len(a.script.Models) > 0 {
+		choices["model"] = a.script.Models
+	}
+	if len(a.script.Modes) > 0 {
+		choices["mode"] = a.script.Modes
+	}
+	if len(choices) > 0 {
+		choices["effort"] = []string{"low", "high"}
+	}
+	return choices
+}
+
+// reported is what the session reports with a.mu held.
+func (a *scriptedAgent) reported() ([]sdk.SessionConfigOption, *sdk.SessionModeState) {
+	var modes *sdk.SessionModeState
+	if len(a.script.Modes) > 0 {
+		modes = &sdk.SessionModeState{CurrentModeId: sdk.SessionModeId(a.current["mode"])}
+		for _, id := range a.script.Modes {
+			modes.AvailableModes = append(modes.AvailableModes, sdk.SessionMode{Id: sdk.SessionModeId(id), Name: ValueName(id)})
+		}
+	}
+	if a.script.ModesOnly {
+		return nil, modes
+	}
+	var options []sdk.SessionConfigOption
+	choices := a.choices()
+	for _, option := range []struct {
+		id       string
+		category sdk.SessionConfigOptionCategory
+	}{{"model", sdk.SessionConfigOptionCategoryModel}, {"effort", sdk.SessionConfigOptionCategoryThoughtLevel}, {"mode", sdk.SessionConfigOptionCategoryMode}} {
+		values, ok := choices[option.id]
+		if !ok {
+			continue
+		}
+		listed := make([]sdk.SessionConfigSelectOption, 0, len(values))
+		for _, v := range values {
+			description := "the " + v + " " + option.id
+			listed = append(listed, sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(v), Name: ValueName(v), Description: &description})
+		}
+		var offered sdk.SessionConfigSelectOptions
+		if option.id == "model" && a.script.GroupModels {
+			groups := make(sdk.SessionConfigSelectOptionsGrouped, 0, len(listed))
+			for _, v := range listed {
+				groups = append(groups, sdk.SessionConfigSelectGroup{Group: sdk.SessionConfigGroupId(v.Value), Name: v.Name, Options: []sdk.SessionConfigSelectOption{v}})
+			}
+			offered.Grouped = &groups
+		} else {
+			ungrouped := sdk.SessionConfigSelectOptionsUngrouped(listed)
+			offered.Ungrouped = &ungrouped
+		}
+		category := option.category
+		options = append(options, sdk.SessionConfigOption{Select: &sdk.SessionConfigOptionSelect{
+			Id: sdk.SessionConfigId(option.id), Name: ValueName(option.id), Category: &category,
+			CurrentValue: sdk.SessionConfigValueId(a.current[option.id]), Options: offered, Type: "select",
+		}})
+	}
+	return options, modes
+}
+
+// ValueName is the name the scripted agent gives a value: the value with its
+// first letter in upper case.
+func ValueName(value string) string {
+	if value == "" {
+		return ""
+	}
+	return strings.ToUpper(value[:1]) + value[1:]
+}
+
+func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, p sdk.SetSessionConfigOptionRequest) (sdk.SetSessionConfigOptionResponse, error) {
+	if a.script.ModesOnly || p.ValueId == nil {
+		return sdk.SetSessionConfigOptionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetConfigOption)
+	}
+	id, value := string(p.ValueId.ConfigId), string(p.ValueId.Value)
+	if err := a.choose(id, value); err != nil {
+		return sdk.SetSessionConfigOptionResponse{}, err
+	}
+	a.mu.Lock()
+	options, _ := a.reported()
+	a.mu.Unlock()
+	return sdk.SetSessionConfigOptionResponse{ConfigOptions: options}, a.log(AgentLogEntry{Method: "session/set_config_option", Session: string(p.ValueId.SessionId), Text: id + "=" + value})
+}
+
+func (a *scriptedAgent) SetSessionMode(_ context.Context, p sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
+	if len(a.script.Modes) == 0 {
+		return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+	}
+	if err := a.choose("mode", string(p.ModeId)); err != nil {
+		return sdk.SetSessionModeResponse{}, err
+	}
+	return sdk.SetSessionModeResponse{}, a.log(AgentLogEntry{Method: "session/set_mode", Session: string(p.SessionId), Text: string(p.ModeId)})
+}
+
+// choose sets the option id to value, or to what Coerce puts in its place,
+// and refuses a value the agent does not offer.
+func (a *scriptedAgent) choose(id, value string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	values, ok := a.choices()[id]
+	if !ok || !slices.Contains(values, value) {
+		return sdk.NewInvalidParams(map[string]any{"error": fmt.Sprintf("no value %q for %s", value, id)})
+	}
+	if coerced, ok := a.script.Coerce[value]; ok {
+		value = coerced
+	}
+	a.current[id] = value
+	return nil
+}
+
+// mode is the session's permission mode.
+func (a *scriptedAgent) mode() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current["mode"]
 }
 
 // turnPlayer plays the steps of one turn.
@@ -484,7 +650,7 @@ func (p *turnPlayer) tool(ctx context.Context, tool AgentTool) (sdk.StopReason, 
 	} else if err := p.send(ctx, sdk.StartToolCall(id, tool.Title, sdk.WithStartKind(kind), sdk.WithStartStatus(sdk.ToolCallStatusPending), sdk.WithStartRawInput(tool.Input))); err != nil {
 		return "", err
 	}
-	if tool.Ask {
+	if tool.Ask || slices.Contains(tool.AskInModes, p.agent.mode()) {
 		allowed, err := p.ask(ctx, tool)
 		if err != nil || allowed == "" {
 			return sdk.StopReasonCancelled, err

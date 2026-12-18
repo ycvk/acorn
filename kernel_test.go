@@ -107,6 +107,11 @@ func openKernel(t *testing.T, cfg *config.Config, rules core.ApprovalRules) *Ker
 
 func openKernelWithMCP(t *testing.T, cfg *config.Config, rules core.ApprovalRules, agentMCP core.AgentMCPProvider) *Kernel {
 	t.Helper()
+	return openKernelWithAgentHooks(t, cfg, rules, agentMCP, nil)
+}
+
+func openKernelWithAgentHooks(t *testing.T, cfg *config.Config, rules core.ApprovalRules, agentMCP core.AgentMCPProvider, agentSettings core.AgentSettingsProvider) *Kernel {
+	t.Helper()
 	db, err := store.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -116,7 +121,7 @@ func openKernelWithMCP(t *testing.T, cfg *config.Config, rules core.ApprovalRule
 		_ = db.Close()
 		t.Fatalf("open kernel: %v", err)
 	}
-	if err := k.Start(Hooks{Sessions: db, Sources: db, Settings: testSettings{rules}, Summarize: summarize, Forgetter: storeForgetter{db}, AgentMCP: agentMCP}); err != nil {
+	if err := k.Start(Hooks{Sessions: db, Sources: db, Settings: testSettings{rules}, Summarize: summarize, Forgetter: storeForgetter{db}, AgentMCP: agentMCP, AgentSettings: agentSettings}); err != nil {
 		_ = errors.Join(k.Close(), db.Close())
 		t.Fatalf("start kernel: %v", err)
 	}

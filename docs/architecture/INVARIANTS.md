@@ -217,7 +217,7 @@
   - `store/store_sessions_test.go`
 - **agent 线程的 run 与内核运行时的 run 是同一种记录**：`runtime.Executor` 为两种线程建 run、绑定消息、发 `run.started`、记输出与回复、结束 run 并接着起排队的下一轮；agent 的一轮交给 `core.AgentRunner`。agent 的回复分段：每段流式写成同一 message id 的 `assistant.delta`，遇到工具调用或一轮结束时收成 `assistant_message`，run 的输出是最后一段；思考写进 delta 的 reasoning。工具调用离开 pending、被问到权限或结束时成为步骤：工具名是 ACP 的工具种类（没给时为 `other`），参数是 `rawInput`，摘要是 agent 给的标题，输出取内容里的文字与差异、没有时取 `rawOutput`；一轮结束时还开着的步骤记为失败。agent 的计划成为 `plan.updated`。agent 不调用模型 API，配置里没有启用的 provider 时它的线程照常执行，内核运行时的 run 在建 run 之前以 `core.ErrExecutionNotReady` 失败。发给 agent 线程的消息不能带文件。
   - `agent_e2e_test.go`
-- **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。第一轮 `session/new`，之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败，错误写明原因与 agent 标准错误的末尾。
+- **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。第一轮 `session/new`，之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。打开或接回会话之后、发送输入之前，按产品给的设置设好会话的模型与权限模式。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败，错误写明原因与 agent 标准错误的末尾。
   - `agent_e2e_test.go`
   - `acp/probe_test.go`
 - **agent 的权限请求成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数、agent 给的标题与请求里的文件差异，差异由 `PendingActionDetail.Diffs` 给出），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。agent 没有问的操作不经审批规则、审查与推送审批。
@@ -229,6 +229,11 @@
   - `acp/runner_test.go`
   - `agent_e2e_test.go`
   - `acp/probe_test.go`
+- **agent 回合按产品给的设置选模型与权限模式**：产品经 `acorn.Hooks.AgentSettings`（`core.AgentSettingsProvider`）给每一轮 `core.AgentSettings`，值是 agent 报告的值 ID，空的一项不动；取设置出错时这一轮在启动 agent 之前失败。agent 报告了配置项时只看配置项：模型是第一个 category 为 `model` 的 select，权限模式是第一个 category 为 `mode` 的 select，分组的值平铺；没有配置项时权限模式取会话的 `modes`。每一轮在打开或接回会话之后、发送输入之前先设模型、再按设模型后返回的配置项设权限模式：当前值已是要的值时不发请求，配置项用 `session/set_config_option`，只有 `modes` 时用 `session/set_mode`。agent 没有这一项、不提供这个值，或 `set_config_option` 返回后的当前值不是要的值时，这一轮以 `core.ErrAgentSetting` 失败，不发送输入，错误写明 agent、哪一项、要的值和它提供的值。
+  - `agent_settings_e2e_test.go`
+  - `acp/probe_test.go`
+- **读取 agent 可选的模型与权限模式**：`Kernel.AgentOptions` 在给定目录里以与回合相同的命令和环境启动 agent，`initialize` 后，agent 声明了 `sessionCapabilities.options` 时发 `session/options`，否则发 `session/new` 并取返回，按上一条的规则给出 `core.AgentOptions`，agent 不提供的一项为 nil；之后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录时返回登录说明。
+  - `agent_settings_e2e_test.go`
 
 ## 本机执行
 

@@ -156,20 +156,18 @@ func mcpServers(configured []core.AgentMCPServer) ([]sdk.McpServer, error) {
 }
 
 // session speaks one turn's protocol: initialize, open or reattach the
-// session, prompt. When ctx ends during the prompt it asks the agent to
-// cancel and waits for the prompt to end.
+// session, set its model and permission mode, prompt. When ctx ends during
+// the prompt it asks the agent to cancel and waits for the prompt to end.
 func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, name string, turn core.AgentTurn, servers []sdk.McpServer, hooks core.AgentTurnHooks) error {
-	info, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber})
+	info, err := initialize(ctx, conn, name)
 	if err != nil {
-		return explainRequest(name, "initialize", err)
-	}
-	if info.ProtocolVersion != sdk.ProtocolVersionNumber {
-		return fmt.Errorf("agent %s speaks ACP version %d; the kernel speaks %d", name, info.ProtocolVersion, sdk.ProtocolVersionNumber)
+		return err
 	}
 	if len(servers) > 0 && !info.AgentCapabilities.McpCapabilities.Http {
 		return fmt.Errorf("%w: agent %s", core.ErrAgentMCPNotSupported, name)
 	}
 	id := sdk.SessionId(turn.AgentSession)
+	var offer choices
 	switch {
 	case id == "":
 		created, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: turn.WorkDir, McpServers: servers})
@@ -180,19 +178,26 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 		if err := hooks.SessionOpened(string(id)); err != nil {
 			return err
 		}
+		offer = offered(created.ConfigOptions, created.Modes)
 	case info.AgentCapabilities.SessionCapabilities.Resume != nil:
-		if _, err := conn.ResumeSession(ctx, sdk.ResumeSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers}); err != nil {
+		resumed, err := conn.ResumeSession(ctx, sdk.ResumeSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
+		if err != nil {
 			return explainRequest(name, "session/resume", err)
 		}
+		offer = offered(resumed.ConfigOptions, resumed.Modes)
 	case info.AgentCapabilities.LoadSession:
 		client.replay(true)
-		_, err := conn.LoadSession(ctx, sdk.LoadSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
+		loaded, err := conn.LoadSession(ctx, sdk.LoadSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
 		client.replay(false)
 		if err != nil {
 			return explainRequest(name, "session/load", err)
 		}
+		offer = offered(loaded.ConfigOptions, loaded.Modes)
 	default:
 		return fmt.Errorf("agent %s can neither resume nor load the thread's session", name)
+	}
+	if err := settle(ctx, conn, name, id, turn.Settings, offer); err != nil {
+		return err
 	}
 
 	client.opened(id)
@@ -213,6 +218,19 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	default:
 		return fmt.Errorf("agent %s stopped the turn: %s", name, resp.StopReason)
 	}
+}
+
+// initialize opens the connection and checks the agent speaks the kernel's
+// version of the protocol.
+func initialize(ctx context.Context, conn *sdk.ClientSideConnection, name string) (sdk.InitializeResponse, error) {
+	info, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber})
+	if err != nil {
+		return sdk.InitializeResponse{}, explainRequest(name, "initialize", err)
+	}
+	if info.ProtocolVersion != sdk.ProtocolVersionNumber {
+		return sdk.InitializeResponse{}, fmt.Errorf("agent %s speaks ACP version %d; the kernel speaks %d", name, info.ProtocolVersion, sdk.ProtocolVersionNumber)
+	}
+	return info, nil
 }
 
 // explainRequest names the request an agent failed and says what to do when

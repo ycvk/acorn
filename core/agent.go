@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -31,7 +32,47 @@ type AgentTurn struct {
 	Input        string
 	// MCPServers are the HTTP MCP servers mounted into the session for this turn.
 	MCPServers []AgentMCPServer
+	// Settings are what the turn sets the session's model and permission
+	// mode to before it sends the input.
+	Settings AgentSettings
 }
+
+// AgentSettings are the model and the permission mode a turn asks the
+// agent's session for, as values the agent reports; empty leaves the agent's
+// own choice.
+type AgentSettings struct {
+	Model string
+	Mode  string
+}
+
+// AgentSettingsProvider gives an agent turn its settings.
+type AgentSettingsProvider interface {
+	SettingsForTurn(ctx context.Context, turn AgentTurn) (AgentSettings, error)
+}
+
+// AgentOptions are what an agent's sessions offer for the model and the
+// permission mode; nil is a choice the agent does not offer.
+type AgentOptions struct {
+	Model *AgentChoice
+	Mode  *AgentChoice
+}
+
+// AgentChoice is one of an agent's choices: the value a new session has and
+// the values it offers.
+type AgentChoice struct {
+	Current string
+	Values  []AgentValue
+}
+
+// AgentValue is a value an agent offers, by the ID a setting names it with.
+type AgentValue struct {
+	ID          string
+	Name        string
+	Description string
+}
+
+// ErrAgentSetting fails a turn whose agent does not take a setting.
+var ErrAgentSetting = errors.New("the agent does not take the setting")
 
 // AgentPermission is a tool call an agent asks the owner to allow.
 type AgentPermission struct {

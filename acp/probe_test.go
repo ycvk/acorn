@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,9 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ycvk/acorn/config"
+	"github.com/ycvk/acorn/core"
 )
 
 // TestRealAgentSpeaksTheProtocol checks an installed agent against the SDK
@@ -88,6 +93,69 @@ func TestRealAgentSpeaksTheProtocol(t *testing.T) {
 
 	if failed := errs.all(); len(failed) > 0 {
 		t.Errorf("the SDK could not handle %d messages:\n%s", len(failed), strings.Join(failed, "\n"))
+	}
+}
+
+// TestRealAgentTakesTheModelAndMode reads the choices an installed agent
+// offers, then runs a small turn on a model other than its current one in
+// the permission mode default, refusing the write it asks about. It runs
+// only when ACORN_REAL_AGENT gives the agent's command.
+func TestRealAgentTakesTheModelAndMode(t *testing.T) {
+	command := strings.Fields(os.Getenv("ACORN_REAL_AGENT"))
+	if len(command) == 0 {
+		t.Skip("ACORN_REAL_AGENT names no agent command")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	runner := NewRunner([]config.AgentConfig{{Name: "real", Command: command}}, os.Environ)
+	options, err := runner.Options(ctx, "real", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options.Model == nil || options.Mode == nil {
+		t.Fatalf("the agent offers model %+v and mode %+v", options.Model, options.Mode)
+	}
+	t.Logf("models %+v", *options.Model)
+	t.Logf("modes %+v", *options.Mode)
+	var model string
+	for _, v := range options.Model.Values {
+		if v.ID != options.Model.Current {
+			model = v.ID
+			break
+		}
+	}
+	if model == "" {
+		t.Fatal("the agent offers one model only")
+	}
+	if !slices.ContainsFunc(options.Mode.Values, func(v core.AgentValue) bool { return v.ID == "default" }) {
+		t.Fatal("the agent offers no permission mode default")
+	}
+	marker := fmt.Sprintf("refused-%d.txt", time.Now().UnixNano()%1_000_000)
+	var asked atomic.Int32
+	hooks := core.AgentTurnHooks{
+		Emit:          func(core.StreamItem) error { return nil },
+		Plan:          func(core.PlanUpdate) error { return nil },
+		SessionOpened: func(string) error { return nil },
+		Ask: func(_ context.Context, permission core.AgentPermission) (core.AgentAnswer, error) {
+			t.Logf("the agent asks: %s %s", permission.Kind, permission.Title)
+			asked.Add(1)
+			return core.AgentRefused, nil
+		},
+	}
+	turn := core.AgentTurn{
+		RunID: "probe", SessionID: "probe", Agent: "real", WorkDir: dir,
+		Input:    "Create a file named " + marker + " in the current directory containing the single word acorn. If you are not allowed to, reply with one short sentence saying so and stop.",
+		Settings: core.AgentSettings{Model: model, Mode: "default"},
+	}
+	if err := runner.RunTurn(ctx, turn, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if asked.Load() == 0 {
+		t.Error("in mode default the agent asked nothing before it wrote")
+	}
+	if _, err := os.Stat(filepath.Join(dir, marker)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused file: %v", err)
 	}
 }
 
