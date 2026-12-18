@@ -208,23 +208,17 @@ func (s *RunService) StartQueuedRuns(ctx context.Context) error {
 }
 
 // ResumeWake is what wakes a run that continues one the app cut off as it
-// quit, and ResumeInput its input, which starts with "[resume]".
+// quit, and ResumeInput its input, which starts with core.ResumeMark.
 const (
 	ResumeWake  = "resume after the app quit"
-	ResumeInput = "[resume] The app quit while your previous run in this conversation was still working, and that run stopped halfway. " +
+	ResumeInput = core.ResumeMark + " The app quit while your previous run in this conversation was still working, and that run stopped halfway. " +
 		"First find out what it left half done, such as files it was changing and the commands and jobs that were cut off (job lists them), then carry on with the owner's request from the conversation."
 )
 
-// maxResumes is how many runs in a row continue the work of runs the app
-// cut off; past them the thread waits for the owner.
-const maxResumes = 2
-
 // ResumeCutRuns starts a run in every thread whose newest run Acorn cut off
-// as it quit, run once as Acorn starts: when that run came from the owner's
-// message or continued one, and no owner message waits for the thread. A
-// thread whose newest maxResumes runs all continued cut-off work and were
-// cut off too is left to the owner. Runs a schedule started are left to the
-// schedule, and sub-runs end with the run that delegated them.
+// as it quit, run once as Acorn starts: when core.ResumesCutRun resumes it and
+// no owner message waits for the thread. Runs a schedule started are left to
+// the schedule, and sub-runs end with the run that delegated them.
 func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 	threads, err := s.store.ThreadsEndedBy(ctx, []string{core.AbandonedRunError, core.ErrShuttingDown.Error()})
 	if err != nil {
@@ -240,12 +234,12 @@ func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 		if len(queued) > 0 {
 			continue
 		}
-		runs, err := s.store.LatestStartedRuns(ctx, threadID, maxResumes)
+		runs, err := s.store.LatestStartedRuns(ctx, threadID, core.MaxResumes)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if !resumable(runs) {
+		if !core.ResumesCutRun(runs) {
 			continue
 		}
 		if _, err := s.CreateScheduledRun(ctx, threadID, ResumeInput, ScheduledRun{Reason: ResumeWake}); err != nil {
@@ -253,38 +247,6 @@ func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// resumable reports whether the newest of a thread's runs, cut off as Acorn
-// quit, is resumed: it came from the owner's message or continued cut-off
-// work, and the runs before it did not already continue it maxResumes times.
-func resumable(runs []core.StartedRun) bool {
-	if len(runs) == 0 {
-		return false
-	}
-	newest := runs[0]
-	if newest.Role != core.MessageRoleUser && !resumed(newest) {
-		return false
-	}
-	if len(runs) < maxResumes {
-		return true
-	}
-	for _, run := range runs {
-		if !resumed(run) || !cutOff(run) {
-			return true
-		}
-	}
-	return false
-}
-
-// resumed reports a run that continued cut-off work.
-func resumed(run core.StartedRun) bool {
-	return run.Role == core.MessageRoleWake && strings.HasPrefix(run.Input, "[resume]")
-}
-
-// cutOff reports a run that failed because Acorn quit.
-func cutOff(run core.StartedRun) bool {
-	return run.Status == core.RunStatusFailed && (run.Error == core.AbandonedRunError || run.Error == core.ErrShuttingDown.Error())
 }
 
 // ScheduledRun is a run Acorn starts itself: what woke it, the sources its
