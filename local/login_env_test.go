@@ -32,6 +32,26 @@ func TestLoginShellEnvIsWhatTheStartupFilesLeave(t *testing.T) {
 	}
 }
 
+// The shell leads a session of its own, so it has no controlling terminal: a
+// terminal stops an interactive shell outside its foreground process group,
+// and the shell of an app started from a terminal would never finish.
+func TestLoginShellEnvRunsTheShellInItsOwnSession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	profile := "export OAK_SHELL_STATE=\"$(ps -o stat= -p $$)\"\n"
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env, err := LoginShellEnv(context.Background(), "/bin/bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ps marks a session leader with an s in the process state.
+	if state := env["OAK_SHELL_STATE"]; !strings.Contains(state, "s") {
+		t.Fatalf("the shell does not lead a session: state %q", state)
+	}
+}
+
 // A shell whose startup files do not finish is stopped when ctx ends, and
 // the failure names the shell.
 func TestLoginShellEnvStopsAShellThatHangs(t *testing.T) {
