@@ -20,9 +20,10 @@ var shellOwnVariables = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": tr
 // LoginShellEnv runs shell once as a login, interactive shell, as Terminal
 // starts it, and returns the environment its startup files leave: the
 // variables an app started from the Finder lacks, such as the PATH that
-// reaches Homebrew. What the startup files print is left out. ctx bounds
-// the run; a shell still running when it ends is killed with everything it
-// started.
+// reaches Homebrew. What the startup files print is left out. The shell
+// leads a session of its own, without the caller's controlling terminal. ctx
+// bounds the run; a shell still running when it ends is killed with
+// everything it started.
 func LoginShellEnv(ctx context.Context, shell string) (map[string]string, error) {
 	if strings.TrimSpace(shell) == "" {
 		return nil, errors.New("login shell: SHELL is not set")
@@ -33,7 +34,9 @@ func LoginShellEnv(ctx context.Context, shell string) (map[string]string, error)
 	}
 	marker := "acorn-env-" + hex.EncodeToString(random)
 	cmd := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "printf '%s' "+marker+"; command env -0; printf '%s' "+marker)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A terminal stops an interactive shell outside its foreground process
+	// group; a session leader also leads the group Cancel kills.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer

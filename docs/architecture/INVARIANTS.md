@@ -250,7 +250,7 @@
   - `config/config_load_test.go`
   - `local/host_test.go`
   - `local_e2e_test.go`
-- **环境取自 owner 的登录 shell**：`local.LoginShellEnv` 以 `$SHELL -l -i` 运行一次 owner 的 shell，返回它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）；`SHELL` 没有设置、shell 失败或超出调用方给的时限都返回带原因的错误，超时的 shell 连同它启动的进程一起结束。
+- **环境取自 owner 的登录 shell**：`local.LoginShellEnv` 以 `$SHELL -l -i` 运行一次 owner 的 shell，返回它的启动文件留下的环境变量（去掉 `PWD`、`OLDPWD`、`SHLVL` 与 `_`，不含启动文件打印的内容）；shell 在自己的会话里运行，不带调用方的控制终端，从终端启动的进程同样取得到；`SHELL` 没有设置、shell 失败或超出调用方给的时限都返回带原因的错误，超时的 shell 连同它启动的进程一起结束。
   - `local/login_env_test.go`
 - **后端的 stdio MCP 服务器只继承少数环境变量**：Acorn 进程的环境里只有 `PATH`、`HOME`、`USER`、语言与时区、临时目录、证书与代理变量到服务器，API key 在内的其余变量只有写进 provider 的 `env` 才到；`env` 的值展开环境变量。
   - `mcp/manager_connection_test.go`
