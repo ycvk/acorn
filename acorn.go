@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/ycvk/acorn/acp"
@@ -72,6 +73,9 @@ type Hooks struct {
 	Ready func() error
 	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
 	AgentMCP core.AgentMCPProvider
+	// AgentSettings gives agent turns the session's model and permission
+	// mode; nil leaves the agent's own.
+	AgentSettings core.AgentSettingsProvider
 }
 
 // Kernel is the kernel of one process: what its runs share once Open
@@ -84,8 +88,13 @@ type Kernel struct {
 	packageStatus *skills.Status
 	// local runs the agent's commands and files; its packages' servers log
 	// to localLog.
-	local         *local.Host
-	localLog      *os.File
+	local    *local.Host
+	localLog *os.File
+	// agents runs the threads opened with an agent and reads their options.
+	agents *acp.Runner
+	// executing counts the runs this process executes or resumes, each
+	// until its AfterRun returns.
+	executing     atomic.Int64
 	triggers      *skills.TriggerRunner
 	bridge        core.ToolCallContextBridge
 	runController *runtime.RunController
@@ -162,6 +171,7 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		fetcher:       fetcher,
 		policy:        policy,
 	}
+	k.agents = acp.NewRunner(cfg.Agents, func() []string { return host.ChildEnv(nil) })
 	k.forgetBarrier = memoryForgetBarrier(k.runController, db)
 	if k.triggers, err = skills.NewTriggerRunner(library, host, local.CommandTimeoutSeconds, local.CommandOutputBytes); err != nil {
 		return nil, errors.Join(err, k.closeLocal())
@@ -248,12 +258,15 @@ func (k *Kernel) Start(hooks Hooks) error {
 		Clock:           k.clock,
 		Settings:        hooks.Settings,
 		Extension:       hooks.Extension,
-		Agents:          acp.NewRunner(k.cfg.Agents, func() []string { return k.local.ChildEnv(nil) }),
+		Agents:          k.agents,
 		AgentMCP:        hooks.AgentMCP,
+		AgentSettings:   hooks.AgentSettings,
 	}); err != nil {
 		return fmt.Errorf("init runner factory: %w", err)
 	}
 	executeRun := func(ctx context.Context, req core.ExecuteRequest, sink core.StreamSink) (*runtime.Result, error) {
+		k.executing.Add(1)
+		defer k.executing.Add(-1)
 		exec, err := k.Executor()
 		if err != nil {
 			return nil, err
@@ -263,6 +276,8 @@ func (k *Kernel) Start(hooks Hooks) error {
 		return result, err
 	}
 	resumeRun := func(ctx context.Context, runID string, targets map[string]any, sink core.StreamSink) (*runtime.Result, error) {
+		k.executing.Add(1)
+		defer k.executing.Add(-1)
 		exec, err := k.Executor()
 		if err != nil {
 			return nil, err
@@ -310,6 +325,22 @@ func (k *Kernel) Services() api.Services {
 // none of its runs going.
 func (k *Kernel) ContinueRuns(ctx context.Context) error {
 	return errors.Join(k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx))
+}
+
+// Busy reports whether this process has runs to see through: a run it
+// executes, until the run's AfterRun returns, or one it created to execute,
+// such as the next run a finished one started.
+func (k *Kernel) Busy(ctx context.Context) (bool, error) {
+	if k.executing.Load() > 0 {
+		return true, nil
+	}
+	return k.store.RunsInProcess(ctx)
+}
+
+// AgentOptions starts the configured agent in dir and reads the model and
+// the permission mode its sessions offer.
+func (k *Kernel) AgentOptions(ctx context.Context, agent, dir string) (core.AgentOptions, error) {
+	return k.agents.Options(ctx, agent, dir)
 }
 
 // Executor executes runs the way the run service does, without its queue.

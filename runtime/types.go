@@ -88,4 +88,7 @@ type RuntimeDeps struct {
 	Agents core.AgentRunner
 	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
 	AgentMCP core.AgentMCPProvider
+	// AgentSettings gives agent turns the session's model and permission
+	// mode; nil leaves the agent's own.
+	AgentSettings core.AgentSettingsProvider
 }

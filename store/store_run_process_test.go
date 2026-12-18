@@ -229,3 +229,35 @@ func TestFailAbandonedRunsDeclinesWhatTheRunsWaitedFor(t *testing.T) {
 		t.Fatalf("the thread's history does not show the decline: %+v", steps["run_crashed"])
 	}
 }
+
+// A process has runs in it while a run it executes is running; another
+// process's runs and finished runs are not its.
+func TestRunsInProcessAreTheRunningRunsItExecutes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	mine, other := open(), open()
+	busy := func(want bool) {
+		t.Helper()
+		if got, err := mine.RunsInProcess(ctx); err != nil || got != want {
+			t.Fatalf("runs in process = %v, %v; want %v", got, err, want)
+		}
+	}
+	busy(false)
+	seedRunningRun(t, other, "thread_other", "run_other")
+	busy(false)
+	seedRunningRun(t, mine, "thread_mine", "run_mine")
+	busy(true)
+	if _, _, err := mine.FinishRun(ctx, core.RunEnd{RunID: "run_mine", Status: core.RunStatusSucceeded, Event: "run.completed"}); err != nil {
+		t.Fatal(err)
+	}
+	busy(false)
+}

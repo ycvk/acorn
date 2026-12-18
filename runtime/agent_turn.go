@@ -65,6 +65,13 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		WorkDir:      thread.WorkDir,
 		Input:        input,
 	}
+	if provider := e.runRuntime.deps.AgentSettings; provider != nil {
+		settings, err := provider.SettingsForTurn(runCtx, turn)
+		if err != nil {
+			return e.finishCollectedRun(ctx, runID, RunState{failure: err}, sink)
+		}
+		turn.Settings = settings
+	}
 	var release func()
 	releaseTurn := func() {
 		if release != nil {

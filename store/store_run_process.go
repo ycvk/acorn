@@ -90,6 +90,17 @@ func (s *Store) lockStoppedProcess(process string) (release func() error, stoppe
 	return func() error { return errors.Join(os.Remove(path), f.Close()) }, true, nil
 }
 
+// RunsInProcess reports whether a run this store's process executes is
+// running.
+func (s *Store) RunsInProcess(ctx context.Context) (bool, error) {
+	var running bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN run_processes p ON p.run_id = r.run_id WHERE p.process = ? AND r.status = ?)`, s.process, string(core.RunStatusRunning)).Scan(&running)
+	if err != nil {
+		return false, fmt.Errorf("runs in process: %w", err)
+	}
+	return running, nil
+}
+
 // FailAbandonedRuns fails every running run whose process has stopped and
 // returns their ids. A process that stops mid-run leaves its runs running,
 // which keeps their threads busy; this records how they ended, as a run
