@@ -146,8 +146,9 @@ func TestStepOutputReadsACallInFull(t *testing.T) {
 }
 
 // What the owner decided is told with what was asked: the event of a
-// decision names neither the tool nor the answers a question offered, and
-// what still waits is left to the pending actions.
+// decision names neither the tool nor the answers a question offered, what
+// Acorn declined when the run stopped waiting says nobody answered, and what
+// still waits is left to the pending actions.
 func TestDecisionsTellWhatTheOwnerDecided(t *testing.T) {
 	events := []core.EventRecord{
 		{RunID: "run_1", Sequence: 1, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "a", "tool_name": "shell", "arguments": `{"command":"git push"}`}},
@@ -163,6 +164,8 @@ func TestDecisionsTellWhatTheOwnerDecided(t *testing.T) {
 		{RunID: "run_1", Sequence: 8, Kind: "elicitation.decided", Payload: map[string]any{"action_id": "e", "decision": "decline"}},
 		{RunID: "run_1", Sequence: 9, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "waiting", "tool_name": "shell"}},
 		{RunID: "run_1", Sequence: 10, Kind: "tool.call.started", Payload: map[string]any{"tool_call_id": "c", "tool_name": "shell"}},
+		{RunID: "run_1", Sequence: 11, Kind: "tool_approval.pending", Payload: map[string]any{"action_id": "cut", "tool_name": "edit"}},
+		{RunID: "run_1", Sequence: 12, Kind: "tool_approval.decided", Payload: map[string]any{"action_id": "cut", "decision": core.PendingActionUnanswered}},
 	}
 	got, err := decisions(events)
 	if err != nil {
@@ -173,6 +176,7 @@ func TestDecisionsTellWhatTheOwnerDecided(t *testing.T) {
 		{ActionID: "a", Kind: "tool_approval", Subject: "shell", Accepted: true},
 		{ActionID: "q2", Kind: "operator_question", Subject: "叫什么？", Accepted: true, Answer: "登录页"},
 		{ActionID: "e", Kind: "elicitation", Subject: "要你的邮箱"},
+		{ActionID: "cut", Kind: "tool_approval", Subject: "edit", Unanswered: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("decisions = %+v\nwant %+v", got, want)

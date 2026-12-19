@@ -374,6 +374,9 @@ func TestAgentAsksTheOwner(t *testing.T) {
 			if !errors.Is(statErr, os.ErrNotExist) || len(answers) != 1 || answers[0].Text != "reject_once" || steps[0].Outcome != api.ToolStepFailed {
 				t.Fatalf("declined: file %v, answers %+v, steps %+v", statErr, answers, steps)
 			}
+			if decided := messages[len(messages)-1].Decisions; len(decided) != 1 || decided[0].Accepted || decided[0].Unanswered {
+				t.Fatalf("the owner's decline reads %+v", decided)
+			}
 		})
 	}
 }
@@ -603,6 +606,13 @@ func TestOwnerStopsTheAgentsTurn(t *testing.T) {
 			}
 			if declined.Status != core.PendingActionStatusRejected {
 				t.Fatalf("the approval the stopped turn waited for is %s", declined.Status)
+			}
+			messages, err := k.Services().Threads.ListMessages(ctx, thread.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decided := messages[len(messages)-1].Decisions; len(decided) != 1 || decided[0].Accepted || !decided[0].Unanswered {
+				t.Fatalf("the thread tells the approval nobody answered as %+v", decided)
 			}
 		})
 	}

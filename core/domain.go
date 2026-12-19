@@ -122,6 +122,11 @@ const (
 	PendingActionStatusRejected PendingActionStatus = "rejected"
 )
 
+// PendingActionUnanswered is the decision a .decided event records for an
+// action Acorn declined because its run stopped waiting before the owner
+// decided.
+const PendingActionUnanswered = "unanswered"
+
 type PendingActionRecord struct {
 	ActionID     string              `json:"action_id"`
 	RunID        string              `json:"run_id"`

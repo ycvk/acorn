@@ -192,7 +192,7 @@ func (e *Executor) declineUnanswered(ctx context.Context, runID, actionID string
 	if err != nil {
 		return err
 	}
-	if _, err := e.store.AppendEvent(ctx, runID, "tool_approval.decided", map[string]any{"action_id": actionID, "decision": "decline"}); err != nil {
+	if _, err := e.store.AppendEvent(ctx, runID, "tool_approval.decided", map[string]any{"action_id": actionID, "decision": core.PendingActionUnanswered}); err != nil {
 		return fmt.Errorf("append tool_approval.decided event: %w", err)
 	}
 	return nil
