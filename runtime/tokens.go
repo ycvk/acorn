@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -22,6 +23,11 @@ type TokenCounter interface {
 // tiktokenCounter is the production TokenCounter backed by tiktoken-go.
 type tiktokenCounter struct {
 	encoder *tiktoken.Tiktoken
+	mu      sync.Mutex
+	// counted holds the tokens of each message and tool CountMessages has
+	// counted, by the hash of its payload: a run's middlewares count the
+	// same history and tools at every model call.
+	counted map[[sha256.Size]byte]int
 }
 
 // o200kBase is the process's one o200k_base encoder. Building it sorts the
@@ -44,7 +50,7 @@ func NewTokenCounter() (TokenCounter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &tiktokenCounter{encoder: encoder}, nil
+	return &tiktokenCounter{encoder: encoder, counted: map[[sha256.Size]byte]int{}}, nil
 }
 
 func (c *tiktokenCounter) CountText(_ context.Context, text string) (int, error) {
@@ -59,16 +65,31 @@ func (c *tiktokenCounter) CountMessages(ctx context.Context, messages []adk.Agen
 		if err != nil {
 			return 0, fmt.Errorf("marshal message for token count: %w", err)
 		}
-		total += len(c.encoder.Encode(string(payload), nil, nil)) + images*core.ImageInputTokens
+		total += c.countPayload(payload) + images*core.ImageInputTokens
 	}
 	for _, tool := range tools {
 		payload, err := json.Marshal(normalizeTool(tool))
 		if err != nil {
 			return 0, fmt.Errorf("marshal tool for token count: %w", err)
 		}
-		total += len(c.encoder.Encode(string(payload), nil, nil))
+		total += c.countPayload(payload)
 	}
 	return total, nil
+}
+
+func (c *tiktokenCounter) countPayload(payload []byte) int {
+	key := sha256.Sum256(payload)
+	c.mu.Lock()
+	n, ok := c.counted[key]
+	c.mu.Unlock()
+	if ok {
+		return n
+	}
+	n = len(c.encoder.Encode(string(payload), nil, nil))
+	c.mu.Lock()
+	c.counted[key] = n
+	c.mu.Unlock()
+	return n
 }
 
 // normalizeMessage keeps what a model reads as text and counts image inputs

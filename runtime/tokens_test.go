@@ -34,20 +34,26 @@ func TestCountMessagesBillsImagesAtAFixedEstimate(t *testing.T) {
 	}
 }
 
-// The counters share one encoder; the race detector checks that counting
-// only reads it.
+// The counters share one encoder, and a run's middlewares share its counter,
+// which remembers what it counted; the race detector checks that counting at
+// the same time is safe.
 func TestTokenCountersCountAtTheSameTime(t *testing.T) {
 	ctx := context.Background()
 	text := "数一下这段话的 token：the counters of every run share one encoder."
-	first, err := NewTokenCounter()
+	messages := []adk.AgenticMessage{schema.UserAgenticMessage(text), schema.UserAgenticMessage("再数一次")}
+	shared, err := NewTokenCounter()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := first.CountText(ctx, text)
+	wantText, err := shared.CountText(ctx, text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	errs := make(chan error, 8)
+	wantMessages, err := shared.CountMessages(ctx, messages, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 16)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -61,8 +67,18 @@ func TestTokenCountersCountAtTheSameTime(t *testing.T) {
 				errs <- err
 				return
 			}
-			if got != want {
-				errs <- fmt.Errorf("tokens = %d, want %d", got, want)
+			if got != wantText {
+				errs <- fmt.Errorf("text tokens = %d, want %d", got, wantText)
+			}
+		})
+		wg.Go(func() {
+			got, err := shared.CountMessages(ctx, messages, nil)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if got != wantMessages {
+				errs <- fmt.Errorf("message tokens = %d, want %d", got, wantMessages)
 			}
 		})
 	}
