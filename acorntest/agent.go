@@ -32,6 +32,12 @@ type AgentScript struct {
 	NoMCPHTTP bool `json:"no_mcp_http,omitempty"`
 	// NeedsLogin answers every session request that the agent needs a login.
 	NeedsLogin bool `json:"needs_login,omitempty"`
+	// FailOpen answers every request that opens or reattaches a session
+	// with an internal error carrying it as its data's details, the way
+	// claude-agent-acp reports a Claude Code that exits.
+	FailOpen string `json:"fail_open,omitempty"`
+	// Stderr are lines the agent writes to standard error as it starts.
+	Stderr []string `json:"stderr,omitempty"`
 	// StallOpens is how many of the requests that open or reattach a
 	// session, the first across the agent's processes, never answer, the
 	// way an agent that is slow to start does: each is logged as stall with
@@ -108,7 +114,32 @@ type AgentTool struct {
 	// Late reports the call first with only its name, then its kind and
 	// title in an update, the way Grok does.
 	Late bool `json:"late,omitempty"`
+	// HoldUntilCancel keeps the call in progress until the turn is
+	// cancelled; the call then fails with what Claude Code reports for a call
+	// cut short, and the turn stops as cancelled.
+	HoldUntilCancel bool `json:"hold_until_cancel,omitempty"`
+	// ClaudeCode is the _meta.claudeCode the permission request carries.
+	ClaudeCode *AgentClaudeCode `json:"claude_code,omitempty"`
 }
+
+// AgentClaudeCode is what Claude Code's ACP adapter tells of a call it asks
+// permission for in _meta.claudeCode: the tool's name, mcp__<server>__<tool>
+// for an MCP tool, and the MCP server serving it with where the server came
+// from, dynamic for one the client mounted.
+type AgentClaudeCode struct {
+	ToolName  string                `json:"toolName"`
+	MCPServer *AgentClaudeMCPServer `json:"mcpServer,omitempty"`
+}
+
+// AgentClaudeMCPServer is the MCP server of an AgentClaudeCode call.
+type AgentClaudeMCPServer struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// claudeCodeRefusal is what Claude Code reports for a call cut short as its
+// turn is cancelled.
+const claudeCodeRefusal = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
 
 // AgentMCPCall exercises a mounted HTTP MCP server from inside the scripted
 // agent process.
@@ -274,6 +305,9 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 	if err := a.log(AgentLogEntry{Method: "initialize", Cwd: wd}); err != nil {
 		return sdk.InitializeResponse{}, err
 	}
+	for _, line := range a.script.Stderr {
+		fmt.Fprintln(os.Stderr, line)
+	}
 	for _, name := range a.script.Env {
 		_, present := os.LookupEnv(name)
 		if err := a.log(AgentLogEntry{Method: "env", Text: name, Present: present}); err != nil {
@@ -296,6 +330,9 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
 	if a.script.NeedsLogin {
 		return sdk.NewSessionResponse{}, sdk.NewAuthRequired(nil)
+	}
+	if a.script.FailOpen != "" {
+		return sdk.NewSessionResponse{}, sdk.NewInternalError(map[string]any{"details": a.script.FailOpen})
 	}
 	if err := a.stall("session/new"); err != nil {
 		return sdk.NewSessionResponse{}, err
@@ -362,6 +399,9 @@ func (a *scriptedAgent) LoadSession(ctx context.Context, p sdk.LoadSessionReques
 func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, servers []sdk.McpServer) error {
 	if a.script.NeedsLogin {
 		return sdk.NewAuthRequired(nil)
+	}
+	if a.script.FailOpen != "" {
+		return sdk.NewInternalError(map[string]any{"details": a.script.FailOpen})
 	}
 	if err := a.stall(method); err != nil {
 		return err
@@ -705,6 +745,13 @@ func (p *turnPlayer) tool(ctx context.Context, tool AgentTool) (sdk.StopReason, 
 	if err := p.send(ctx, sdk.UpdateToolCall(id, sdk.WithUpdateStatus(sdk.ToolCallStatusInProgress))); err != nil {
 		return "", err
 	}
+	if tool.HoldUntilCancel {
+		<-ctx.Done()
+		return sdk.StopReasonCancelled, p.send(context.WithoutCancel(ctx), sdk.UpdateToolCall(id,
+			sdk.WithUpdateStatus(sdk.ToolCallStatusFailed),
+			sdk.WithUpdateContent([]sdk.ToolCallContent{sdk.ToolContent(sdk.TextBlock(claudeCodeRefusal))}),
+		))
+	}
 	if tool.Write != "" {
 		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
 			return "", err
@@ -743,6 +790,13 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		Title:      sdk.PatchSet(tool.Title),
 		Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
 		RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
+	}
+	if tool.ClaudeCode != nil {
+		meta, err := sdk.NewMeta(map[string]any{"claudeCode": tool.ClaudeCode})
+		if err != nil {
+			return "", err
+		}
+		call.Meta = sdk.PatchSet(meta)
 	}
 	if tool.Write != "" {
 		// Like the agents that show an edit they ask about, the request

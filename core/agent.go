@@ -85,7 +85,29 @@ type AgentPermission struct {
 	// Diffs are the changes the call would make to files, as the agent
 	// shows them.
 	Diffs []AgentDiff
+	// MCP is the MCP tool the call goes to when the agent attests that it
+	// is a tool of a server the turn mounted, and nil otherwise.
+	MCP *AgentMCPTool
 }
+
+// AgentMCPTool is a tool of an MCP server mounted into a turn: the server by
+// the name the turn mounted it with, and the tool by its name there.
+type AgentMCPTool struct {
+	Server string
+	Tool   string
+}
+
+// AgentPermissionPolicy decides calls an agent asks permission for before
+// the owner is asked. AllowsPermission reports whether the call goes ahead
+// without the owner; false leaves it to the owner.
+type AgentPermissionPolicy interface {
+	AllowsPermission(ctx context.Context, turn AgentTurn, permission AgentPermission) (bool, error)
+}
+
+// EventAgentPermissionAllowed is recorded on a run when the product's
+// AgentPermissionPolicy allowed a call the agent asked about, which the
+// owner was not asked about.
+const EventAgentPermissionAllowed = "agent.permission_allowed"
 
 // AgentDiff is a change an agent's call makes to a file: its text before,
 // empty for a new file, and after.

@@ -259,6 +259,36 @@ func TestAgentTurnFailures(t *testing.T) {
 	}
 }
 
+// A failed turn says why on its first line, in the words the agent's error
+// gives, and keeps the agent's standard error below for whoever looks
+// further.
+func TestAnAgentFailureSaysWhyOnItsFirstLine(t *testing.T) {
+	const why = "Claude Code process exited with code 1. stderr: Error: OAuth session expired. Please run /login."
+	agent := acorntest.NewAgent(t, acorntest.AgentScript{
+		FailOpen: why,
+		Stderr: []string{
+			"[session/create] phase=validate-cwd durationMs=1 totalMs=1",
+			"[session/create] phase=settings durationMs=31 totalMs=32",
+			"[session/query] resume=none apiType=native baseUrl=native",
+			"claude auth status returned unparseable output",
+		},
+	})
+	k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
+	defer closeKernel(t, k)
+	thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := waitFailed(t, k, sendOwner(t, k, thread.ID, "hello").ID)
+	first, rest, _ := strings.Cut(failure, "\n")
+	if first != "agent fake failed session/new: "+why {
+		t.Fatalf("the failure's first line is %q; the failure is %q", first, failure)
+	}
+	if !strings.Contains(rest, "claude auth status returned unparseable output") || !strings.Contains(rest, "[session/create] phase=settings") {
+		t.Fatalf("the failure below its first line is %q", rest)
+	}
+}
+
 // A thread whose agent the config no longer names cannot run.
 func TestAgentThreadFailsOnceItsAgentIsGone(t *testing.T) {
 	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "hi"}}}}})
@@ -343,6 +373,120 @@ func TestAgentAsksTheOwner(t *testing.T) {
 				t.Fatalf("declined: file %v, answers %+v, steps %+v", statErr, answers, steps)
 			}
 		})
+	}
+}
+
+// permissionPolicy allows the calls to tools of the server oak it names and
+// records every request it decides on.
+type permissionPolicy struct {
+	allow []string
+
+	mu   sync.Mutex
+	seen []core.AgentPermission
+}
+
+func (p *permissionPolicy) AllowsPermission(_ context.Context, _ core.AgentTurn, permission core.AgentPermission) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.seen = append(p.seen, permission)
+	return permission.MCP != nil && permission.MCP.Server == "oak" && slices.Contains(p.allow, permission.MCP.Tool), nil
+}
+
+func (p *permissionPolicy) saw(callID string) (core.AgentPermission, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, permission := range p.seen {
+		if permission.ToolCallID == callID {
+			return permission, true
+		}
+	}
+	return core.AgentPermission{}, false
+}
+
+// The product's policy decides the calls an agent asks about before the
+// owner: a call the agent attests goes to a tool of a server the turn
+// mounted reaches the policy with that tool, and one the policy allows goes
+// ahead without a pending action. A call to the same tool name on a server
+// the agent took from elsewhere, on a server the turn did not mount, or to a
+// tool the policy does not allow waits for the owner.
+func TestAPermissionPolicyAllowsAttestedCallsToMountedTools(t *testing.T) {
+	report := func(id, toolName, server, source string) acorntest.AgentStep {
+		return acorntest.AgentStep{Tool: &acorntest.AgentTool{
+			ID: id, Kind: "other", Title: "oak: crew_report", Input: map[string]any{"call": id}, Output: "reported", Ask: true,
+			ClaudeCode: &acorntest.AgentClaudeCode{ToolName: toolName, MCPServer: &acorntest.AgentClaudeMCPServer{Name: server, Source: source}},
+		}}
+	}
+	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{
+		report("call_report", "mcp__oak__crew_report", "oak", "dynamic"),
+		report("call_spoofed", "mcp__oak__crew_report", "oak", "user"),
+		report("call_unmounted", "mcp__other__crew_report", "other", "dynamic"),
+		report("call_spawn", "mcp__oak__crew_spawn", "oak", "dynamic"),
+		{Say: "Reported."},
+	}}}})
+	policy := &permissionPolicy{allow: []string{"crew_report"}}
+	k := openKernelWithHooks(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, Hooks{
+		AgentMCP:         &staticAgentMCPProvider{servers: []core.AgentMCPServer{{Name: "oak", URL: "http://127.0.0.1:1/mcp"}}},
+		AgentPermissions: policy,
+	})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	thread, err := k.Services().Threads.CreateThread(ctx, "crew", t.TempDir(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := sendOwner(t, k, thread.ID, "Report")
+	var asked []string
+	for range 3 {
+		action := waitPendingAction(t, k, run.ID)
+		detail, err := k.Services().PendingAction.Get(ctx, action.ActionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var arguments struct{ Call string }
+		raw, _ := detail.Payload["arguments"].(string)
+		if err := json.Unmarshal([]byte(raw), &arguments); err != nil {
+			t.Fatalf("the approval's arguments %q: %v", raw, err)
+		}
+		asked = append(asked, arguments.Call)
+		decide(t, k, action.ActionID, "accept")
+	}
+	waitRun(t, k, run.ID, "completed")
+
+	if want := []string{"call_spoofed", "call_unmounted", "call_spawn"}; !slices.Equal(asked, want) {
+		t.Fatalf("the owner was asked about %v, want %v", asked, want)
+	}
+	for callID, want := range map[string]*core.AgentMCPTool{
+		"call_report":    {Server: "oak", Tool: "crew_report"},
+		"call_spoofed":   nil,
+		"call_unmounted": nil,
+		"call_spawn":     {Server: "oak", Tool: "crew_spawn"},
+	} {
+		permission, ok := policy.saw(callID)
+		if !ok {
+			t.Fatalf("the policy never saw %s", callID)
+		}
+		if (permission.MCP == nil) != (want == nil) || want != nil && *permission.MCP != *want {
+			t.Fatalf("the policy saw %s go to %+v, want %+v", callID, permission.MCP, want)
+		}
+	}
+	if answers := agent.Logged(t, "permission"); len(answers) != 4 || slices.ContainsFunc(answers, func(e acorntest.AgentLogEntry) bool { return e.Text != "allow_once" }) {
+		t.Fatalf("the agent heard %+v", answers)
+	}
+	events, err := k.store.LoadEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allowed []string
+	for _, event := range events {
+		if event.Kind == core.EventAgentPermissionAllowed {
+			allowed = append(allowed, eventText(event))
+		}
+	}
+	if len(allowed) != 1 || !strings.Contains(allowed[0], "call_report") || !strings.Contains(allowed[0], "crew_report") {
+		t.Fatalf("the run records %v allowed by the policy", allowed)
+	}
+	if countKind(events, "tool_approval.pending") != 3 {
+		t.Fatalf("the run records approvals %s", acorntest.EventKinds(events))
 	}
 }
 
@@ -457,6 +601,67 @@ func TestOwnerStopsTheAgentsTurn(t *testing.T) {
 			}
 			if declined.Status != core.PendingActionStatusRejected {
 				t.Fatalf("the approval the stopped turn waited for is %s", declined.Status)
+			}
+		})
+	}
+}
+
+// A call the agent was making when its turn was stopped or Acorn closed
+// records why it ended: the stop or the close, whatever the agent says of
+// it, as Claude Code says the user refused it.
+func TestACutAgentCallSaysWhyItEnded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cut  func(t *testing.T, k *Kernel, runID string) *Kernel
+		want error
+	}{
+		"stopped": {
+			cut: func(t *testing.T, k *Kernel, runID string) *Kernel {
+				if err := k.Services().Runs.InterruptRun(context.Background(), runID); err != nil {
+					t.Fatal(err)
+				}
+				waitFailed(t, k, runID)
+				return k
+			},
+			want: core.ErrRunStopped,
+		},
+		"closed": {
+			cut: func(t *testing.T, k *Kernel, _ string) *Kernel {
+				closeKernel(t, k)
+				return openKernel(t, k.cfg, core.ApprovalRules{})
+			},
+			want: core.ErrShuttingDown,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{
+				{Tool: &acorntest.AgentTool{ID: "call_build", Kind: "execute", Title: "go build ./...", HoldUntilCancel: true}},
+			}}}})
+			k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
+			ctx := context.Background()
+			thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := sendOwner(t, k, thread.ID, "Build it")
+			waitFor(t, "the call to start", func() bool {
+				messages, err := k.Services().Threads.ListMessages(ctx, thread.ID, 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(messages) > 0 && len(messages[len(messages)-1].Steps) == 1
+			})
+			k = tc.cut(t, k, run.ID)
+			defer closeKernel(t, k)
+			if failure := waitFailed(t, k, run.ID); failure != tc.want.Error() {
+				t.Fatalf("the run failed with %q", failure)
+			}
+			messages, err := k.Services().Threads.ListMessages(ctx, thread.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := messages[len(messages)-1].Steps
+			if len(steps) != 1 || steps[0].Outcome != api.ToolStepFailed || steps[0].Error != tc.want.Error() {
+				t.Fatalf("the cut call's step is %+v", steps)
 			}
 		})
 	}
