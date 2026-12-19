@@ -128,8 +128,13 @@ const (
 )
 
 // AgentTurnHooks are how a turn reports while it goes. Emit, Plan,
-// SessionOpened and Prompting record; their errors end the turn. Prompting
-// is called just before the turn sends its input to the agent's session.
+// SessionOpened and Prompting record; their errors end the turn. A turn
+// that reattaches the thread's session calls Prompting just before it sends
+// its input. A turn that opens a new session calls SessionOpened and then
+// Prompting once the agent first answers the input, or ends the turn
+// cleanly without a word: agents such as claude-agent-acp write a new
+// session down only once its first turn runs, so a session the agent never
+// answered in cannot be reattached.
 // Ask waits for the owner's answer, or for ctx to end.
 type AgentTurnHooks struct {
 	Emit          func(StreamItem) error
@@ -139,9 +144,9 @@ type AgentTurnHooks struct {
 	Ask           func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
 }
 
-// EventAgentPrompted is recorded on a run of an agent's thread as the run
-// sends its input to the agent's session; a run without it never reached
-// the agent.
+// EventAgentPrompted is recorded on a run of an agent's thread when the
+// thread's session holds the run's input, as AgentTurnHooks.Prompting says;
+// a run without it never reached a session the thread can reattach.
 const EventAgentPrompted = "agent.prompted"
 
 // AgentRunner runs a thread's turn through the thread's agent and returns

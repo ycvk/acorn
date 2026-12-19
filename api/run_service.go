@@ -262,8 +262,9 @@ func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 
 // resumeInput is the input of the run that continues cut, the newest run of
 // threadID. The conversation holds cut's request, so the run is told to find
-// it there, except in an agent's thread whose agent never got cut's input:
-// the agent's session holds only what it got, so the run sends that input,
+// it there, except in an agent's thread whose session never held cut's
+// input, as a run without core.EventAgentPrompted tells: the agent's session
+// holds only what it got and answered, so the run sends that input,
 // as it is when cut continued earlier work and after ResumeUnsentInput when
 // it was the owner's.
 func (s *RunService) resumeInput(ctx context.Context, threadID string, cut core.StartedRun) (string, error) {
