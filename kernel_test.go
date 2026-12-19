@@ -112,6 +112,13 @@ func openKernelWithMCP(t *testing.T, cfg *config.Config, rules core.ApprovalRule
 
 func openKernelWithAgentHooks(t *testing.T, cfg *config.Config, rules core.ApprovalRules, agentMCP core.AgentMCPProvider, agentSettings core.AgentSettingsProvider) *Kernel {
 	t.Helper()
+	return openKernelWithHooks(t, cfg, rules, Hooks{AgentMCP: agentMCP, AgentSettings: agentSettings})
+}
+
+// openKernelWithHooks opens and starts a kernel as openKernel does, with
+// the agent hooks of hooks.
+func openKernelWithHooks(t *testing.T, cfg *config.Config, rules core.ApprovalRules, hooks Hooks) *Kernel {
+	t.Helper()
 	db, err := store.Open(cfg.Runtime.StorageDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -121,7 +128,8 @@ func openKernelWithAgentHooks(t *testing.T, cfg *config.Config, rules core.Appro
 		_ = db.Close()
 		t.Fatalf("open kernel: %v", err)
 	}
-	if err := k.Start(Hooks{Sessions: db, Sources: db, Settings: testSettings{rules}, Summarize: summarize, Forgetter: storeForgetter{db}, AgentMCP: agentMCP, AgentSettings: agentSettings}); err != nil {
+	hooks.Sessions, hooks.Sources, hooks.Settings, hooks.Summarize, hooks.Forgetter = db, db, testSettings{rules}, summarize, storeForgetter{db}
+	if err := k.Start(hooks); err != nil {
 		_ = errors.Join(k.Close(), db.Close())
 		t.Fatalf("start kernel: %v", err)
 	}

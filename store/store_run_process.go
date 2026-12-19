@@ -185,8 +185,8 @@ func declinePendingActions(ctx context.Context, tx *sql.Tx, runID, reason string
 			return err
 		}
 		// The thread's history reads a decision from the event of the action's
-		// own kind, the one an owner's decline appends.
-		decided, err := json.Marshal(map[string]any{"action_id": actions[i].ActionID, "decision": "decline"})
+		// own kind, the one an owner's decision appends.
+		decided, err := json.Marshal(map[string]any{"action_id": actions[i].ActionID, "decision": core.PendingActionUnanswered})
 		if err != nil {
 			return err
 		}

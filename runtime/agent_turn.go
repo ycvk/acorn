@@ -28,6 +28,14 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		mu    sync.Mutex
 		state RunState
 	)
+	turn := core.AgentTurn{
+		RunID:        runID,
+		SessionID:    thread.SessionID,
+		Agent:        thread.Agent,
+		AgentSession: thread.AgentSession,
+		WorkDir:      thread.WorkDir,
+		Input:        input,
+	}
 	hooks := core.AgentTurnHooks{
 		Emit: func(item core.StreamItem) error {
 			item.RunID = runID
@@ -48,22 +56,28 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		SessionOpened: func(agentSession string) error {
 			return e.store.SetSessionAgentSession(ctx, thread.SessionID, agentSession)
 		},
-		// The wait ends with the request, or with the run when it is stopped
-		// while the agent waits.
+		Prompting: func() error {
+			if _, err := e.store.AppendEvent(ctx, runID, core.EventAgentPrompted, map[string]any{}); err != nil {
+				return fmt.Errorf("append %s event: %w", core.EventAgentPrompted, err)
+			}
+			return nil
+		},
+		// The product's policy may allow the call; otherwise the owner
+		// decides. The wait ends with the request, or with the run when it is
+		// stopped while the agent waits.
 		Ask: func(askCtx context.Context, permission core.AgentPermission) (core.AgentAnswer, error) {
+			allowed, err := e.policyAllows(ctx, askCtx, turn, permission)
+			if err != nil {
+				return core.AgentUnanswered, err
+			}
+			if allowed {
+				return core.AgentAllowed, nil
+			}
 			waitCtx, cancel := context.WithCancel(askCtx)
 			defer cancel()
 			defer context.AfterFunc(runCtx, cancel)()
 			return e.askOwner(ctx, waitCtx, runID, permission)
 		},
-	}
-	turn := core.AgentTurn{
-		RunID:        runID,
-		SessionID:    thread.SessionID,
-		Agent:        thread.Agent,
-		AgentSession: thread.AgentSession,
-		WorkDir:      thread.WorkDir,
-		Input:        input,
 	}
 	if provider := e.runRuntime.deps.AgentSettings; provider != nil {
 		settings, err := provider.SettingsForTurn(runCtx, turn)
@@ -99,6 +113,27 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		ended.failure = err
 	}
 	return e.finishCollectedRun(ctx, runID, ended, sink)
+}
+
+// policyAllows reports whether the product's AgentPermissionPolicy allows
+// a call the agent asks about, and records on the run that it did.
+func (e *Executor) policyAllows(ctx, askCtx context.Context, turn core.AgentTurn, permission core.AgentPermission) (bool, error) {
+	policy := e.runRuntime.deps.AgentPermissions
+	if policy == nil {
+		return false, nil
+	}
+	allowed, err := policy.AllowsPermission(askCtx, turn, permission)
+	if err != nil || !allowed {
+		return false, err
+	}
+	payload := map[string]any{"tool_call_id": permission.ToolCallID, "tool_name": permission.Kind, "summary": permission.Title}
+	if permission.MCP != nil {
+		payload["mcp_server"], payload["mcp_tool"] = permission.MCP.Server, permission.MCP.Tool
+	}
+	if _, err := e.store.AppendEvent(ctx, turn.RunID, core.EventAgentPermissionAllowed, payload); err != nil {
+		return false, fmt.Errorf("append %s event: %w", core.EventAgentPermissionAllowed, err)
+	}
+	return true, nil
 }
 
 // askOwner asks the owner about a call the agent wants to make, as a tool
@@ -157,7 +192,7 @@ func (e *Executor) declineUnanswered(ctx context.Context, runID, actionID string
 	if err != nil {
 		return err
 	}
-	if _, err := e.store.AppendEvent(ctx, runID, "tool_approval.decided", map[string]any{"action_id": actionID, "decision": "decline"}); err != nil {
+	if _, err := e.store.AppendEvent(ctx, runID, "tool_approval.decided", map[string]any{"action_id": actionID, "decision": core.PendingActionUnanswered}); err != nil {
 		return fmt.Errorf("append tool_approval.decided event: %w", err)
 	}
 	return nil

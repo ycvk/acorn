@@ -91,4 +91,7 @@ type RuntimeDeps struct {
 	// AgentSettings gives agent turns the session's model and permission
 	// mode; nil leaves the agent's own.
 	AgentSettings core.AgentSettingsProvider
+	// AgentPermissions decides calls agents ask permission for before the
+	// owner is asked; nil asks the owner about every one.
+	AgentPermissions core.AgentPermissionPolicy
 }

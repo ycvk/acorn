@@ -206,3 +206,204 @@ func TestARunWaitingForApprovalIsNotContinued(t *testing.T) {
 		t.Fatalf("thread runs = %+v, %v", runs, err)
 	}
 }
+
+// An agent's thread the app cut off goes on in the agent's session, which
+// holds only what the agent got. A turn cut off before its message reached
+// the agent is continued with that message, and so are the runs that
+// continue it while they are cut off the same way; a turn cut off once the
+// agent had its message leaves the request to the session, so the agent is
+// not asked to do it again, and is told that the owner refused none of the
+// calls the quit cut short or declined.
+func TestACutAgentTurnIsContinuedWithWhatTheAgentNeverGot(t *testing.T) {
+	const message = "把 notes.txt 写好"
+	ctx := context.Background()
+	start := func(t *testing.T, script acorntest.AgentScript) (*acorntest.Agent, *config.Config, *Kernel, string, *api.Run) {
+		agent := acorntest.NewAgent(t, script)
+		cfg := serveModel(t, acorntest.NewModel(), agent.Config("fake"))
+		k := openKernel(t, cfg, core.ApprovalRules{})
+		thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent, cfg, k, thread.ID, sendOwner(t, k, thread.ID, message)
+	}
+	stalled := func(t *testing.T, agent *acorntest.Agent, n int) {
+		waitFor(t, "the agent to stall", func() bool { return len(agent.Logged(t, "stall")) == n })
+	}
+
+	t.Run("before the agent got the message", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{StallOpens: 1, Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Say: "写好了"}}},
+		}})
+		stalled(t, agent, 1)
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		want := api.ResumeUnsentInput + message
+		if resumed.Input != want {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 1 || prompts[0].Text != want {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("the run that continues it is cut off the same way", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{StallOpens: 2, Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Say: "写好了"}}},
+		}})
+		stalled(t, agent, 1)
+		closeKernel(t, k)
+		k = reopen(t, cfg, core.ApprovalRules{})
+		stalled(t, agent, 2)
+		first, err := k.store.LoadLatestRunForSession(ctx, thread)
+		if err != nil || first.RunID == cut.ID {
+			t.Fatalf("the first continuing run = %+v, %v", first, err)
+		}
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		second := waitNewRun(t, k, thread, first.RunID)
+		want := api.ResumeUnsentInput + message
+		if first.Input != want || second.Input != want {
+			t.Fatalf("the continuing runs' inputs:\n%s\n%s", first.Input, second.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 1 || prompts[0].Text != want {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("while settling a new session", func(t *testing.T) {
+		agent := acorntest.NewAgent(t, acorntest.AgentScript{
+			Models:            []string{"default", "haiku"},
+			StallSettle:       1,
+			PersistOnActivity: true,
+			Turns:             []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "写好了"}}}},
+		})
+		cfg := serveModel(t, acorntest.NewModel(), agent.Config("fake"))
+		settings := &agentSettings{settings: core.AgentSettings{Model: "haiku"}}
+		k := openKernelWithHooks(t, cfg, core.ApprovalRules{}, Hooks{AgentSettings: settings})
+		thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut := sendOwner(t, k, thread.ID, message)
+		stalled(t, agent, 1)
+		closeKernel(t, k)
+
+		k = openKernelWithHooks(t, cfg, core.ApprovalRules{}, Hooks{AgentSettings: settings})
+		if err := k.Services().Runs.ResumeCutRuns(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread.ID, cut.ID)
+		want := api.ResumeUnsentInput + message
+		if resumed.Input != want {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 1 || prompts[0].Text != want {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+		if resumedSessions := agent.Logged(t, "session/resume"); len(resumedSessions) != 0 {
+			t.Fatalf("tried to resume an unwritten session: %+v", resumedSessions)
+		}
+	})
+
+	t.Run("before a new session answered", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{
+			StallPrompts:      1,
+			PersistOnActivity: true,
+			Turns: []acorntest.AgentTurn{
+				{Steps: []acorntest.AgentStep{{Say: "写好了"}}},
+			},
+		})
+		waitFor(t, "the agent to get the prompt", func() bool { return len(agent.Logged(t, "session/prompt")) == 1 })
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		want := api.ResumeUnsentInput + message
+		if resumed.Input != want {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 2 || prompts[1].Text != want || prompts[1].Session == prompts[0].Session {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+		if resumedSessions := agent.Logged(t, "session/resume"); len(resumedSessions) != 0 {
+			t.Fatalf("tried to resume an unwritten session: %+v", resumedSessions)
+		}
+	})
+
+	t.Run("after the agent got the message", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{
+			PersistOnActivity: true,
+			Turns: []acorntest.AgentTurn{
+				{Steps: []acorntest.AgentStep{{Say: "开始写 notes.txt"}, {WaitCancel: true}}},
+				{Steps: []acorntest.AgentStep{{Say: "接着做完了"}}},
+			},
+		})
+		waitFor(t, "the agent to start answering", func() bool {
+			events, err := k.store.LoadEvents(ctx, cut.ID)
+			return err == nil && countKind(events, core.EventAgentPrompted) == 1
+		})
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		if resumed.Input != api.ResumeInput {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		prompts := agent.Logged(t, "session/prompt")
+		if len(prompts) != 2 || prompts[0].Text != message || prompts[1].Text != api.ResumeInput || prompts[1].Session != prompts[0].Session {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("after a resumed session got the second message", func(t *testing.T) {
+		agent, cfg, k, thread, first := start(t, acorntest.AgentScript{
+			PersistOnActivity: true,
+			Turns: []acorntest.AgentTurn{
+				{Steps: []acorntest.AgentStep{{Say: "好的"}}},
+				{Steps: []acorntest.AgentStep{{WaitCancel: true}}},
+				{Steps: []acorntest.AgentStep{{Say: "接着做完了"}}},
+			},
+		})
+		waitRun(t, k, first.ID, "completed")
+		cut := sendOwner(t, k, thread, "再写第二份")
+		waitFor(t, "the agent to get the second prompt", func() bool { return len(agent.Logged(t, "session/prompt")) == 2 })
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		if resumed.Input != api.ResumeInput {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		prompts := agent.Logged(t, "session/prompt")
+		if len(prompts) != 3 || prompts[1].Text != "再写第二份" || prompts[2].Text != api.ResumeInput || prompts[2].Session != prompts[0].Session {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("while a call waited for the owner", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}}}},
+			{Steps: []acorntest.AgentStep{{Say: "接着做完了"}}},
+		}})
+		waitPendingAction(t, k, cut.ID)
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		waitNewRun(t, k, thread, cut.ID)
+		prompts := agent.Logged(t, "session/prompt")
+		if len(prompts) != 2 || !strings.Contains(prompts[1].Text, "the owner refused none of them") {
+			t.Fatalf("the agent is not told the owner never refused the declined call: %+v", prompts)
+		}
+	})
+}

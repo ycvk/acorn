@@ -137,6 +137,7 @@ func TestRealAgentTakesTheModelAndMode(t *testing.T) {
 		Emit:          func(core.StreamItem) error { return nil },
 		Plan:          func(core.PlanUpdate) error { return nil },
 		SessionOpened: func(string) error { return nil },
+		Prompting:     func() error { return nil },
 		Ask: func(_ context.Context, permission core.AgentPermission) (core.AgentAnswer, error) {
 			t.Logf("the agent asks: %s %s", permission.Kind, permission.Title)
 			asked.Add(1)

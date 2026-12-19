@@ -85,7 +85,29 @@ type AgentPermission struct {
 	// Diffs are the changes the call would make to files, as the agent
 	// shows them.
 	Diffs []AgentDiff
+	// MCP is the MCP tool the call goes to when the agent attests that it
+	// is a tool of a server the turn mounted, and nil otherwise.
+	MCP *AgentMCPTool
 }
+
+// AgentMCPTool is a tool of an MCP server mounted into a turn: the server by
+// the name the turn mounted it with, and the tool by its name there.
+type AgentMCPTool struct {
+	Server string
+	Tool   string
+}
+
+// AgentPermissionPolicy decides calls an agent asks permission for before
+// the owner is asked. AllowsPermission reports whether the call goes ahead
+// without the owner; false leaves it to the owner.
+type AgentPermissionPolicy interface {
+	AllowsPermission(ctx context.Context, turn AgentTurn, permission AgentPermission) (bool, error)
+}
+
+// EventAgentPermissionAllowed is recorded on a run when the product's
+// AgentPermissionPolicy allowed a call the agent asked about, which the
+// owner was not asked about.
+const EventAgentPermissionAllowed = "agent.permission_allowed"
 
 // AgentDiff is a change an agent's call makes to a file: its text before,
 // empty for a new file, and after.
@@ -105,15 +127,27 @@ const (
 	AgentRefused
 )
 
-// AgentTurnHooks are how a turn reports while it goes. Emit, Plan and
-// SessionOpened record; their errors end the turn. Ask waits for the owner's
-// answer, or for ctx to end.
+// AgentTurnHooks are how a turn reports while it goes. Emit, Plan,
+// SessionOpened and Prompting record; their errors end the turn. A turn
+// that reattaches the thread's session calls Prompting just before it sends
+// its input. A turn that opens a new session calls SessionOpened and then
+// Prompting once the agent first answers the input, or ends the turn
+// cleanly without a word: agents such as claude-agent-acp write a new
+// session down only once its first turn runs, so a session the agent never
+// answered in cannot be reattached.
+// Ask waits for the owner's answer, or for ctx to end.
 type AgentTurnHooks struct {
 	Emit          func(StreamItem) error
 	Plan          func(PlanUpdate) error
 	SessionOpened func(agentSession string) error
+	Prompting     func() error
 	Ask           func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
 }
+
+// EventAgentPrompted is recorded on a run of an agent's thread when the
+// thread's session holds the run's input, as AgentTurnHooks.Prompting says;
+// a run without it never reached a session the thread can reattach.
+const EventAgentPrompted = "agent.prompted"
 
 // AgentRunner runs a thread's turn through the thread's agent and returns
 // when the turn ends. A turn ctx cancels returns the cause ctx was cancelled

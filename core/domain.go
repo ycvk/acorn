@@ -96,8 +96,8 @@ type SessionRecord struct {
 	WorkDir string `json:"work_dir,omitempty"`
 	// Agent names the configured agent that runs the thread's turns, fixed
 	// when the thread opens; empty means the kernel's own runtime.
-	// AgentSession is the agent's session for the thread, empty until its
-	// first turn opens one.
+	// AgentSession is the agent's session for the thread, empty until the
+	// agent answers a turn in a session it opened.
 	Agent        string    `json:"agent,omitempty"`
 	AgentSession string    `json:"agent_session,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -121,6 +121,11 @@ const (
 	PendingActionStatusApproved PendingActionStatus = "approved"
 	PendingActionStatusRejected PendingActionStatus = "rejected"
 )
+
+// PendingActionUnanswered is the decision a .decided event records for an
+// action Acorn declined because its run stopped waiting before the owner
+// decided.
+const PendingActionUnanswered = "unanswered"
 
 type PendingActionRecord struct {
 	ActionID     string              `json:"action_id"`

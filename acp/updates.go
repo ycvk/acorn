@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,15 +25,21 @@ import (
 type turnClient struct {
 	hooks         core.AgentTurnHooks
 	messagePrefix string
+	// mounted names the MCP servers the turn mounted.
+	mounted []string
 
 	mu        sync.Mutex
 	session   sdk.SessionId
+	openedNew bool
+	confirmed bool
 	replaying bool
 	segments  int
 	segment   *segment
 	calls     map[sdk.ToolCallId]*toolCall
 	order     []sdk.ToolCallId
 	err       error
+	// cause is why the kernel cancelled the turn, nil while it goes on.
+	cause error
 }
 
 type segment struct {
@@ -52,19 +59,56 @@ type toolCall struct {
 	ended   bool
 }
 
-func newTurnClient(runID string, hooks core.AgentTurnHooks) *turnClient {
+func newTurnClient(turn core.AgentTurn, hooks core.AgentTurnHooks) *turnClient {
+	mounted := make([]string, 0, len(turn.MCPServers))
+	for _, server := range turn.MCPServers {
+		mounted = append(mounted, strings.TrimSpace(server.Name))
+	}
 	return &turnClient{
 		hooks:         hooks,
-		messagePrefix: fmt.Sprintf("%s:agent:%d", runID, time.Now().UnixNano()),
+		messagePrefix: fmt.Sprintf("%s:agent:%d", turn.RunID, time.Now().UnixNano()),
+		mounted:       mounted,
 		calls:         map[sdk.ToolCallId]*toolCall{},
 	}
 }
 
-// opened records the session the turn prompts.
-func (c *turnClient) opened(id sdk.SessionId) {
+// opened records the session the turn prompts. A newly created session is
+// persisted through SessionOpened and marked prompted once the agent shows
+// turn activity or ends the turn, since adapters such as claude-agent-acp
+// persist a new session's transcript only once its first turn runs.
+func (c *turnClient) opened(id sdk.SessionId, isNew bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.session = id
+	c.openedNew = isNew
+}
+
+// confirmNew persists a newly opened session and marks the run prompted if
+// the turn produced no updates before ending cleanly.
+func (c *turnClient) confirmNew() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.err = c.confirmNewSession()
+	return c.err
+}
+
+// confirmNewSession records a newly opened session once the agent responds
+// to its first prompt; callers hold c.mu.
+func (c *turnClient) confirmNewSession() error {
+	if !c.openedNew || c.confirmed || c.session == "" {
+		return nil
+	}
+	if err := c.hooks.SessionOpened(string(c.session)); err != nil {
+		return err
+	}
+	if err := c.hooks.Prompting(); err != nil {
+		return err
+	}
+	c.confirmed = true
+	return nil
 }
 
 // sessionID is the session the turn prompts, empty before it has one.
@@ -72,6 +116,15 @@ func (c *turnClient) sessionID() sdk.SessionId {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.session
+}
+
+// cut records why the kernel cancels the turn: the calls that end in failure
+// from now on, and those still open when it ends, ended for that reason,
+// whatever the agent says of them.
+func (c *turnClient) cut(cause error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cause = cause
 }
 
 // replay sets whether the agent is replaying the session's history, which
@@ -95,19 +148,31 @@ func (c *turnClient) SessionUpdate(_ context.Context, n sdk.SessionNotification)
 func (c *turnClient) apply(u sdk.SessionUpdate) error {
 	switch {
 	case u.AgentMessageChunk != nil:
+		if err := c.confirmNewSession(); err != nil {
+			return err
+		}
 		if text := u.AgentMessageChunk.Content.Text; text != nil {
 			return c.delta(text.Text, "")
 		}
 	case u.AgentThoughtChunk != nil:
+		if err := c.confirmNewSession(); err != nil {
+			return err
+		}
 		if text := u.AgentThoughtChunk.Content.Text; text != nil {
 			return c.delta("", text.Text)
 		}
 	case u.ToolCall != nil:
+		if err := c.confirmNewSession(); err != nil {
+			return err
+		}
 		call := c.call(u.ToolCall.ToolCallId)
 		call.kind, call.title, call.status = u.ToolCall.Kind, u.ToolCall.Title, u.ToolCall.Status
 		call.input, call.output, call.content = u.ToolCall.RawInput, u.ToolCall.RawOutput, u.ToolCall.Content
 		return c.advance(u.ToolCall.ToolCallId, call)
 	case u.ToolCallUpdate != nil:
+		if err := c.confirmNewSession(); err != nil {
+			return err
+		}
 		call := c.call(u.ToolCallUpdate.ToolCallId)
 		patchCall(call, sdk.ToolCallUpdate{
 			Kind: u.ToolCallUpdate.Kind, Title: u.ToolCallUpdate.Title, Status: u.ToolCallUpdate.Status,
@@ -115,6 +180,9 @@ func (c *turnClient) apply(u sdk.SessionUpdate) error {
 		})
 		return c.advance(u.ToolCallUpdate.ToolCallId, call)
 	case u.Plan != nil:
+		if err := c.confirmNewSession(); err != nil {
+			return err
+		}
 		return c.hooks.Plan(planUpdate(u.Plan.Entries))
 	}
 	return nil
@@ -194,7 +262,10 @@ func (c *turnClient) advance(id sdk.ToolCallId, call *toolCall) error {
 		return c.endStep(id, call, "")
 	case sdk.ToolCallStatusFailed:
 		failure := call.text()
-		if failure == "" {
+		switch {
+		case c.cause != nil:
+			failure = c.cause.Error()
+		case failure == "":
 			failure = "the call failed"
 		}
 		return c.endStep(id, call, failure)
@@ -246,10 +317,14 @@ func (c *turnClient) finish() error {
 	if c.err = c.closeSegment(); c.err != nil {
 		return c.err
 	}
+	failure := "the turn ended before the call finished"
+	if c.cause != nil {
+		failure = c.cause.Error()
+	}
 	for _, id := range c.order {
 		call := c.calls[id]
 		if call.started && !call.ended {
-			if c.err = c.endStep(id, call, "the turn ended before the call finished"); c.err != nil {
+			if c.err = c.endStep(id, call, failure); c.err != nil {
 				return c.err
 			}
 		}
@@ -259,13 +334,19 @@ func (c *turnClient) finish() error {
 
 func (c *turnClient) RequestPermission(ctx context.Context, p sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
 	c.mu.Lock()
+	if c.err == nil {
+		c.err = c.confirmNewSession()
+	}
 	call := c.call(p.ToolCall.ToolCallId)
 	patchCall(call, p.ToolCall)
 	if c.err == nil {
 		c.err = c.startStep(p.ToolCall.ToolCallId, call)
 	}
 	err := c.err
-	permission := core.AgentPermission{ToolCallID: string(p.ToolCall.ToolCallId), Kind: call.toolName(), Title: call.title, Arguments: string(call.input), Diffs: call.diffs()}
+	permission := core.AgentPermission{
+		ToolCallID: string(p.ToolCall.ToolCallId), Kind: call.toolName(), Title: call.title, Arguments: string(call.input), Diffs: call.diffs(),
+		MCP: c.mcpTool(p.ToolCall.Meta),
+	}
 	c.mu.Unlock()
 	if err != nil {
 		return sdk.RequestPermissionResponse{}, err
@@ -294,6 +375,37 @@ func (c *turnClient) RequestPermission(ctx context.Context, p sdk.RequestPermiss
 		}
 	}
 	return cancelledOutcome(), nil
+}
+
+// mcpTool is the tool of a server the turn mounted that a permission
+// request's call goes to, as the agent attests it, or nil. Claude Code's
+// adapter names the call's tool mcp__<server>__<tool> in _meta.claudeCode
+// and the server serving it with where the server came from, dynamic for
+// one the client mounted; the name alone could be any server's.
+func (c *turnClient) mcpTool(meta sdk.Patch[sdk.Meta]) *core.AgentMCPTool {
+	fields, ok := meta.Value()
+	if !ok {
+		return nil
+	}
+	var claude struct {
+		ToolName  string `json:"toolName"`
+		MCPServer *struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+		} `json:"mcpServer"`
+	}
+	if fields.Get("claudeCode", &claude) != nil || claude.MCPServer == nil || claude.MCPServer.Source != "dynamic" {
+		return nil
+	}
+	server := claude.MCPServer.Name
+	if !slices.Contains(c.mounted, server) {
+		return nil
+	}
+	tool, ok := strings.CutPrefix(claude.ToolName, "mcp__"+server+"__")
+	if !ok || tool == "" {
+		return nil
+	}
+	return &core.AgentMCPTool{Server: server, Tool: tool}
 }
 
 func cancelledOutcome() sdk.RequestPermissionResponse {
