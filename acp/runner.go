@@ -170,17 +170,15 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 		return fmt.Errorf("%w: agent %s", core.ErrAgentMCPNotSupported, name)
 	}
 	id := sdk.SessionId(turn.AgentSession)
+	isNew := id == ""
 	var offer choices
 	switch {
-	case id == "":
+	case isNew:
 		created, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: turn.WorkDir, McpServers: servers})
 		if err != nil {
 			return explainRequest(name, "session/new", err)
 		}
 		id = created.SessionId
-		if err := hooks.SessionOpened(string(id)); err != nil {
-			return err
-		}
 		offer = offered(created.ConfigOptions, created.Modes)
 	case info.AgentCapabilities.SessionCapabilities.Resume != nil:
 		resumed, err := conn.ResumeSession(ctx, sdk.ResumeSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
@@ -202,10 +200,15 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	if err := settle(ctx, conn, name, id, turn.Settings, offer); err != nil {
 		return err
 	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 
-	client.opened(id)
-	if err := hooks.Prompting(); err != nil {
-		return err
+	client.opened(id, isNew)
+	if !isNew {
+		if err := hooks.Prompting(); err != nil {
+			return err
+		}
 	}
 	// The prompt goes on when ctx ends: RunTurn asks the agent to cancel, and
 	// the agent ends the prompt as cancelled.
@@ -215,6 +218,9 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	}
 	switch resp.StopReason {
 	case sdk.StopReasonEndTurn:
+		if err := client.confirmNew(); err != nil {
+			return err
+		}
 		return nil
 	case sdk.StopReasonCancelled:
 		if cause := context.Cause(ctx); cause != nil {

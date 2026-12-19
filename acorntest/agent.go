@@ -43,6 +43,20 @@ type AgentScript struct {
 	// way an agent that is slow to start does: each is logged as stall with
 	// its method and hangs until the agent's input closes.
 	StallOpens int `json:"stall_opens,omitempty"`
+	// StallSettle is how many of the requests that set a session's model or
+	// mode, the first across the agent's processes, never answer: each is
+	// logged as stall with its method and hangs until the agent's input
+	// closes.
+	StallSettle int `json:"stall_settle,omitempty"`
+	// StallPrompts is how many of the first session/prompt requests across
+	// the agent's processes hold before producing any turn output until
+	// cancelled.
+	StallPrompts int `json:"stall_prompts,omitempty"`
+	// PersistOnActivity leaves a new session in memory until its first turn
+	// produces activity or finishes, the way claude-agent-acp does: a later
+	// process asked to resume or load an unwritten session answers with
+	// -32002 Resource not found.
+	PersistOnActivity bool `json:"persist_on_activity,omitempty"`
 	// Env names variables the agent logs, when it starts, whether it has.
 	Env []string `json:"env,omitempty"`
 	// Models and Modes are the values of the model and the permission mode
@@ -290,6 +304,8 @@ type scriptedAgent struct {
 	servers map[string]sdk.McpServerHttpInline
 	// current holds the session's value of each config option, by id.
 	current map[string]string
+	// live holds new sessions not yet persisted to disk under PersistOnActivity.
+	live map[sdk.SessionId]bool
 }
 
 var (
@@ -339,7 +355,14 @@ func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (
 	}
 	names := a.recordMCPServers(p.McpServers)
 	id := sdk.SessionId(fmt.Sprintf("fake_%d", time.Now().UnixNano()))
-	if err := a.saveSession(id, nil); err != nil {
+	if a.script.PersistOnActivity {
+		a.mu.Lock()
+		if a.live == nil {
+			a.live = map[sdk.SessionId]bool{}
+		}
+		a.live[id] = true
+		a.mu.Unlock()
+	} else if err := a.saveSession(id, nil); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
 	options, modes := a.open()
@@ -414,10 +437,18 @@ func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, se
 }
 
 // stall hangs the request of method until the agent's input closes while
-// fewer than StallOpens requests stalled before it, and returns nil
-// otherwise.
+// fewer than limit requests stalled under counter before it, and returns
+// nil otherwise.
 func (a *scriptedAgent) stall(method string) error {
-	stalls, err := a.countStall()
+	return a.stallCounter("stalls", a.script.StallOpens, method)
+}
+
+func (a *scriptedAgent) stallSettle(method string) error {
+	return a.stallCounter("stalls-settle", a.script.StallSettle, method)
+}
+
+func (a *scriptedAgent) stallCounter(counter string, limit int, method string) error {
+	stalls, err := a.countStall(counter, limit)
 	if err != nil || !stalls {
 		return err
 	}
@@ -428,17 +459,20 @@ func (a *scriptedAgent) stall(method string) error {
 	return fmt.Errorf("%s stalled until the input closed", method)
 }
 
-// countStall reports whether the next request that opens a session stalls,
-// and counts it when it does.
-func (a *scriptedAgent) countStall() (bool, error) {
+// countStall reports whether the next request stalls under counter, and
+// counts it when it does.
+func (a *scriptedAgent) countStall(counter string, limit int) (bool, error) {
+	if limit <= 0 {
+		return false, nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	path := filepath.Join(a.dir, "stalls")
+	path := filepath.Join(a.dir, counter)
 	counted, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	if len(counted) >= a.script.StallOpens {
+	if len(counted) >= limit {
 		return false, nil
 	}
 	return true, os.WriteFile(path, append(counted, '.'), 0o600)
@@ -470,15 +504,38 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		return sdk.PromptResponse{}, err
 	}
 	prompts, err := a.sessionPrompts(p.SessionId)
+	deferredSave := false
 	if err != nil {
+		a.mu.Lock()
+		isLive := a.live[p.SessionId]
+		a.mu.Unlock()
+		if !isLive {
+			return sdk.PromptResponse{}, err
+		}
+		prompts = nil
+		deferredSave = true
+	}
+	if stalledPrompt, err := a.countStall("stalls-prompt", a.script.StallPrompts); err != nil {
 		return sdk.PromptResponse{}, err
+	} else if stalledPrompt {
+		<-ctx.Done()
+		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
 	}
 	if len(prompts) >= len(a.script.Turns) {
 		return sdk.PromptResponse{}, sdk.NewInternalError(map[string]any{"error": fmt.Sprintf("no scripted turn %d", len(prompts)+1)})
 	}
 	turn := a.script.Turns[len(prompts)]
-	if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
-		return sdk.PromptResponse{}, err
+	persist := func() error {
+		if !deferredSave {
+			return nil
+		}
+		deferredSave = false
+		return a.saveSession(p.SessionId, append(prompts, text.String()))
+	}
+	if !deferredSave {
+		if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
+			return sdk.PromptResponse{}, err
+		}
 	}
 	play := &turnPlayer{agent: a, session: p.SessionId, prompt: text.String()}
 	noise := []sdk.SessionUpdate{
@@ -492,6 +549,11 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		}
 	}
 	for _, step := range turn.Steps {
+		if !step.WaitCancel && !step.Exit {
+			if err := persist(); err != nil {
+				return sdk.PromptResponse{}, err
+			}
+		}
 		stop, err := play.step(ctx, step)
 		if err != nil {
 			return sdk.PromptResponse{}, err
@@ -499,6 +561,9 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		if stop != "" {
 			return sdk.PromptResponse{StopReason: stop}, nil
 		}
+	}
+	if err := persist(); err != nil {
+		return sdk.PromptResponse{}, err
 	}
 	if turn.StopReason != "" {
 		return sdk.PromptResponse{StopReason: sdk.StopReason(turn.StopReason)}, nil
@@ -624,6 +689,9 @@ func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, p sdk.SetSessi
 	if a.script.ModesOnly || p.ValueId == nil {
 		return sdk.SetSessionConfigOptionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetConfigOption)
 	}
+	if err := a.stallSettle("session/set_config_option"); err != nil {
+		return sdk.SetSessionConfigOptionResponse{}, err
+	}
 	id, value := string(p.ValueId.ConfigId), string(p.ValueId.Value)
 	if err := a.choose(id, value); err != nil {
 		return sdk.SetSessionConfigOptionResponse{}, err
@@ -637,6 +705,9 @@ func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, p sdk.SetSessi
 func (a *scriptedAgent) SetSessionMode(_ context.Context, p sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
 	if len(a.script.Modes) == 0 {
 		return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+	}
+	if err := a.stallSettle("session/set_mode"); err != nil {
+		return sdk.SetSessionModeResponse{}, err
 	}
 	if err := a.choose("mode", string(p.ModeId)); err != nil {
 		return sdk.SetSessionModeResponse{}, err
