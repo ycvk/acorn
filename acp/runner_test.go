@@ -63,6 +63,10 @@ func TestARequestErrorIsToldByItsReason(t *testing.T) {
 		want string
 	}{
 		{sdk.NewInternalError(map[string]any{"details": "Claude Code process exited with code 1."}), "agent claude failed session/prompt: Claude Code process exited with code 1."},
+		{
+			sdk.NewInternalError(map[string]any{"details": "Claude Code process exited with code 1. stderr: [debug] step 1\n[debug] step 2\nError: OAuth session expired.\n"}),
+			"agent claude failed session/prompt: Error: OAuth session expired.\n\nClaude Code process exited with code 1. stderr: [debug] step 1\n[debug] step 2\nError: OAuth session expired.",
+		},
 		{sdk.NewInternalError("the session is gone"), "agent claude failed session/prompt: the session is gone"},
 		{sdk.NewInternalError(map[string]any{"error": "no scripted turn 2"}), "agent claude failed session/prompt: no scripted turn 2"},
 		{sdk.NewInternalError(nil), "agent claude failed session/prompt: Internal error"},

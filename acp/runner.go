@@ -250,7 +250,14 @@ func explainRequest(name, method string, err error) error {
 	if reqErr.Code == sdk.NewAuthRequired(nil).Code {
 		return fmt.Errorf("agent %s needs a login: run its command line in a terminal and sign in, then send the message again", name)
 	}
-	return fmt.Errorf("agent %s failed %s: %s", name, method, requestReason(reqErr))
+	reason := requestReason(reqErr)
+	// A reason over several lines, as a program's standard error that
+	// claude-agent-acp hands on, ends with what went wrong; the whole of it
+	// follows below.
+	if lines := strings.Split(reason, "\n"); len(lines) > 1 {
+		return fmt.Errorf("agent %s failed %s: %s\n\n%s", name, method, strings.TrimSpace(lines[len(lines)-1]), reason)
+	}
+	return fmt.Errorf("agent %s failed %s: %s", name, method, reason)
 }
 
 // requestReason is what an agent's error says happened: its data when that

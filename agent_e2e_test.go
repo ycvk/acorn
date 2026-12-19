@@ -263,7 +263,9 @@ func TestAgentTurnFailures(t *testing.T) {
 // gives, and keeps the agent's standard error below for whoever looks
 // further.
 func TestAnAgentFailureSaysWhyOnItsFirstLine(t *testing.T) {
-	const why = "Claude Code process exited with code 1. stderr: Error: OAuth session expired. Please run /login."
+	// claude-agent-acp hands on everything the Claude Code CLI wrote to
+	// standard error, which ends with the error itself.
+	const why = "Claude Code process exited with code 1. stderr: [debug] loading settings\n[debug] loading plugins\nError: OAuth session expired. Please run /login."
 	agent := acorntest.NewAgent(t, acorntest.AgentScript{
 		FailOpen: why,
 		Stderr: []string{
@@ -281,10 +283,10 @@ func TestAnAgentFailureSaysWhyOnItsFirstLine(t *testing.T) {
 	}
 	failure := waitFailed(t, k, sendOwner(t, k, thread.ID, "hello").ID)
 	first, rest, _ := strings.Cut(failure, "\n")
-	if first != "agent fake failed session/new: "+why {
+	if first != "agent fake failed session/new: Error: OAuth session expired. Please run /login." {
 		t.Fatalf("the failure's first line is %q; the failure is %q", first, failure)
 	}
-	if !strings.Contains(rest, "claude auth status returned unparseable output") || !strings.Contains(rest, "[session/create] phase=settings") {
+	if !strings.Contains(rest, why) || !strings.Contains(rest, "claude auth status returned unparseable output") || !strings.Contains(rest, "[session/create] phase=settings") {
 		t.Fatalf("the failure below its first line is %q", rest)
 	}
 }
