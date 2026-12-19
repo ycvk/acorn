@@ -13,8 +13,6 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
-var tokenLoaderOnce sync.Once
-
 // TokenCounter counts tokens for text and messages.
 type TokenCounter interface {
 	CountText(context.Context, string) (int, error)
@@ -26,14 +24,25 @@ type tiktokenCounter struct {
 	encoder *tiktoken.Tiktoken
 }
 
-// NewTokenCounter creates a tiktoken-backed TokenCounter using o200k_base
-// (the encoding used by GPT-4o / o1 and a reasonable approximation for other providers).
-func NewTokenCounter() (TokenCounter, error) {
-	ensureTokenLoader()
+// o200kBase is the process's one o200k_base encoder. Building it sorts the
+// whole vocabulary; once built it is only read, so the counters share it
+// across goroutines.
+var o200kBase = sync.OnceValues(func() (*tiktoken.Tiktoken, error) {
+	tiktoken.SetBpeLoader(tiktokenloader.NewOfflineLoader())
 	encoding := "o200k_base"
 	encoder, err := tiktoken.GetEncoding(encoding)
 	if err != nil {
 		return nil, fmt.Errorf("initialize tiktoken encoding %q: %w", encoding, err)
+	}
+	return encoder, nil
+})
+
+// NewTokenCounter creates a tiktoken-backed TokenCounter using o200k_base
+// (the encoding used by GPT-4o / o1 and a reasonable approximation for other providers).
+func NewTokenCounter() (TokenCounter, error) {
+	encoder, err := o200kBase()
+	if err != nil {
+		return nil, err
 	}
 	return &tiktokenCounter{encoder: encoder}, nil
 }
@@ -60,12 +69,6 @@ func (c *tiktokenCounter) CountMessages(ctx context.Context, messages []adk.Agen
 		total += len(c.encoder.Encode(string(payload), nil, nil))
 	}
 	return total, nil
-}
-
-func ensureTokenLoader() {
-	tokenLoaderOnce.Do(func() {
-		tiktoken.SetBpeLoader(tiktokenloader.NewOfflineLoader())
-	})
 }
 
 // normalizeMessage keeps what a model reads as text and counts image inputs
