@@ -215,6 +215,7 @@ func (s *RunService) StartQueuedRuns(ctx context.Context) error {
 const (
 	ResumeWake  = "resume after the app quit"
 	ResumeInput = core.ResumeMark + " The app quit while your previous run in this conversation was still working, and that run stopped halfway. " +
+		"The app stopped the calls it was making and declined those still waiting for the owner's approval; the owner refused none of them, even where a call reads as refused by the user. " +
 		"First find out what it left half done, such as files it was changing and the commands and jobs that were cut off (job lists them), then carry on with the owner's request from the conversation."
 	ResumeUnsentInput = core.ResumeMark + " The app quit before your previous turn in this conversation reached you, so you never got its message. Here it is; carry it out.\n\n"
 )

@@ -212,7 +212,8 @@ func TestARunWaitingForApprovalIsNotContinued(t *testing.T) {
 // the agent is continued with that message, and so are the runs that
 // continue it while they are cut off the same way; a turn cut off once the
 // agent had its message leaves the request to the session, so the agent is
-// not asked to do it again.
+// not asked to do it again, and is told that the owner refused none of the
+// calls the quit cut short or declined.
 func TestACutAgentTurnIsContinuedWithWhatTheAgentNeverGot(t *testing.T) {
 	const message = "把 notes.txt 写好"
 	ctx := context.Background()
@@ -292,6 +293,23 @@ func TestACutAgentTurnIsContinuedWithWhatTheAgentNeverGot(t *testing.T) {
 		prompts := agent.Logged(t, "session/prompt")
 		if len(prompts) != 2 || prompts[0].Text != message || prompts[1].Text != api.ResumeInput || prompts[1].Session != prompts[0].Session {
 			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("while a call waited for the owner", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}}}},
+			{Steps: []acorntest.AgentStep{{Say: "接着做完了"}}},
+		}})
+		waitPendingAction(t, k, cut.ID)
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		waitNewRun(t, k, thread, cut.ID)
+		prompts := agent.Logged(t, "session/prompt")
+		if len(prompts) != 2 || !strings.Contains(prompts[1].Text, "the owner refused none of them") {
+			t.Fatalf("the agent is not told the owner never refused the declined call: %+v", prompts)
 		}
 	})
 }
