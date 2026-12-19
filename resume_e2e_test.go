@@ -206,3 +206,92 @@ func TestARunWaitingForApprovalIsNotContinued(t *testing.T) {
 		t.Fatalf("thread runs = %+v, %v", runs, err)
 	}
 }
+
+// An agent's thread the app cut off goes on in the agent's session, which
+// holds only what the agent got. A turn cut off before its message reached
+// the agent is continued with that message, and so are the runs that
+// continue it while they are cut off the same way; a turn cut off once the
+// agent had its message leaves the request to the session, so the agent is
+// not asked to do it again.
+func TestACutAgentTurnIsContinuedWithWhatTheAgentNeverGot(t *testing.T) {
+	const message = "把 notes.txt 写好"
+	ctx := context.Background()
+	start := func(t *testing.T, script acorntest.AgentScript) (*acorntest.Agent, *config.Config, *Kernel, string, *api.Run) {
+		agent := acorntest.NewAgent(t, script)
+		cfg := serveModel(t, acorntest.NewModel(), agent.Config("fake"))
+		k := openKernel(t, cfg, core.ApprovalRules{})
+		thread, err := k.Services().Threads.CreateThread(ctx, "agent", t.TempDir(), "fake")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent, cfg, k, thread.ID, sendOwner(t, k, thread.ID, message)
+	}
+	stalled := func(t *testing.T, agent *acorntest.Agent, n int) {
+		waitFor(t, "the agent to stall", func() bool { return len(agent.Logged(t, "stall")) == n })
+	}
+
+	t.Run("before the agent got the message", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{StallOpens: 1, Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Say: "写好了"}}},
+		}})
+		stalled(t, agent, 1)
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		want := api.ResumeUnsentInput + message
+		if resumed.Input != want {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 1 || prompts[0].Text != want {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("the run that continues it is cut off the same way", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{StallOpens: 2, Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{Say: "写好了"}}},
+		}})
+		stalled(t, agent, 1)
+		closeKernel(t, k)
+		k = reopen(t, cfg, core.ApprovalRules{})
+		stalled(t, agent, 2)
+		first, err := k.store.LoadLatestRunForSession(ctx, thread)
+		if err != nil || first.RunID == cut.ID {
+			t.Fatalf("the first continuing run = %+v, %v", first, err)
+		}
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		second := waitNewRun(t, k, thread, first.RunID)
+		want := api.ResumeUnsentInput + message
+		if first.Input != want || second.Input != want {
+			t.Fatalf("the continuing runs' inputs:\n%s\n%s", first.Input, second.Input)
+		}
+		if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 1 || prompts[0].Text != want {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+
+	t.Run("after the agent got the message", func(t *testing.T) {
+		agent, cfg, k, thread, cut := start(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
+			{Steps: []acorntest.AgentStep{{WaitCancel: true}}},
+			{Steps: []acorntest.AgentStep{{Say: "接着做完了"}}},
+		}})
+		waitFor(t, "the agent to get the message", func() bool { return len(agent.Logged(t, "session/prompt")) == 1 })
+		closeKernel(t, k)
+
+		k = reopen(t, cfg, core.ApprovalRules{})
+		defer closeKernel(t, k)
+		resumed := waitNewRun(t, k, thread, cut.ID)
+		if resumed.Input != api.ResumeInput {
+			t.Fatalf("the continuing run's input:\n%s", resumed.Input)
+		}
+		prompts := agent.Logged(t, "session/prompt")
+		if len(prompts) != 2 || prompts[0].Text != message || prompts[1].Text != api.ResumeInput || prompts[1].Session != prompts[0].Session {
+			t.Fatalf("prompts = %+v", prompts)
+		}
+	})
+}

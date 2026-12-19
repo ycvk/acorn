@@ -105,15 +105,22 @@ const (
 	AgentRefused
 )
 
-// AgentTurnHooks are how a turn reports while it goes. Emit, Plan and
-// SessionOpened record; their errors end the turn. Ask waits for the owner's
-// answer, or for ctx to end.
+// AgentTurnHooks are how a turn reports while it goes. Emit, Plan,
+// SessionOpened and Prompting record; their errors end the turn. Prompting
+// is called just before the turn sends its input to the agent's session.
+// Ask waits for the owner's answer, or for ctx to end.
 type AgentTurnHooks struct {
 	Emit          func(StreamItem) error
 	Plan          func(PlanUpdate) error
 	SessionOpened func(agentSession string) error
+	Prompting     func() error
 	Ask           func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
 }
+
+// EventAgentPrompted is recorded on a run of an agent's thread as the run
+// sends its input to the agent's session; a run without it never reached
+// the agent.
+const EventAgentPrompted = "agent.prompted"
 
 // AgentRunner runs a thread's turn through the thread's agent and returns
 // when the turn ends. A turn ctx cancels returns the cause ctx was cancelled

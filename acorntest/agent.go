@@ -32,6 +32,11 @@ type AgentScript struct {
 	NoMCPHTTP bool `json:"no_mcp_http,omitempty"`
 	// NeedsLogin answers every session request that the agent needs a login.
 	NeedsLogin bool `json:"needs_login,omitempty"`
+	// StallOpens is how many of the requests that open or reattach a
+	// session, the first across the agent's processes, never answer, the
+	// way an agent that is slow to start does: each is logged as stall with
+	// its method and hangs until the agent's input closes.
+	StallOpens int `json:"stall_opens,omitempty"`
 	// Env names variables the agent logs, when it starts, whether it has.
 	Env []string `json:"env,omitempty"`
 	// Models and Modes are the values of the model and the permission mode
@@ -126,11 +131,12 @@ type AgentMCPCall struct {
 type AgentLogEntry struct {
 	// Method is initialize, session/new, session/resume, session/load,
 	// session/options, session/set_config_option, session/set_mode,
-	// session/prompt, session/cancel, permission or env.
+	// session/prompt, session/cancel, permission, env or stall.
 	Method  string `json:"method"`
 	Session string `json:"session,omitempty"`
 	// Text is the prompt, the option set as id=value, the mode set, the
-	// chosen permission option or cancelled, or the variable's name.
+	// chosen permission option or cancelled, the variable's name, or the
+	// method of the request that stalls.
 	Text string `json:"text,omitempty"`
 	// Cwd is where the process runs, for initialize, or the session's
 	// directory.
@@ -291,6 +297,9 @@ func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (
 	if a.script.NeedsLogin {
 		return sdk.NewSessionResponse{}, sdk.NewAuthRequired(nil)
 	}
+	if err := a.stall("session/new"); err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
 	names := a.recordMCPServers(p.McpServers)
 	id := sdk.SessionId(fmt.Sprintf("fake_%d", time.Now().UnixNano()))
 	if err := a.saveSession(id, nil); err != nil {
@@ -354,11 +363,45 @@ func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, se
 	if a.script.NeedsLogin {
 		return sdk.NewAuthRequired(nil)
 	}
+	if err := a.stall(method); err != nil {
+		return err
+	}
 	if _, err := a.sessionPrompts(id); err != nil {
 		return err
 	}
 	names := a.recordMCPServers(servers)
 	return a.log(AgentLogEntry{Method: method, Session: string(id), Cwd: cwd, MCPServers: names})
+}
+
+// stall hangs the request of method until the agent's input closes while
+// fewer than StallOpens requests stalled before it, and returns nil
+// otherwise.
+func (a *scriptedAgent) stall(method string) error {
+	stalls, err := a.countStall()
+	if err != nil || !stalls {
+		return err
+	}
+	if err := a.log(AgentLogEntry{Method: "stall", Text: method}); err != nil {
+		return err
+	}
+	<-a.conn.Done()
+	return fmt.Errorf("%s stalled until the input closed", method)
+}
+
+// countStall reports whether the next request that opens a session stalls,
+// and counts it when it does.
+func (a *scriptedAgent) countStall() (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path := filepath.Join(a.dir, "stalls")
+	counted, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if len(counted) >= a.script.StallOpens {
+		return false, nil
+	}
+	return true, os.WriteFile(path, append(counted, '.'), 0o600)
 }
 
 func (a *scriptedAgent) recordMCPServers(servers []sdk.McpServer) []string {

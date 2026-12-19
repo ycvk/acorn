@@ -201,6 +201,9 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	}
 
 	client.opened(id)
+	if err := hooks.Prompting(); err != nil {
+		return err
+	}
 	// The prompt goes on when ctx ends: RunTurn asks the agent to cancel, and
 	// the agent ends the prompt as cancelled.
 	resp, err := conn.Prompt(context.WithoutCancel(ctx), sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(turn.Input)}})

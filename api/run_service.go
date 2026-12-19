@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,17 +209,21 @@ func (s *RunService) StartQueuedRuns(ctx context.Context) error {
 }
 
 // ResumeWake is what wakes a run that continues one the app cut off as it
-// quit, and ResumeInput its input, which starts with core.ResumeMark.
+// quit. Its input starts with core.ResumeMark: ResumeInput, which leaves the
+// request to the conversation, or ResumeUnsentInput followed by the input of
+// an agent's turn that never reached the agent.
 const (
 	ResumeWake  = "resume after the app quit"
 	ResumeInput = core.ResumeMark + " The app quit while your previous run in this conversation was still working, and that run stopped halfway. " +
 		"First find out what it left half done, such as files it was changing and the commands and jobs that were cut off (job lists them), then carry on with the owner's request from the conversation."
+	ResumeUnsentInput = core.ResumeMark + " The app quit before your previous turn in this conversation reached you, so you never got its message. Here it is; carry it out.\n\n"
 )
 
 // ResumeCutRuns starts a run in every thread whose newest run Acorn cut off
 // as it quit, run once as Acorn starts: when core.ResumesCutRun resumes it and
 // no owner message waits for the thread. Runs a schedule started are left to
-// the schedule, and sub-runs end with the run that delegated them.
+// the schedule, and sub-runs end with the run that delegated them. The run's
+// input is resumeInput's.
 func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 	threads, err := s.store.ThreadsEndedBy(ctx, []string{core.AbandonedRunError, core.ErrShuttingDown.Error()})
 	if err != nil {
@@ -242,11 +247,47 @@ func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 		if !core.ResumesCutRun(runs) {
 			continue
 		}
-		if _, err := s.CreateScheduledRun(ctx, threadID, ResumeInput, ScheduledRun{Reason: ResumeWake}); err != nil {
+		input, err := s.resumeInput(ctx, threadID, runs[0])
+		if err != nil {
+			errs = append(errs, fmt.Errorf("resume thread %s: %w", threadID, err))
+			continue
+		}
+		if _, err := s.CreateScheduledRun(ctx, threadID, input, ScheduledRun{Reason: ResumeWake}); err != nil {
 			errs = append(errs, fmt.Errorf("resume thread %s: %w", threadID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// resumeInput is the input of the run that continues cut, the newest run of
+// threadID. The conversation holds cut's request, so the run is told to find
+// it there, except in an agent's thread whose agent never got cut's input:
+// the agent's session holds only what it got, so the run sends that input,
+// as it is when cut continued earlier work and after ResumeUnsentInput when
+// it was the owner's.
+func (s *RunService) resumeInput(ctx context.Context, threadID string, cut core.StartedRun) (string, error) {
+	thread, err := s.store.LoadSession(ctx, threadID)
+	if err != nil {
+		return "", err
+	}
+	if thread.Agent == "" {
+		return ResumeInput, nil
+	}
+	events, err := s.store.LoadEvents(ctx, cut.RunID)
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(events, func(event core.EventRecord) bool { return event.Kind == core.EventAgentPrompted }) {
+		return ResumeInput, nil
+	}
+	run, err := s.store.LoadRun(ctx, cut.RunID)
+	if err != nil {
+		return "", err
+	}
+	if cut.Role == core.MessageRoleWake {
+		return run.Input, nil
+	}
+	return ResumeUnsentInput + run.Input, nil
 }
 
 // ScheduledRun is a run Acorn starts itself: what woke it, the sources its

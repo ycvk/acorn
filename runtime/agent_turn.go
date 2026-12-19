@@ -48,6 +48,12 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		SessionOpened: func(agentSession string) error {
 			return e.store.SetSessionAgentSession(ctx, thread.SessionID, agentSession)
 		},
+		Prompting: func() error {
+			if _, err := e.store.AppendEvent(ctx, runID, core.EventAgentPrompted, map[string]any{}); err != nil {
+				return fmt.Errorf("append %s event: %w", core.EventAgentPrompted, err)
+			}
+			return nil
+		},
 		// The wait ends with the request, or with the run when it is stopped
 		// while the agent waits.
 		Ask: func(askCtx context.Context, permission core.AgentPermission) (core.AgentAnswer, error) {
