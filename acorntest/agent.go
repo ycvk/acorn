@@ -32,6 +32,31 @@ type AgentScript struct {
 	NoMCPHTTP bool `json:"no_mcp_http,omitempty"`
 	// NeedsLogin answers every session request that the agent needs a login.
 	NeedsLogin bool `json:"needs_login,omitempty"`
+	// FailOpen answers every request that opens or reattaches a session
+	// with an internal error carrying it as its data's details, the way
+	// claude-agent-acp reports a Claude Code that exits.
+	FailOpen string `json:"fail_open,omitempty"`
+	// Stderr are lines the agent writes to standard error as it starts.
+	Stderr []string `json:"stderr,omitempty"`
+	// StallOpens is how many of the requests that open or reattach a
+	// session, the first across the agent's processes, never answer, the
+	// way an agent that is slow to start does: each is logged as stall with
+	// its method and hangs until the agent's input closes.
+	StallOpens int `json:"stall_opens,omitempty"`
+	// StallSettle is how many of the requests that set a session's model or
+	// mode, the first across the agent's processes, never answer: each is
+	// logged as stall with its method and hangs until the agent's input
+	// closes.
+	StallSettle int `json:"stall_settle,omitempty"`
+	// StallPrompts is how many of the first session/prompt requests across
+	// the agent's processes hold before producing any turn output until
+	// cancelled.
+	StallPrompts int `json:"stall_prompts,omitempty"`
+	// PersistOnActivity leaves a new session in memory until its first turn
+	// produces activity or finishes, the way claude-agent-acp does: a later
+	// process asked to resume or load an unwritten session answers with
+	// -32002 Resource not found.
+	PersistOnActivity bool `json:"persist_on_activity,omitempty"`
 	// Env names variables the agent logs, when it starts, whether it has.
 	Env []string `json:"env,omitempty"`
 	// Models and Modes are the values of the model and the permission mode
@@ -103,7 +128,32 @@ type AgentTool struct {
 	// Late reports the call first with only its name, then its kind and
 	// title in an update, the way Grok does.
 	Late bool `json:"late,omitempty"`
+	// HoldUntilCancel keeps the call in progress until the turn is
+	// cancelled; the call then fails with what Claude Code reports for a call
+	// cut short, and the turn stops as cancelled.
+	HoldUntilCancel bool `json:"hold_until_cancel,omitempty"`
+	// ClaudeCode is the _meta.claudeCode the permission request carries.
+	ClaudeCode *AgentClaudeCode `json:"claude_code,omitempty"`
 }
+
+// AgentClaudeCode is what Claude Code's ACP adapter tells of a call it asks
+// permission for in _meta.claudeCode: the tool's name, mcp__<server>__<tool>
+// for an MCP tool, and the MCP server serving it with where the server came
+// from, dynamic for one the client mounted.
+type AgentClaudeCode struct {
+	ToolName  string                `json:"toolName"`
+	MCPServer *AgentClaudeMCPServer `json:"mcpServer,omitempty"`
+}
+
+// AgentClaudeMCPServer is the MCP server of an AgentClaudeCode call.
+type AgentClaudeMCPServer struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// claudeCodeRefusal is what Claude Code reports for a call cut short as its
+// turn is cancelled.
+const claudeCodeRefusal = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
 
 // AgentMCPCall exercises a mounted HTTP MCP server from inside the scripted
 // agent process.
@@ -126,11 +176,12 @@ type AgentMCPCall struct {
 type AgentLogEntry struct {
 	// Method is initialize, session/new, session/resume, session/load,
 	// session/options, session/set_config_option, session/set_mode,
-	// session/prompt, session/cancel, permission or env.
+	// session/prompt, session/cancel, permission, env or stall.
 	Method  string `json:"method"`
 	Session string `json:"session,omitempty"`
 	// Text is the prompt, the option set as id=value, the mode set, the
-	// chosen permission option or cancelled, or the variable's name.
+	// chosen permission option or cancelled, the variable's name, or the
+	// method of the request that stalls.
 	Text string `json:"text,omitempty"`
 	// Cwd is where the process runs, for initialize, or the session's
 	// directory.
@@ -253,6 +304,8 @@ type scriptedAgent struct {
 	servers map[string]sdk.McpServerHttpInline
 	// current holds the session's value of each config option, by id.
 	current map[string]string
+	// live holds new sessions not yet persisted to disk under PersistOnActivity.
+	live map[sdk.SessionId]bool
 }
 
 var (
@@ -267,6 +320,9 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 	}
 	if err := a.log(AgentLogEntry{Method: "initialize", Cwd: wd}); err != nil {
 		return sdk.InitializeResponse{}, err
+	}
+	for _, line := range a.script.Stderr {
+		fmt.Fprintln(os.Stderr, line)
 	}
 	for _, name := range a.script.Env {
 		_, present := os.LookupEnv(name)
@@ -291,9 +347,22 @@ func (a *scriptedAgent) NewSession(_ context.Context, p sdk.NewSessionRequest) (
 	if a.script.NeedsLogin {
 		return sdk.NewSessionResponse{}, sdk.NewAuthRequired(nil)
 	}
+	if a.script.FailOpen != "" {
+		return sdk.NewSessionResponse{}, sdk.NewInternalError(map[string]any{"details": a.script.FailOpen})
+	}
+	if err := a.stall("session/new"); err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
 	names := a.recordMCPServers(p.McpServers)
 	id := sdk.SessionId(fmt.Sprintf("fake_%d", time.Now().UnixNano()))
-	if err := a.saveSession(id, nil); err != nil {
+	if a.script.PersistOnActivity {
+		a.mu.Lock()
+		if a.live == nil {
+			a.live = map[sdk.SessionId]bool{}
+		}
+		a.live[id] = true
+		a.mu.Unlock()
+	} else if err := a.saveSession(id, nil); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
 	options, modes := a.open()
@@ -354,11 +423,59 @@ func (a *scriptedAgent) reattach(method string, id sdk.SessionId, cwd string, se
 	if a.script.NeedsLogin {
 		return sdk.NewAuthRequired(nil)
 	}
+	if a.script.FailOpen != "" {
+		return sdk.NewInternalError(map[string]any{"details": a.script.FailOpen})
+	}
+	if err := a.stall(method); err != nil {
+		return err
+	}
 	if _, err := a.sessionPrompts(id); err != nil {
 		return err
 	}
 	names := a.recordMCPServers(servers)
 	return a.log(AgentLogEntry{Method: method, Session: string(id), Cwd: cwd, MCPServers: names})
+}
+
+// stall hangs the request of method until the agent's input closes while
+// fewer than limit requests stalled under counter before it, and returns
+// nil otherwise.
+func (a *scriptedAgent) stall(method string) error {
+	return a.stallCounter("stalls", a.script.StallOpens, method)
+}
+
+func (a *scriptedAgent) stallSettle(method string) error {
+	return a.stallCounter("stalls-settle", a.script.StallSettle, method)
+}
+
+func (a *scriptedAgent) stallCounter(counter string, limit int, method string) error {
+	stalls, err := a.countStall(counter, limit)
+	if err != nil || !stalls {
+		return err
+	}
+	if err := a.log(AgentLogEntry{Method: "stall", Text: method}); err != nil {
+		return err
+	}
+	<-a.conn.Done()
+	return fmt.Errorf("%s stalled until the input closed", method)
+}
+
+// countStall reports whether the next request stalls under counter, and
+// counts it when it does.
+func (a *scriptedAgent) countStall(counter string, limit int) (bool, error) {
+	if limit <= 0 {
+		return false, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path := filepath.Join(a.dir, counter)
+	counted, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if len(counted) >= limit {
+		return false, nil
+	}
+	return true, os.WriteFile(path, append(counted, '.'), 0o600)
 }
 
 func (a *scriptedAgent) recordMCPServers(servers []sdk.McpServer) []string {
@@ -387,15 +504,38 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		return sdk.PromptResponse{}, err
 	}
 	prompts, err := a.sessionPrompts(p.SessionId)
+	deferredSave := false
 	if err != nil {
+		a.mu.Lock()
+		isLive := a.live[p.SessionId]
+		a.mu.Unlock()
+		if !isLive {
+			return sdk.PromptResponse{}, err
+		}
+		prompts = nil
+		deferredSave = true
+	}
+	if stalledPrompt, err := a.countStall("stalls-prompt", a.script.StallPrompts); err != nil {
 		return sdk.PromptResponse{}, err
+	} else if stalledPrompt {
+		<-ctx.Done()
+		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
 	}
 	if len(prompts) >= len(a.script.Turns) {
 		return sdk.PromptResponse{}, sdk.NewInternalError(map[string]any{"error": fmt.Sprintf("no scripted turn %d", len(prompts)+1)})
 	}
 	turn := a.script.Turns[len(prompts)]
-	if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
-		return sdk.PromptResponse{}, err
+	persist := func() error {
+		if !deferredSave {
+			return nil
+		}
+		deferredSave = false
+		return a.saveSession(p.SessionId, append(prompts, text.String()))
+	}
+	if !deferredSave {
+		if err := a.saveSession(p.SessionId, append(prompts, text.String())); err != nil {
+			return sdk.PromptResponse{}, err
+		}
 	}
 	play := &turnPlayer{agent: a, session: p.SessionId, prompt: text.String()}
 	noise := []sdk.SessionUpdate{
@@ -409,6 +549,11 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		}
 	}
 	for _, step := range turn.Steps {
+		if !step.WaitCancel && !step.Exit {
+			if err := persist(); err != nil {
+				return sdk.PromptResponse{}, err
+			}
+		}
 		stop, err := play.step(ctx, step)
 		if err != nil {
 			return sdk.PromptResponse{}, err
@@ -416,6 +561,9 @@ func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.Pr
 		if stop != "" {
 			return sdk.PromptResponse{StopReason: stop}, nil
 		}
+	}
+	if err := persist(); err != nil {
+		return sdk.PromptResponse{}, err
 	}
 	if turn.StopReason != "" {
 		return sdk.PromptResponse{StopReason: sdk.StopReason(turn.StopReason)}, nil
@@ -541,6 +689,9 @@ func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, p sdk.SetSessi
 	if a.script.ModesOnly || p.ValueId == nil {
 		return sdk.SetSessionConfigOptionResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetConfigOption)
 	}
+	if err := a.stallSettle("session/set_config_option"); err != nil {
+		return sdk.SetSessionConfigOptionResponse{}, err
+	}
 	id, value := string(p.ValueId.ConfigId), string(p.ValueId.Value)
 	if err := a.choose(id, value); err != nil {
 		return sdk.SetSessionConfigOptionResponse{}, err
@@ -554,6 +705,9 @@ func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, p sdk.SetSessi
 func (a *scriptedAgent) SetSessionMode(_ context.Context, p sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
 	if len(a.script.Modes) == 0 {
 		return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+	}
+	if err := a.stallSettle("session/set_mode"); err != nil {
+		return sdk.SetSessionModeResponse{}, err
 	}
 	if err := a.choose("mode", string(p.ModeId)); err != nil {
 		return sdk.SetSessionModeResponse{}, err
@@ -662,6 +816,13 @@ func (p *turnPlayer) tool(ctx context.Context, tool AgentTool) (sdk.StopReason, 
 	if err := p.send(ctx, sdk.UpdateToolCall(id, sdk.WithUpdateStatus(sdk.ToolCallStatusInProgress))); err != nil {
 		return "", err
 	}
+	if tool.HoldUntilCancel {
+		<-ctx.Done()
+		return sdk.StopReasonCancelled, p.send(context.WithoutCancel(ctx), sdk.UpdateToolCall(id,
+			sdk.WithUpdateStatus(sdk.ToolCallStatusFailed),
+			sdk.WithUpdateContent([]sdk.ToolCallContent{sdk.ToolContent(sdk.TextBlock(claudeCodeRefusal))}),
+		))
+	}
 	if tool.Write != "" {
 		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
 			return "", err
@@ -700,6 +861,13 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		Title:      sdk.PatchSet(tool.Title),
 		Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
 		RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
+	}
+	if tool.ClaudeCode != nil {
+		meta, err := sdk.NewMeta(map[string]any{"claudeCode": tool.ClaudeCode})
+		if err != nil {
+			return "", err
+		}
+		call.Meta = sdk.PatchSet(meta)
 	}
 	if tool.Write != "" {
 		// Like the agents that show an edit they ask about, the request

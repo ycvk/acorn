@@ -1,7 +1,9 @@
 package acp
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +65,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	if err != nil {
 		return err
 	}
-	client := newTurnClient(turn.RunID, hooks)
+	client := newTurnClient(turn, hooks)
 	conn := sdk.NewClientSideConnection(client, proc.stdin, proc.stdout)
 	result := make(chan error, 1)
 	go func() { result <- session(ctx, conn, client, agent.Name, turn, servers, hooks) }()
@@ -93,6 +95,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 // past the grace. It returns how the turn ended, and err when the agent
 // cannot be killed.
 func stop(ctx context.Context, conn *sdk.ClientSideConnection, client *turnClient, proc *process, result <-chan error) (turnErr, err error) {
+	client.cut(context.Cause(ctx))
 	if id := client.sessionID(); id != "" {
 		if err := conn.Cancel(context.WithoutCancel(ctx), sdk.CancelNotification{SessionId: id}); err != nil {
 			if err := proc.kill(); err != nil {
@@ -167,17 +170,15 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 		return fmt.Errorf("%w: agent %s", core.ErrAgentMCPNotSupported, name)
 	}
 	id := sdk.SessionId(turn.AgentSession)
+	isNew := id == ""
 	var offer choices
 	switch {
-	case id == "":
+	case isNew:
 		created, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: turn.WorkDir, McpServers: servers})
 		if err != nil {
 			return explainRequest(name, "session/new", err)
 		}
 		id = created.SessionId
-		if err := hooks.SessionOpened(string(id)); err != nil {
-			return err
-		}
 		offer = offered(created.ConfigOptions, created.Modes)
 	case info.AgentCapabilities.SessionCapabilities.Resume != nil:
 		resumed, err := conn.ResumeSession(ctx, sdk.ResumeSessionRequest{SessionId: id, Cwd: turn.WorkDir, McpServers: servers})
@@ -199,8 +200,16 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	if err := settle(ctx, conn, name, id, turn.Settings, offer); err != nil {
 		return err
 	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 
-	client.opened(id)
+	client.opened(id, isNew)
+	if !isNew {
+		if err := hooks.Prompting(); err != nil {
+			return err
+		}
+	}
 	// The prompt goes on when ctx ends: RunTurn asks the agent to cancel, and
 	// the agent ends the prompt as cancelled.
 	resp, err := conn.Prompt(context.WithoutCancel(ctx), sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(turn.Input)}})
@@ -209,6 +218,9 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	}
 	switch resp.StopReason {
 	case sdk.StopReasonEndTurn:
+		if err := client.confirmNew(); err != nil {
+			return err
+		}
 		return nil
 	case sdk.StopReasonCancelled:
 		if cause := context.Cause(ctx); cause != nil {
@@ -233,14 +245,50 @@ func initialize(ctx context.Context, conn *sdk.ClientSideConnection, name string
 	return info, nil
 }
 
-// explainRequest names the request an agent failed and says what to do when
-// the agent needs its owner to sign in.
+// explainRequest names the request an agent failed and why, in the words of
+// the agent's error, and says what to do when the agent needs its owner to
+// sign in.
 func explainRequest(name, method string, err error) error {
 	var reqErr *sdk.RequestError
-	if errors.As(err, &reqErr) && reqErr.Code == sdk.NewAuthRequired(nil).Code {
+	if !errors.As(err, &reqErr) {
+		return fmt.Errorf("agent %s failed %s: %w", name, method, err)
+	}
+	if reqErr.Code == sdk.NewAuthRequired(nil).Code {
 		return fmt.Errorf("agent %s needs a login: run its command line in a terminal and sign in, then send the message again", name)
 	}
-	return fmt.Errorf("agent %s failed %s: %w", name, method, err)
+	reason := requestReason(reqErr)
+	// A reason over several lines, as a program's standard error that
+	// claude-agent-acp hands on, ends with what went wrong; the whole of it
+	// follows below.
+	if lines := strings.Split(reason, "\n"); len(lines) > 1 {
+		return fmt.Errorf("agent %s failed %s: %s\n\n%s", name, method, strings.TrimSpace(lines[len(lines)-1]), reason)
+	}
+	return fmt.Errorf("agent %s failed %s: %s", name, method, reason)
+}
+
+// requestReason is what an agent's error says happened: its data when that
+// is text, the details, message or error text its data carries, as
+// claude-agent-acp puts the reason in details, else its message with any
+// other data after it.
+func requestReason(e *sdk.RequestError) string {
+	var text string
+	if json.Unmarshal(e.Data, &text) == nil && strings.TrimSpace(text) != "" {
+		return strings.TrimSpace(text)
+	}
+	var data struct {
+		Details string `json:"details"`
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(e.Data, &data) == nil {
+		if reason := cmp.Or(strings.TrimSpace(data.Details), strings.TrimSpace(data.Message), strings.TrimSpace(data.Error)); reason != "" {
+			return reason
+		}
+	}
+	if len(e.Data) == 0 || string(e.Data) == "null" {
+		return e.Message
+	}
+	return e.Message + ": " + string(e.Data)
 }
 
 // process is one turn's agent process, in a process group of its own so
@@ -304,7 +352,8 @@ func (p *process) close() error {
 }
 
 // explain adds to a failed turn how the agent's process ended and the last
-// of what it wrote to standard error.
+// of what it wrote to standard error, after a blank line, so the failure's
+// first line is why the turn failed.
 func (p *process) explain(turnErr, exitErr error) error {
 	var notes []string
 	if exitErr != nil {
@@ -316,7 +365,7 @@ func (p *process) explain(turnErr, exitErr error) error {
 	if len(notes) == 0 {
 		return turnErr
 	}
-	return fmt.Errorf("%w; %s", turnErr, strings.Join(notes, "; "))
+	return fmt.Errorf("%w\n\n%s", turnErr, strings.Join(notes, "\n"))
 }
 
 // tailBuffer keeps the last limit bytes written to it.

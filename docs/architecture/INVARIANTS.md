@@ -41,9 +41,11 @@
   - `runtime/events_test.go`
   - `api/tool_steps_test.go`
   - `store/store_thread_steps_test.go`
-- **消息列表带上每个 run 做过的事**：assistant 消息除步骤、计划、子任务与发出的文件外，带 owner 在这个 run 里的决定（批准或拒绝的工具、问题与选中的选项或写下的回答、MCP 请求，取自 `*.pending` 与 `*.decided` 事件，还在等的不列）和 run 失败的原因 `RunError`。没有存下回复的 run（失败、被停止或还在进行）只要有其中任一项，就在它最后一条输入之后有一条没有正文的 assistant 消息，id 取 run id。owner 停止的 run 以 `core.ErrRunStopped` 为原因取消，这个原因就是它记下的失败，线程的状态是 `stopped`。
+- **消息列表带上每个 run 做过的事**：assistant 消息除步骤、计划、子任务与发出的文件外，带 owner 在这个 run 里的决定（批准或拒绝的工具、问题与选中的选项或写下的回答、MCP 请求，取自 `*.pending` 与 `*.decided` 事件，还在等的不列；run 不再等待、owner 没有回答而由 Acorn 拒绝的，`*.decided` 记 `core.PendingActionUnanswered`，决定标为 `Unanswered`）和 run 失败的原因 `RunError`。没有存下回复的 run（失败、被停止或还在进行）只要有其中任一项，就在它最后一条输入之后有一条没有正文的 assistant 消息，id 取 run id。owner 停止的 run 以 `core.ErrRunStopped` 为原因取消，这个原因就是它记下的失败，线程的状态是 `stopped`。
   - `api/tool_steps_test.go`
   - `runtime/run_control_test.go`
+  - `agent_e2e_test.go`
+  - `store/store_run_process_test.go`
 - **回复先落库再报完成**：run 成功或失败结束时，Executor 先写 run output 和对应的 assistant 消息，再在同一事务里记下 `run.completed`/`run.failed` 与结束状态；写入失败让 run 返回错误。界面在收到完成事件或看到结束状态后重新加载线程，一定能读到回复。
   - `store/store_runs_test.go`
 - **run 进行中 owner 发的话交给这个 run**：`RunService.SendMessage` 在同一事务里判断对话：有 run 在运行或等待审批时，消息存进 `queued_messages`，返回这个 run 与排队的消息；否则在队列里剩下的消息之后写下这条消息并建 run，返回这个新 run。排队的消息不是对话消息，也不是记忆来源。interjection middleware 在 run 每次调用模型前把队列里的文字消息按发送顺序写进对话、绑定到这个 run（取 run 的 turn）并追加到 agent state 与 run 的历史，每条记一个 `run.input` 事件；带文件的消息与它之后的留到下一个 run。run 结束时，若对话里没有别的 run 在运行或等待审批，同一事务把剩下的消息写在回复之后、建下一个 run 并把它写进终止事件的 `next_run_id`，随后执行它。终止前没能接手的路径（setup 失败、Acorn 停止）留下的消息由 `Kernel.ContinueRuns` 起 run，owner 的下一条消息也会先带上它们。每条消息带界面给的 `client_id`，同一事务记下它与消息（以及对话还没有标题时的标题）；同一对话里以同一 `client_id` 再发时不再写入，回答第一次发送的去向（`Repeat`）：消息已进对话时是它所属的 run，还在排队时是它等的 run，排队而对话里没有 run 在跑时在它上面起 run。队列与这些记录随对话删除。
@@ -70,7 +72,7 @@
 - **进程知道自己还有没有 run 要收尾**：`Kernel.Busy` 在本进程执行或续跑的 run 直到它的 `AfterRun` 返回之前为真，在 `run_processes` 记着由本进程执行、仍在 running 的 run（包括本进程建好还没开始执行的，如结束的 run 起的下一轮）存在时也为真；先看执行计数再查库，所以 run 结束、`AfterRun` 返回和下一轮开始之间没有空档。产品据此在关闭前等本进程的 run 收尾。
   - `busy_e2e_test.go`
   - `store/store_run_process_test.go`
-- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
+- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途、它当时的调用由程序停下或拒绝而 owner 没有拒绝过其中任何一个，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。agent 的会话里只有 agent 收到过的输入，所以 agent 线程里被切断的 run 没有 `agent.prompted` 事件（输入没送到 agent，或送进了 agent 还没回应、没写下的新会话）时，续跑把它的输入再发一次：它是 owner 的消息时，输入是 `api.ResumeUnsentInput` 接上原输入；它本身是续跑时，原样沿用它的输入。送到过的照常只说接着做，请求留在 agent 的会话里，agent 不会被要求再做一遍。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
   - `core/resume_test.go`
   - `store/store_resume_test.go`
   - `resume_e2e_test.go`
@@ -220,13 +222,15 @@
   - `store/store_sessions_test.go`
 - **agent 线程的 run 与内核运行时的 run 是同一种记录**：`runtime.Executor` 为两种线程建 run、绑定消息、发 `run.started`、记输出与回复、结束 run 并接着起排队的下一轮；agent 的一轮交给 `core.AgentRunner`。agent 的回复分段：每段流式写成同一 message id 的 `assistant.delta`，遇到工具调用或一轮结束时收成 `assistant_message`，run 的输出是最后一段；思考写进 delta 的 reasoning。工具调用离开 pending、被问到权限或结束时成为步骤：工具名是 ACP 的工具种类（没给时为 `other`），参数是 `rawInput`，摘要是 agent 给的标题，输出取内容里的文字与差异、没有时取 `rawOutput`；一轮结束时还开着的步骤记为失败。agent 的计划成为 `plan.updated`。agent 不调用模型 API，配置里没有启用的 provider 时它的线程照常执行，内核运行时的 run 在建 run 之前以 `core.ErrExecutionNotReady` 失败。发给 agent 线程的消息不能带文件。
   - `agent_e2e_test.go`
-- **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。第一轮 `session/new`，之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。打开或接回会话之后、发送输入之前，按产品给的设置设好会话的模型与权限模式。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败，错误写明原因与 agent 标准错误的末尾。
+- **每一轮一个 agent 进程**：每一轮在线程的工作目录里以 owner 的账户启动配置的命令，进程组独立，环境与 `local.Host` 执行命令时相同（没有配置里密钥字段引用的变量）；说 ACP 版本 1，不声明代为读写文件与终端的能力，不调用登录方法。线程还没有记下的会话时 `session/new`，有了之后 agent 声明了 `session/resume` 就用它，否则 `session/load` 并丢掉载回时重放的内容，两者都没有时 run 失败。打开或接回会话之后、发送输入之前，按产品给的设置设好会话的模型与权限模式；接回已有会话时在发送输入之前记下 `agent.prompted`（不给界面看），新建会话时等到 agent 产出实质回应（正文、思考、工具调用、计划、权限请求）或以 `end_turn` 正常结束才持久化 `agent_session` 并记下 `agent.prompted`，避免在设选项期间或会话尚未落盘前被切断留下无法接回的空会话 ID。这一轮结束后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录、进程起不来或中途退出、以 `end_turn` 以外的理由结束时 run 失败：错误的第一行写明原因，agent 以错误回应时用回应的说明文字（数据是文字时取它，否则取数据里的 `details`、`message` 或 `error`，都没有时是回应的 message 接上数据），不写原样的 JSON；说明文字有多行时（如 claude-agent-acp 转来的 Claude Code 标准错误），第一行取它的最后一行，完整的说明空一行后跟在下面；再空一行之后是进程如何退出与 agent 标准错误的末尾。
   - `agent_e2e_test.go`
+  - `resume_e2e_test.go`
   - `acp/probe_test.go`
-- **agent 的权限请求成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数、agent 给的标题与请求里的文件差异，差异由 `PendingActionDetail.Diffs` 给出），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。agent 没有问的操作不经审批规则、审查与推送审批。
+- **agent 的权限请求先经产品的策略，其余成为待办，内核的规则不参与**：agent 发来的 `session/request_permission` 先交给产品经 `acorn.Hooks.AgentPermissions`（`core.AgentPermissionPolicy`）给的策略；策略放行的调用不建待办，直接回答允许类选项，并在 run 上记下 `agent.permission_allowed`（调用 id、工具种类、标题与 MCP 服务器和工具，不给界面看）；没有策略或策略不放行时成为本 run 的 `tool_approval` 待办（载荷带工具种类、参数、agent 给的标题与请求里的文件差异，差异由 `PendingActionDetail.Diffs` 给出），run 保持 running，在进程里等 owner 决定；批准回答第一个允许类选项（优先 `allow_once`），拒绝回答第一个拒绝类选项（优先 `reject_once`），没有对应选项时回答 cancelled。策略看到的 `AgentPermission.MCP` 只在 agent 证明这次调用去往本轮挂载的 MCP 服务器上的工具时给出服务器名与工具名：Claude Code 的适配器在请求的 `_meta.claudeCode` 里给出 `mcp__<server>__<tool>` 形式的工具名与服务器的名字和来源，来源是 `dynamic`（客户端挂载的服务器）、服务器名在本轮挂载之列、工具名以 `mcp__<server>__` 开头时才认；同名的工具来自别处的服务器、服务器不在本轮挂载之列或 agent 不给这些信息时为空。agent 没有问的操作不经审批规则、审查与推送审批。
   - `agent_e2e_test.go`
-- **停下的 agent 轮次不留下待办**：停止或关闭时先向 agent 发 `session/cancel`，5 秒内这一轮没结束就杀掉 agent 的进程组，run 以停止或关闭的原因失败；还在等 owner 的审批记为拒绝，agent 收到 cancelled。启动时 `FailAbandonedRuns` 记为失败的 run，它们还挂着的待办在同一个事务里记为拒绝。被打断的线程由产品经 `ResumeCutRuns` 起新的 run，在同一个 agent 会话里接着做。
+- **停下的 agent 轮次不留下待办**：停止或关闭时先向 agent 发 `session/cancel`，5 秒内这一轮没结束就杀掉 agent 的进程组，run 以停止或关闭的原因失败；此后 agent 报告失败的调用与这一轮结束时还开着的步骤，都以这个原因（`core.ErrRunStopped` 或 `core.ErrShuttingDown` 的文字）记为失败，不用 agent 的说法（Claude Code 会说用户拒绝了这次调用）。还在等 owner 的审批记为拒绝，agent 收到 cancelled。启动时 `FailAbandonedRuns` 记为失败的 run，它们还挂着的待办在同一个事务里记为拒绝。被打断的线程由产品经 `ResumeCutRuns` 起新的 run，在同一个 agent 会话里接着做，输入没送到 agent 的那一轮由续跑带上原输入。
   - `agent_e2e_test.go`
+  - `resume_e2e_test.go`
   - `store/store_run_process_test.go`
 - **agent 回合按需挂载 HTTP MCP 服务器并在结束时释放**：产品经 `acorn.Hooks.AgentMCP`（`core.AgentMCPProvider`）为每次 agent 回合提供本轮 HTTP MCP 服务器列表与释放函数；`runtime.Executor` 在起回合前申请，回合无论完成、失败还是被停止均调用释放函数。`acp.Runner` 在 `initialize` 后发现本轮需要挂载服务器而 agent 未声明 `mcpCapabilities.http` 时，在建会话之前以 `core.ErrAgentMCPNotSupported` 失败；声明支持时在 `session/new`、`session/resume` 与 `session/load` 中以 `McpServerHttpInline` 挂入；本轮不挂载服务器时不要求该能力。
   - `acp/runner_test.go`

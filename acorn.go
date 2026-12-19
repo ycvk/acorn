@@ -76,6 +76,9 @@ type Hooks struct {
 	// AgentSettings gives agent turns the session's model and permission
 	// mode; nil leaves the agent's own.
 	AgentSettings core.AgentSettingsProvider
+	// AgentPermissions decides calls agents ask permission for before the
+	// owner is asked; nil asks the owner about every one.
+	AgentPermissions core.AgentPermissionPolicy
 }
 
 // Kernel is the kernel of one process: what its runs share once Open
@@ -239,28 +242,29 @@ func (k *Kernel) Start(hooks Hooks) error {
 		actionReviewer = reviewer
 	}
 	if k.runnerFactory, err = runtime.NewRunnerFactory(runtime.RuntimeDeps{
-		Config:          k.cfg,
-		Store:           k.store,
-		Files:           k.store,
-		Uploads:         k.local,
-		Skills:          k.skills,
-		SkillPackages:   k.local,
-		SkillServers:    k.local,
-		ArtifactService: k.store,
-		ToolRegistry:    registry,
-		Sources:         hooks.Sources,
-		History:         threads,
-		HostTools:       buildHostTools(k.cfg, k.local, k.store, k.bridge),
-		SubRunScratch:   k.local.SubRunScratch(),
-		LocalDir:        k.local.Dir(),
-		Reviewer:        actionReviewer,
-		Describer:       tools.ApprovalDescriber{Skills: k.skills},
-		Clock:           k.clock,
-		Settings:        hooks.Settings,
-		Extension:       hooks.Extension,
-		Agents:          k.agents,
-		AgentMCP:        hooks.AgentMCP,
-		AgentSettings:   hooks.AgentSettings,
+		Config:           k.cfg,
+		Store:            k.store,
+		Files:            k.store,
+		Uploads:          k.local,
+		Skills:           k.skills,
+		SkillPackages:    k.local,
+		SkillServers:     k.local,
+		ArtifactService:  k.store,
+		ToolRegistry:     registry,
+		Sources:          hooks.Sources,
+		History:          threads,
+		HostTools:        buildHostTools(k.cfg, k.local, k.store, k.bridge),
+		SubRunScratch:    k.local.SubRunScratch(),
+		LocalDir:         k.local.Dir(),
+		Reviewer:         actionReviewer,
+		Describer:        tools.ApprovalDescriber{Skills: k.skills},
+		Clock:            k.clock,
+		Settings:         hooks.Settings,
+		Extension:        hooks.Extension,
+		Agents:           k.agents,
+		AgentMCP:         hooks.AgentMCP,
+		AgentSettings:    hooks.AgentSettings,
+		AgentPermissions: hooks.AgentPermissions,
 	}); err != nil {
 		return fmt.Errorf("init runner factory: %w", err)
 	}

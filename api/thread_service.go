@@ -632,7 +632,7 @@ func decisions(events []core.EventRecord) ([]Decision, error) {
 			return nil, err
 		}
 		var id string
-		decision := Decision{Kind: kind}
+		decision := Decision{Kind: kind, Unanswered: topLevelString(payload, "decision") == core.PendingActionUnanswered}
 		switch data := data.(type) {
 		case ToolApprovalData:
 			id, decision.Subject, decision.Accepted = data.ActionID, data.ToolName, data.Decision == "accept"
@@ -785,6 +785,9 @@ type Decision struct {
 	// Answer is the owner's answer to a question: the label of the option
 	// they chose, or their own words.
 	Answer string
+	// Unanswered says Acorn declined the action because its run stopped
+	// waiting before the owner decided.
+	Unanswered bool
 }
 
 // QueuedMessage is an owner message that waits for the thread's run.
