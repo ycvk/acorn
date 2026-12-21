@@ -384,3 +384,40 @@ func queuedMessagesIn(ctx context.Context, q Querier, sessionID string) ([]core.
 	})
 	return messages, err
 }
+
+// OpenAgentTurn creates runID in the conversation for a turn its agent
+// started on its own, on a wake message holding input, unless a run of the
+// conversation runs or waits for the owner; it returns nil then. The check
+// and the run are one transaction, so a conversation never has two runs
+// going.
+func (s *Store) OpenAgentTurn(ctx context.Context, sessionID, runID, input string) (*core.RunStart, error) {
+	input = strings.TrimSpace(input)
+	if sessionID == "" || runID == "" || input == "" {
+		return nil, errors.New("open agent turn: sessionID, runID and input are required")
+	}
+	var start *core.RunStart
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
+		if err := RequireSession(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		active, err := ActiveRunOf(ctx, tx, sessionID)
+		if err != nil || active != "" {
+			return err
+		}
+		start = &core.RunStart{RunID: runID, SessionID: sessionID, Input: input}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn_index), 0) + 1 FROM session_messages WHERE session_id = ?`, sessionID).Scan(&start.TurnIndex); err != nil {
+			return err
+		}
+		now := time.Now()
+		record := core.SessionMessageRecord{SessionID: sessionID, TurnIndex: start.TurnIndex, Role: core.MessageRoleWake, Content: input, RunID: runID, CreatedAt: now.UTC()}
+		if err := insertSessionMessage(ctx, tx, &record, now); err != nil {
+			return err
+		}
+		start.Messages = []core.SessionMessageRecord{record}
+		return insertRun(ctx, tx, s.process, runID, sessionID, start.TurnIndex, input, now)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open agent turn in %s: %w", sessionID, err)
+	}
+	return start, nil
+}
