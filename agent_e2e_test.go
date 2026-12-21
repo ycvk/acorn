@@ -747,12 +747,14 @@ func TestAgentThreadGoesOnAfterARestart(t *testing.T) {
 	}
 }
 
-// testAgentMCPProvider serves a real Streamable HTTP MCP server with per-turn
-// bearer tokens that are revoked as soon as each turn releases.
+// testAgentMCPProvider serves a real Streamable HTTP MCP server with a
+// bearer token per process, revoked once the process released its mount.
+// The mount key is key, test when empty.
 type testAgentMCPProvider struct {
 	server *httptest.Server
 
 	mu       sync.Mutex
+	key      string
 	seq      int
 	mounts   map[string]*mcp.Server
 	seen     []core.AgentThread
@@ -788,7 +790,12 @@ func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
 }
 
 func (p *testAgentMCPProvider) MountKey(context.Context, core.AgentThread) (string, error) {
-	return "test", nil
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.key == "" {
+		return "test", nil
+	}
+	return p.key, nil
 }
 
 // Mount serves echo_context, which tells the thread and the run the process
@@ -826,7 +833,11 @@ func (p *testAgentMCPProvider) Mount(_ context.Context, proc core.AgentProcess) 
 	token := fmt.Sprintf("process-token-%d", p.seq)
 	p.mounts[token] = srv
 	p.seen = append(p.seen, proc.AgentThread)
+	key := p.key
 	p.mu.Unlock()
+	if key == "" {
+		key = "test"
+	}
 	p.active.Add(1)
 	var once sync.Once
 	release := func() {
@@ -838,7 +849,7 @@ func (p *testAgentMCPProvider) Mount(_ context.Context, proc core.AgentProcess) 
 			p.active.Add(-1)
 		})
 	}
-	return core.AgentMount{Key: "test", Servers: []core.AgentMCPServer{{
+	return core.AgentMount{Key: key, Servers: []core.AgentMCPServer{{
 		Name:    "oak",
 		URL:     p.server.URL,
 		Headers: map[string]string{"Authorization": "Bearer " + token},

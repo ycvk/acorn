@@ -18,6 +18,7 @@ import (
 
 	"github.com/ycvk/acorn/acp"
 	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/claudecode"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/history"
@@ -95,7 +96,7 @@ type Kernel struct {
 	local    *local.Host
 	localLog *os.File
 	// agents runs the threads opened with an agent and reads their options.
-	agents *acp.Runner
+	agents *agentRunners
 	// executing counts the runs this process executes or resumes, each
 	// until its AfterRun returns.
 	executing     atomic.Int64
@@ -237,7 +238,12 @@ func (k *Kernel) Start(hooks Hooks) error {
 	if err != nil {
 		return err
 	}
-	k.agents = acp.NewRunner(k.cfg.Agents, func() []string { return k.local.ChildEnv(nil) }, hooks.AgentMCP)
+	env := func() []string { return k.local.ChildEnv(nil) }
+	k.agents = &agentRunners{
+		cfg:    k.cfg,
+		acp:    acp.NewRunner(k.cfg.Agents, env, hooks.AgentMCP),
+		claude: claudecode.New(k.cfg.Agents, env, hooks.AgentMCP, agentTurnOpener{k}),
+	}
 	var actionReviewer runtime.ActionReviewer
 	if reviewer != nil {
 		actionReviewer = reviewer
@@ -333,10 +339,11 @@ func (k *Kernel) ContinueRuns(ctx context.Context) error {
 }
 
 // Busy reports whether this process has runs to see through: a run it
-// executes, until the run's AfterRun returns, or one it created to execute,
-// such as the next run a finished one started.
+// executes, until the run's AfterRun returns, one it created to execute,
+// such as the next run a finished one started, or a turn an agent's process
+// runs, as one the agent started on its own.
 func (k *Kernel) Busy(ctx context.Context) (bool, error) {
-	if k.executing.Load() > 0 {
+	if k.executing.Load() > 0 || k.agents != nil && k.agents.claude.Busy() {
 		return true, nil
 	}
 	return k.store.RunsInProcess(ctx)
@@ -356,8 +363,8 @@ func (k *Kernel) Executor() (*runtime.Executor, error) {
 	return runtime.NewExecutorWithRunRuntimeAndController(k.store, k.runnerFactory, k.runController)
 }
 
-// Close stops the runs, then closes the runner factory and the host. The
-// caller closes the store.
+// Close stops the runs, then closes the agents' processes, the runner
+// factory and the host. The caller closes the store.
 func (k *Kernel) Close() error {
 	var errs []error
 	stopCtx, cancel := context.WithTimeout(context.Background(), runStopTimeout)
@@ -365,6 +372,12 @@ func (k *Kernel) Close() error {
 		errs = append(errs, err)
 	}
 	cancel()
+	// A kernel that failed to start has no agents' drivers.
+	if k.agents != nil {
+		if err := k.agents.claude.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	// A kernel that failed to start has no runner factory.
 	if k.runnerFactory != nil {
 		if err := k.runnerFactory.Close(); err != nil {

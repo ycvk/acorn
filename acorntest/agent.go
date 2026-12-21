@@ -250,10 +250,11 @@ func (a *Agent) Logged(t testing.TB, method string) []AgentLogEntry {
 	return found
 }
 
-// ServeAgentIfAsked plays the scripted agent on standard input and output
-// and exits when the test binary was started as one. A package whose tests
-// start the agent calls it first in TestMain.
+// ServeAgentIfAsked plays the scripted ACP agent or the scripted Claude Code
+// on standard input and output and exits when the test binary was started as
+// one. A package whose tests start either calls it first in TestMain.
 func ServeAgentIfAsked() {
+	serveClaudeIfAsked()
 	if len(os.Args) < 3 || os.Args[1] != agentArg {
 		return
 	}
