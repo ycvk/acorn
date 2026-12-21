@@ -381,10 +381,10 @@ func TestAgentAsksTheOwner(t *testing.T) {
 	}
 }
 
-// permissionPolicy allows the calls to tools of the server oak it names and
-// records every request it decides on.
+// permissionPolicy allows the calls allow names and records every request
+// it decides on.
 type permissionPolicy struct {
-	allow []string
+	allow func(core.AgentPermission) bool
 
 	mu   sync.Mutex
 	seen []core.AgentPermission
@@ -394,7 +394,7 @@ func (p *permissionPolicy) AllowsPermission(_ context.Context, _ core.AgentTurn,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.seen = append(p.seen, permission)
-	return permission.MCP != nil && permission.MCP.Server == "oak" && slices.Contains(p.allow, permission.MCP.Tool), nil
+	return p.allow(permission), nil
 }
 
 func (p *permissionPolicy) saw(callID string) (core.AgentPermission, bool) {
@@ -408,27 +408,21 @@ func (p *permissionPolicy) saw(callID string) (core.AgentPermission, bool) {
 	return core.AgentPermission{}, false
 }
 
-// The product's policy decides the calls an agent asks about before the
-// owner: a call the agent attests goes to a tool of a server the turn
-// mounted reaches the policy with that tool, and one the policy allows goes
-// ahead without a pending action. A call to the same tool name on a server
-// the agent took from elsewhere, on a server the turn did not mount, or to a
-// tool the policy does not allow waits for the owner.
-func TestAPermissionPolicyAllowsAttestedCallsToMountedTools(t *testing.T) {
-	report := func(id, toolName, server, source string) acorntest.AgentStep {
-		return acorntest.AgentStep{Tool: &acorntest.AgentTool{
-			ID: id, Kind: "other", Title: "oak: crew_report", Input: map[string]any{"call": id}, Output: "reported", Ask: true,
-			ClaudeCode: &acorntest.AgentClaudeCode{ToolName: toolName, MCPServer: &acorntest.AgentClaudeMCPServer{Name: server, Source: source}},
-		}}
+// The product's policy decides the calls an ACP agent asks about before the
+// owner: one it allows goes ahead without a pending action and is recorded
+// as allowed, the others wait for the owner. An ACP agent cannot prove that
+// a call goes to a server mounted into its process, so the policy never sees
+// an MCP tool.
+func TestAPermissionPolicyDecidesAnACPAgentsCalls(t *testing.T) {
+	ask := func(id, title string) acorntest.AgentStep {
+		return acorntest.AgentStep{Tool: &acorntest.AgentTool{ID: id, Kind: "other", Title: title, Input: map[string]any{"call": id}, Output: "done", Ask: true}}
 	}
 	agent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{
-		report("call_report", "mcp__oak__crew_report", "oak", "dynamic"),
-		report("call_spoofed", "mcp__oak__crew_report", "oak", "user"),
-		report("call_unmounted", "mcp__other__crew_report", "other", "dynamic"),
-		report("call_spawn", "mcp__oak__crew_spawn", "oak", "dynamic"),
+		ask("call_report", "mcp__oak__crew_report"),
+		ask("call_spawn", "mcp__oak__crew_spawn"),
 		{Say: "Reported."},
 	}}}})
-	policy := &permissionPolicy{allow: []string{"crew_report"}}
+	policy := &permissionPolicy{allow: func(p core.AgentPermission) bool { return p.ToolCallID == "call_report" }}
 	k := openKernelWithHooks(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, Hooks{
 		AgentMCP:         &staticAgentMCPProvider{servers: []core.AgentMCPServer{{Name: "oak", URL: "http://127.0.0.1:1/mcp"}}},
 		AgentPermissions: policy,
@@ -440,41 +434,20 @@ func TestAPermissionPolicyAllowsAttestedCallsToMountedTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := sendOwner(t, k, thread.ID, "Report")
-	var asked []string
-	for range 3 {
-		action := waitPendingAction(t, k, run.ID)
-		detail, err := k.Services().PendingAction.Get(ctx, action.ActionID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var arguments struct{ Call string }
-		raw, _ := detail.Payload["arguments"].(string)
-		if err := json.Unmarshal([]byte(raw), &arguments); err != nil {
-			t.Fatalf("the approval's arguments %q: %v", raw, err)
-		}
-		asked = append(asked, arguments.Call)
-		decide(t, k, action.ActionID, "accept")
+	action := waitPendingAction(t, k, run.ID)
+	if action.ToolSummary != "mcp__oak__crew_spawn" {
+		t.Fatalf("the owner was asked about %+v", action)
 	}
+	decide(t, k, action.ActionID, "accept")
 	waitRun(t, k, run.ID, "completed")
 
-	if want := []string{"call_spoofed", "call_unmounted", "call_spawn"}; !slices.Equal(asked, want) {
-		t.Fatalf("the owner was asked about %v, want %v", asked, want)
-	}
-	for callID, want := range map[string]*core.AgentMCPTool{
-		"call_report":    {Server: "oak", Tool: "crew_report"},
-		"call_spoofed":   nil,
-		"call_unmounted": nil,
-		"call_spawn":     {Server: "oak", Tool: "crew_spawn"},
-	} {
+	for _, callID := range []string{"call_report", "call_spawn"} {
 		permission, ok := policy.saw(callID)
-		if !ok {
-			t.Fatalf("the policy never saw %s", callID)
-		}
-		if (permission.MCP == nil) != (want == nil) || want != nil && *permission.MCP != *want {
-			t.Fatalf("the policy saw %s go to %+v, want %+v", callID, permission.MCP, want)
+		if !ok || permission.MCP != nil {
+			t.Fatalf("the policy saw %s as %+v, %v", callID, permission, ok)
 		}
 	}
-	if answers := agent.Logged(t, "permission"); len(answers) != 4 || slices.ContainsFunc(answers, func(e acorntest.AgentLogEntry) bool { return e.Text != "allow_once" }) {
+	if answers := agent.Logged(t, "permission"); len(answers) != 2 || slices.ContainsFunc(answers, func(e acorntest.AgentLogEntry) bool { return e.Text != "allow_once" }) {
 		t.Fatalf("the agent heard %+v", answers)
 	}
 	events, err := k.store.LoadEvents(ctx, run.ID)
@@ -487,10 +460,10 @@ func TestAPermissionPolicyAllowsAttestedCallsToMountedTools(t *testing.T) {
 			allowed = append(allowed, eventText(event))
 		}
 	}
-	if len(allowed) != 1 || !strings.Contains(allowed[0], "call_report") || !strings.Contains(allowed[0], "crew_report") {
+	if len(allowed) != 1 || !strings.Contains(allowed[0], "call_report") || strings.Contains(allowed[0], "mcp_server") {
 		t.Fatalf("the run records %v allowed by the policy", allowed)
 	}
-	if countKind(events, "tool_approval.pending") != 3 {
+	if countKind(events, "tool_approval.pending") != 1 {
 		t.Fatalf("the run records approvals %s", acorntest.EventKinds(events))
 	}
 }
@@ -781,15 +754,15 @@ type testAgentMCPProvider struct {
 
 	mu       sync.Mutex
 	seq      int
-	turns    map[string]*mcp.Server
-	seen     []core.AgentTurn
+	mounts   map[string]*mcp.Server
+	seen     []core.AgentThread
 	released int
 	active   atomic.Int32
 }
 
 func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
 	t.Helper()
-	p := &testAgentMCPProvider{turns: map[string]*mcp.Server{}}
+	p := &testAgentMCPProvider{mounts: map[string]*mcp.Server{}}
 	type key struct{}
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		srv, _ := r.Context().Value(key{}).(*mcp.Server)
@@ -802,7 +775,7 @@ func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
 			return
 		}
 		p.mu.Lock()
-		srv := p.turns[token]
+		srv := p.mounts[token]
 		p.mu.Unlock()
 		if srv == nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -814,13 +787,19 @@ func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
 	return p
 }
 
-func (p *testAgentMCPProvider) ServersForTurn(_ context.Context, turn core.AgentTurn) ([]core.AgentMCPServer, func(), error) {
+func (p *testAgentMCPProvider) MountKey(context.Context, core.AgentThread) (string, error) {
+	return "test", nil
+}
+
+// Mount serves echo_context, which tells the thread and the run the process
+// works for when it is called.
+func (p *testAgentMCPProvider) Mount(_ context.Context, proc core.AgentProcess) (core.AgentMount, error) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "oak-test", Version: "1"}, nil)
 	srv.AddTool(&mcp.Tool{
 		Name:        "echo_context",
 		Description: "Return the bound session, run, and message",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"msg":{"type":"string"}}}`),
-	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args struct {
 			Msg string `json:"msg"`
 		}
@@ -829,37 +808,47 @@ func (p *testAgentMCPProvider) ServersForTurn(_ context.Context, turn core.Agent
 				return nil, err
 			}
 		}
+		run, ok, err := proc.Run(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			res := &mcp.CallToolResult{}
+			res.SetError(errors.New("no run"))
+			return res, nil
+		}
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%s|%s|%s", turn.SessionID, turn.RunID, args.Msg)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%s|%s|%s", proc.SessionID, run.ID, args.Msg)}},
 		}, nil
 	})
 	p.mu.Lock()
 	p.seq++
-	token := fmt.Sprintf("turn-token-%d", p.seq)
-	p.turns[token] = srv
-	p.seen = append(p.seen, turn)
+	token := fmt.Sprintf("process-token-%d", p.seq)
+	p.mounts[token] = srv
+	p.seen = append(p.seen, proc.AgentThread)
 	p.mu.Unlock()
 	p.active.Add(1)
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
 			p.mu.Lock()
-			delete(p.turns, token)
+			delete(p.mounts, token)
 			p.released++
 			p.mu.Unlock()
 			p.active.Add(-1)
 		})
 	}
-	return []core.AgentMCPServer{{
+	return core.AgentMount{Key: "test", Servers: []core.AgentMCPServer{{
 		Name:    "oak",
 		URL:     p.server.URL,
 		Headers: map[string]string{"Authorization": "Bearer " + token},
-	}}, release, nil
+	}}, Release: release}, nil
 }
 
-// Each agent turn receives the HTTP MCP servers from Hooks.AgentMCP on
-// session/new, session/resume and session/load, and revokes the turn's server
-// when the turn ends (whether completed, failed or stopped).
+// An ACP agent's process, one per turn, gets the HTTP MCP servers
+// Hooks.AgentMCP mounts on session/new, session/resume and session/load; a
+// call is bound to the turn's run, and the mount is released once the
+// process exited, whether the turn completed, failed or was stopped.
 func TestAgentTurnMountsHTTPMCPServers(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -901,17 +890,16 @@ func TestAgentTurnMountsHTTPMCPServers(t *testing.T) {
 				t.Fatalf("active MCP bindings = %d, want 0", got)
 			}
 			provider.mu.Lock()
-			seen := append([]core.AgentTurn(nil), provider.seen...)
+			seen := append([]core.AgentThread(nil), provider.seen...)
 			released := provider.released
 			provider.mu.Unlock()
 			if len(seen) != 2 || released != 2 {
 				t.Fatalf("seen=%d released=%d, want 2/2", len(seen), released)
 			}
-			if seen[0].SessionID != thread.ID || seen[0].RunID != first.ID || !sameDir(t, seen[0].WorkDir, dir) {
-				t.Fatalf("turn 1 = %+v", seen[0])
-			}
-			if seen[1].SessionID != thread.ID || seen[1].RunID != second.ID {
-				t.Fatalf("turn 2 = %+v", seen[1])
+			for i, mounted := range seen {
+				if mounted.SessionID != thread.ID || mounted.Agent != "fake" || !sameDir(t, mounted.WorkDir, dir) {
+					t.Fatalf("mount %d = %+v", i+1, mounted)
+				}
 			}
 			if created := agent.Logged(t, "session/new"); len(created) != 1 || !slices.Equal(created[0].MCPServers, []string{"oak"}) {
 				t.Fatalf("session/new = %+v", created)
@@ -928,6 +916,9 @@ func TestAgentTurnMountsHTTPMCPServers(t *testing.T) {
 			messages, err := k.Services().Threads.ListMessages(ctx, thread.ID, 10)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if reply := messages[len(messages)-3].Content.Text; reply != fmt.Sprintf("%s|%s|first", thread.ID, first.ID) {
+				t.Fatalf("turn 1 reply = %q", reply)
 			}
 			if reply := messages[len(messages)-1].Content.Text; reply != fmt.Sprintf("%s|%s|second", thread.ID, second.ID) {
 				t.Fatalf("turn 2 reply = %q", reply)
@@ -972,19 +963,24 @@ type staticAgentMCPProvider struct {
 	released atomic.Int32
 }
 
-func (p *staticAgentMCPProvider) ServersForTurn(context.Context, core.AgentTurn) ([]core.AgentMCPServer, func(), error) {
+func (p *staticAgentMCPProvider) MountKey(context.Context, core.AgentThread) (string, error) {
+	return "static", nil
+}
+
+func (p *staticAgentMCPProvider) Mount(context.Context, core.AgentProcess) (core.AgentMount, error) {
 	if p.err != nil {
-		return nil, func() { p.released.Add(1) }, p.err
+		return core.AgentMount{}, p.err
 	}
 	if len(p.servers) == 0 {
-		return nil, nil, nil
+		return core.AgentMount{Key: "static"}, nil
 	}
-	return p.servers, func() { p.released.Add(1) }, nil
+	return core.AgentMount{Key: "static", Servers: p.servers, Release: func() { p.released.Add(1) }}, nil
 }
 
 // Mounting HTTP MCP servers on an agent that does not advertise HTTP MCP
-// fails with core.ErrAgentMCPNotSupported and still releases the turn; when
-// no MCP servers are mounted, the same agent runs normally.
+// fails with core.ErrAgentMCPNotSupported and still releases the mount; when
+// no MCP servers are mounted, the same agent runs normally. A mount that
+// fails fails the turn before the agent starts.
 func TestAgentTurnRefusesMCPWhenAgentLacksHTTP(t *testing.T) {
 	t.Run("mounted refused", func(t *testing.T) {
 		agent := acorntest.NewAgent(t, acorntest.AgentScript{
@@ -1038,9 +1034,6 @@ func TestAgentTurnRefusesMCPWhenAgentLacksHTTP(t *testing.T) {
 		run := sendOwner(t, k, thread.ID, "hello")
 		if failure := waitFailed(t, k, run.ID); !strings.Contains(failure, "mcp setup boom") {
 			t.Fatalf("failure = %q", failure)
-		}
-		if got := provider.released.Load(); got != 1 {
-			t.Fatalf("released = %d, want 1", got)
 		}
 		if started := agent.Logged(t, "initialize"); len(started) != 0 {
 			t.Fatalf("agent should not have started: %+v", started)

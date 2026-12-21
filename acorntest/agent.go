@@ -88,8 +88,8 @@ type AgentStep struct {
 	Think string           `json:"think,omitempty"`
 	Plan  []AgentPlanEntry `json:"plan,omitempty"`
 	Tool  *AgentTool       `json:"tool,omitempty"`
-	// MCP connects to an HTTP MCP server mounted into the turn (or saved by an
-	// earlier turn) with the real Streamable HTTP client.
+	// MCP connects to an HTTP MCP server mounted into the session (or saved
+	// by an earlier turn) with the real Streamable HTTP client.
 	MCP *AgentMCPCall `json:"mcp,omitempty"`
 	// WaitCancel holds the turn until the client cancels it; the turn then
 	// stops as cancelled.
@@ -132,23 +132,6 @@ type AgentTool struct {
 	// cancelled; the call then fails with what Claude Code reports for a call
 	// cut short, and the turn stops as cancelled.
 	HoldUntilCancel bool `json:"hold_until_cancel,omitempty"`
-	// ClaudeCode is the _meta.claudeCode the permission request carries.
-	ClaudeCode *AgentClaudeCode `json:"claude_code,omitempty"`
-}
-
-// AgentClaudeCode is what Claude Code's ACP adapter tells of a call it asks
-// permission for in _meta.claudeCode: the tool's name, mcp__<server>__<tool>
-// for an MCP tool, and the MCP server serving it with where the server came
-// from, dynamic for one the client mounted.
-type AgentClaudeCode struct {
-	ToolName  string                `json:"toolName"`
-	MCPServer *AgentClaudeMCPServer `json:"mcpServer,omitempty"`
-}
-
-// AgentClaudeMCPServer is the MCP server of an AgentClaudeCode call.
-type AgentClaudeMCPServer struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
 }
 
 // claudeCodeRefusal is what Claude Code reports for a call cut short as its
@@ -861,13 +844,6 @@ func (p *turnPlayer) ask(ctx context.Context, tool AgentTool) (sdk.PermissionOpt
 		Title:      sdk.PatchSet(tool.Title),
 		Kind:       sdk.PatchSet(sdk.ToolKind(tool.Kind)),
 		RawInput:   sdk.PatchSet(json.RawMessage(mustJSON(tool.Input))),
-	}
-	if tool.ClaudeCode != nil {
-		meta, err := sdk.NewMeta(map[string]any{"claudeCode": tool.ClaudeCode})
-		if err != nil {
-			return "", err
-		}
-		call.Meta = sdk.PatchSet(meta)
 	}
 	if tool.Write != "" {
 		// Like the agents that show an edit they ask about, the request

@@ -108,7 +108,7 @@ func TestRealAgentTakesTheModelAndMode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
-	runner := NewRunner([]config.AgentConfig{{Name: "real", Command: command}}, os.Environ)
+	runner := NewRunner([]config.AgentConfig{{Name: "real", Command: command}}, os.Environ, nil)
 	options, err := runner.Options(ctx, "real", dir)
 	if err != nil {
 		t.Fatal(err)

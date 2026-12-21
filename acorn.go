@@ -71,7 +71,8 @@ type Hooks struct {
 	// Ready reports why runs cannot execute, or nil when they can; left out,
 	// the kernel's config decides.
 	Ready func() error
-	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
+	// AgentMCP mounts the product's HTTP MCP servers into the processes of
+	// agents; nil mounts none.
 	AgentMCP core.AgentMCPProvider
 	// AgentSettings gives agent turns the session's model and permission
 	// mode; nil leaves the agent's own.
@@ -174,7 +175,6 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		fetcher:       fetcher,
 		policy:        policy,
 	}
-	k.agents = acp.NewRunner(cfg.Agents, func() []string { return host.ChildEnv(nil) })
 	k.forgetBarrier = memoryForgetBarrier(k.runController, db)
 	if k.triggers, err = skills.NewTriggerRunner(library, host, local.CommandTimeoutSeconds, local.CommandOutputBytes); err != nil {
 		return nil, errors.Join(err, k.closeLocal())
@@ -237,6 +237,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 	if err != nil {
 		return err
 	}
+	k.agents = acp.NewRunner(k.cfg.Agents, func() []string { return k.local.ChildEnv(nil) }, hooks.AgentMCP)
 	var actionReviewer runtime.ActionReviewer
 	if reviewer != nil {
 		actionReviewer = reviewer
@@ -342,8 +343,11 @@ func (k *Kernel) Busy(ctx context.Context) (bool, error) {
 }
 
 // AgentOptions starts the configured agent in dir and reads the model and
-// the permission mode its sessions offer.
+// the permission mode its sessions offer. It needs the kernel started.
 func (k *Kernel) AgentOptions(ctx context.Context, agent, dir string) (core.AgentOptions, error) {
+	if k.agents == nil {
+		return core.AgentOptions{}, errors.New("acorn: AgentOptions needs the kernel started")
+	}
 	return k.agents.Options(ctx, agent, dir)
 }
 

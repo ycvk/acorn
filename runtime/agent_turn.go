@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,7 +20,7 @@ const agentDecisionPoll = 200 * time.Millisecond
 // agent runs the turn and reports it, and the run records what it reports
 // and ends as the turn does. runCtx is the run's own context, which a stop
 // cancels.
-func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, thread core.SessionRecord, input string, sink core.StreamSink) (*Result, error) {
+func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, thread core.SessionRecord, req core.ExecuteRequest, sink core.StreamSink) (*Result, error) {
 	agents := e.runRuntime.deps.Agents
 	if agents == nil {
 		return nil, e.failSetupOrErr(ctx, runID, errors.New("the kernel has no agent runner for the thread's agent"), sink)
@@ -34,7 +35,14 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		Agent:        thread.Agent,
 		AgentSession: thread.AgentSession,
 		WorkDir:      thread.WorkDir,
-		Input:        input,
+		Input:        req.Input,
+		Initiated:    req.Wake == core.WakeAgentTurn,
+	}
+	record := func(kind string, payload any) error {
+		if _, err := e.store.AppendEvent(ctx, runID, kind, payload); err != nil {
+			return fmt.Errorf("append %s event: %w", kind, err)
+		}
+		return nil
 	}
 	hooks := core.AgentTurnHooks{
 		Emit: func(item core.StreamItem) error {
@@ -48,19 +56,22 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 			return nil
 		},
 		Plan: func(plan core.PlanUpdate) error {
-			if _, err := e.store.AppendEvent(ctx, runID, core.EventPlanUpdated, plan); err != nil {
-				return fmt.Errorf("append %s event: %w", core.EventPlanUpdated, err)
-			}
-			return nil
+			return record(core.EventPlanUpdated, plan)
 		},
 		SessionOpened: func(agentSession string) error {
 			return e.store.SetSessionAgentSession(ctx, thread.SessionID, agentSession)
 		},
 		Prompting: func() error {
-			if _, err := e.store.AppendEvent(ctx, runID, core.EventAgentPrompted, map[string]any{}); err != nil {
-				return fmt.Errorf("append %s event: %w", core.EventAgentPrompted, err)
-			}
-			return nil
+			return record(core.EventAgentPrompted, map[string]any{})
+		},
+		Usage: func(usage core.AgentUsage) error {
+			return record(core.EventAgentUsage, usage)
+		},
+		Limits: func(limits core.AgentLimits) error {
+			return record(core.EventAgentRateLimits, limits)
+		},
+		ProcessStarted: func(start core.AgentProcessStart) error {
+			return record(core.EventAgentProcessStarted, start)
 		},
 		// The product's policy may allow the call; otherwise the owner
 		// decides. The wait ends with the request, or with the run when it is
@@ -78,6 +89,12 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 			defer context.AfterFunc(runCtx, cancel)()
 			return e.askOwner(ctx, waitCtx, runID, permission)
 		},
+		Question: func(askCtx context.Context, question core.AgentQuestion) (string, bool, error) {
+			waitCtx, cancel := context.WithCancel(askCtx)
+			defer cancel()
+			defer context.AfterFunc(runCtx, cancel)()
+			return e.askQuestion(ctx, waitCtx, runID, question)
+		},
 	}
 	if provider := e.runRuntime.deps.AgentSettings; provider != nil {
 		settings, err := provider.SettingsForTurn(runCtx, turn)
@@ -86,26 +103,7 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		}
 		turn.Settings = settings
 	}
-	var release func()
-	releaseTurn := func() {
-		if release != nil {
-			fn := release
-			release = nil
-			fn()
-		}
-	}
-	defer releaseTurn()
-	if provider := e.runRuntime.deps.AgentMCP; provider != nil {
-		servers, rel, err := provider.ServersForTurn(runCtx, turn)
-		release = rel
-		if err != nil {
-			releaseTurn()
-			return e.finishCollectedRun(ctx, runID, RunState{failure: err}, sink)
-		}
-		turn.MCPServers = servers
-	}
 	err := agents.RunTurn(runCtx, turn, hooks)
-	releaseTurn()
 	mu.Lock()
 	ended := state
 	mu.Unlock()
@@ -140,13 +138,17 @@ func (e *Executor) policyAllows(ctx, askCtx context.Context, turn core.AgentTurn
 // approval of the run, and waits in the run for the answer. When askCtx ends
 // first, the approval is declined and the call goes unanswered.
 func (e *Executor) askOwner(ctx, askCtx context.Context, runID string, permission core.AgentPermission) (core.AgentAnswer, error) {
-	payload, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"message":   permission.Title,
 		"summary":   permission.Title,
 		"tool_name": permission.Kind,
 		"arguments": permission.Arguments,
 		"diffs":     permission.Diffs,
-	})
+	}
+	if permission.Plan != "" {
+		fields["plan"] = permission.Plan
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return core.AgentUnanswered, fmt.Errorf("marshal tool approval payload: %w", err)
 	}
@@ -170,7 +172,7 @@ func (e *Executor) askOwner(ctx, askCtx context.Context, runID string, permissio
 	case err != nil:
 		return core.AgentUnanswered, err
 	case action == nil:
-		return core.AgentUnanswered, e.declineUnanswered(context.WithoutCancel(ctx), runID, actionID)
+		return core.AgentUnanswered, e.declineUnanswered(context.WithoutCancel(ctx), runID, actionID, "tool_approval.decided")
 	case action.Status == core.PendingActionStatusApproved:
 		return core.AgentAllowed, nil
 	default:
@@ -178,9 +180,63 @@ func (e *Executor) askOwner(ctx, askCtx context.Context, runID string, permissio
 	}
 }
 
-// declineUnanswered declines an approval the turn no longer waits for,
-// unless the owner decided it first.
-func (e *Executor) declineUnanswered(ctx context.Context, runID, actionID string) error {
+// askQuestion asks the owner a question the agent asks, as an operator
+// question of the run with the agent's options, which the owner may answer in
+// words of their own, and waits in the run for the answer: the option the
+// owner picked or what they wrote. When askCtx ends first, the question is
+// declined and goes unanswered.
+func (e *Executor) askQuestion(ctx, askCtx context.Context, runID string, question core.AgentQuestion) (string, bool, error) {
+	options := make([]core.PendingActionOption, 0, len(question.Options))
+	for i, option := range question.Options {
+		options = append(options, core.PendingActionOption{ID: strconv.Itoa(i + 1), Label: option.Label, Description: option.Description})
+	}
+	payload := core.OperatorQuestionPayload{Question: question.Question, Options: options, AllowFreeform: true}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", false, fmt.Errorf("marshal operator question payload: %w", err)
+	}
+	actionID := core.NewActionID()
+	if _, err := e.store.CreatePendingAction(ctx, core.PendingActionInput{
+		ActionID:    actionID,
+		RunID:       runID,
+		Kind:        core.PendingActionKindOperatorQuestion,
+		Subject:     question.Header,
+		PayloadJSON: string(body),
+	}); err != nil {
+		return "", false, err
+	}
+	if _, err := e.store.AppendEvent(ctx, runID, "operator_question.pending", map[string]any{
+		"action_id": actionID, "question": payload.Question, "options": payload.Options, "allow_freeform": payload.AllowFreeform,
+	}); err != nil {
+		return "", false, fmt.Errorf("append operator_question.pending event: %w", err)
+	}
+	action, err := core.AwaitDecision(askCtx, e.store, actionID, agentDecisionPoll)
+	switch {
+	case err != nil:
+		return "", false, err
+	case action == nil:
+		return "", false, e.declineUnanswered(context.WithoutCancel(ctx), runID, actionID, "operator_question.decided")
+	case action.Status != core.PendingActionStatusApproved:
+		return "", false, nil
+	}
+	var decision core.OperatorQuestionDecision
+	if err := json.Unmarshal([]byte(action.DecisionJSON), &decision); err != nil {
+		return "", false, fmt.Errorf("operator question %s decision: %w", actionID, err)
+	}
+	if decision.Answer != "" {
+		return decision.Answer, true, nil
+	}
+	for _, option := range options {
+		if option.ID == decision.SelectedOptionID {
+			return option.Label, true, nil
+		}
+	}
+	return "", false, fmt.Errorf("operator question %s was answered with option %q, which it does not offer", actionID, decision.SelectedOptionID)
+}
+
+// declineUnanswered declines an action the turn no longer waits for, unless
+// the owner decided it first, and records that on event.
+func (e *Executor) declineUnanswered(ctx context.Context, runID, actionID, event string) error {
 	decision, err := json.Marshal(map[string]any{"action": "decline", "reason": "the turn ended before the owner decided"})
 	if err != nil {
 		return err
@@ -192,8 +248,8 @@ func (e *Executor) declineUnanswered(ctx context.Context, runID, actionID string
 	if err != nil {
 		return err
 	}
-	if _, err := e.store.AppendEvent(ctx, runID, "tool_approval.decided", map[string]any{"action_id": actionID, "decision": core.PendingActionUnanswered}); err != nil {
-		return fmt.Errorf("append tool_approval.decided event: %w", err)
+	if _, err := e.store.AppendEvent(ctx, runID, event, map[string]any{"action_id": actionID, "decision": core.PendingActionUnanswered}); err != nil {
+		return fmt.Errorf("append %s event: %w", event, err)
 	}
 	return nil
 }

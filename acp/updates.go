@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +24,6 @@ import (
 type turnClient struct {
 	hooks         core.AgentTurnHooks
 	messagePrefix string
-	// mounted names the MCP servers the turn mounted.
-	mounted []string
 
 	mu        sync.Mutex
 	session   sdk.SessionId
@@ -60,22 +57,17 @@ type toolCall struct {
 }
 
 func newTurnClient(turn core.AgentTurn, hooks core.AgentTurnHooks) *turnClient {
-	mounted := make([]string, 0, len(turn.MCPServers))
-	for _, server := range turn.MCPServers {
-		mounted = append(mounted, strings.TrimSpace(server.Name))
-	}
 	return &turnClient{
 		hooks:         hooks,
 		messagePrefix: fmt.Sprintf("%s:agent:%d", turn.RunID, time.Now().UnixNano()),
-		mounted:       mounted,
 		calls:         map[sdk.ToolCallId]*toolCall{},
 	}
 }
 
 // opened records the session the turn prompts. A newly created session is
 // persisted through SessionOpened and marked prompted once the agent shows
-// turn activity or ends the turn, since adapters such as claude-agent-acp
-// persist a new session's transcript only once its first turn runs.
+// turn activity or ends the turn, since agents persist a new session's
+// transcript only once its first turn runs.
 func (c *turnClient) opened(id sdk.SessionId, isNew bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -345,7 +337,6 @@ func (c *turnClient) RequestPermission(ctx context.Context, p sdk.RequestPermiss
 	err := c.err
 	permission := core.AgentPermission{
 		ToolCallID: string(p.ToolCall.ToolCallId), Kind: call.toolName(), Title: call.title, Arguments: string(call.input), Diffs: call.diffs(),
-		MCP: c.mcpTool(p.ToolCall.Meta),
 	}
 	c.mu.Unlock()
 	if err != nil {
@@ -375,37 +366,6 @@ func (c *turnClient) RequestPermission(ctx context.Context, p sdk.RequestPermiss
 		}
 	}
 	return cancelledOutcome(), nil
-}
-
-// mcpTool is the tool of a server the turn mounted that a permission
-// request's call goes to, as the agent attests it, or nil. Claude Code's
-// adapter names the call's tool mcp__<server>__<tool> in _meta.claudeCode
-// and the server serving it with where the server came from, dynamic for
-// one the client mounted; the name alone could be any server's.
-func (c *turnClient) mcpTool(meta sdk.Patch[sdk.Meta]) *core.AgentMCPTool {
-	fields, ok := meta.Value()
-	if !ok {
-		return nil
-	}
-	var claude struct {
-		ToolName  string `json:"toolName"`
-		MCPServer *struct {
-			Name   string `json:"name"`
-			Source string `json:"source"`
-		} `json:"mcpServer"`
-	}
-	if fields.Get("claudeCode", &claude) != nil || claude.MCPServer == nil || claude.MCPServer.Source != "dynamic" {
-		return nil
-	}
-	server := claude.MCPServer.Name
-	if !slices.Contains(c.mounted, server) {
-		return nil
-	}
-	tool, ok := strings.CutPrefix(claude.ToolName, "mcp__"+server+"__")
-	if !ok || tool == "" {
-		return nil
-	}
-	return &core.AgentMCPTool{Server: server, Tool: tool}
 }
 
 func cancelledOutcome() sdk.RequestPermissionResponse {

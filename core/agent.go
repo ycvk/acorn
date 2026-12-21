@@ -6,17 +6,54 @@ import (
 	"time"
 )
 
-// AgentMCPServer is an HTTP MCP server mounted into one agent turn.
+// AgentMCPServer is an HTTP MCP server mounted into an agent's process.
 type AgentMCPServer struct {
 	Name    string
 	URL     string
 	Headers map[string]string
 }
 
-// AgentMCPProvider supplies the HTTP MCP servers for an agent turn and
-// returns a release function called once the turn finishes.
+// AgentThread is the thread an agent's process works for: the thread, the
+// configured agent that runs it and the directory it runs in.
+type AgentThread struct {
+	SessionID string
+	Agent     string
+	WorkDir   string
+}
+
+// AgentRun is a run an agent's process works for and a channel closed once
+// the run's turn ends.
+type AgentRun struct {
+	ID   string
+	Done <-chan struct{}
+}
+
+// AgentProcess is an agent's process for a thread, as the product that
+// mounts its tools in it sees it.
+type AgentProcess struct {
+	AgentThread
+	// Run is the run the process works for now. While the kernel opens a run
+	// for a turn the agent started on its own it waits; ok is false between
+	// turns.
+	Run func(ctx context.Context) (run AgentRun, ok bool, err error)
+}
+
+// AgentMount is what the product mounted into an agent's process: the key
+// it was mounted under, the servers, and Release, run once the process
+// exited; Release is nil when nothing was mounted.
+type AgentMount struct {
+	Key     string
+	Servers []AgentMCPServer
+	Release func()
+}
+
+// AgentMCPProvider mounts the product's HTTP MCP servers into agents'
+// processes. MountKey names what a thread's agent gets mounted now; a
+// process that lives on across turns and was mounted under another key is
+// replaced before the next turn. Mount mounts the servers of a new process.
 type AgentMCPProvider interface {
-	ServersForTurn(ctx context.Context, turn AgentTurn) (servers []AgentMCPServer, release func(), err error)
+	MountKey(ctx context.Context, thread AgentThread) (string, error)
+	Mount(ctx context.Context, proc AgentProcess) (AgentMount, error)
 }
 
 // AgentTurn is one turn of a thread an agent runs: the owner's input, sent
@@ -30,12 +67,32 @@ type AgentTurn struct {
 	AgentSession string
 	WorkDir      string
 	Input        string
-	// MCPServers are the HTTP MCP servers mounted into the session for this turn.
-	MCPServers []AgentMCPServer
 	// Settings are what the turn sets the session's model and permission
 	// mode to before it sends the input.
 	Settings AgentSettings
+	// Initiated is a turn the agent started on its own, for which the kernel
+	// opened the run: the runner joins it and sends no input.
+	Initiated bool
 }
+
+// Thread is the thread the turn runs in.
+func (t AgentTurn) Thread() AgentThread {
+	return AgentThread{SessionID: t.SessionID, Agent: t.Agent, WorkDir: t.WorkDir}
+}
+
+// AgentTurnOpener opens runs for turns agents start on their own, as Claude
+// Code does once a background task ends.
+type AgentTurnOpener interface {
+	// OpenAgentTurn opens a run for a turn the thread's agent started on
+	// its own, with input as the run's input, unless a run of the thread is
+	// going; it reports whether it opened one. The run reaches the agent's
+	// runner as an Initiated turn.
+	OpenAgentTurn(ctx context.Context, sessionID, input string) (bool, error)
+}
+
+// WakeAgentTurn is what wakes a run the kernel opens for a turn the agent
+// started on its own.
+const WakeAgentTurn = "the agent started a turn on its own"
 
 // AgentSettings are the model and the permission mode a turn asks the
 // agent's session for, as values the agent reports; empty leaves the agent's
@@ -82,16 +139,18 @@ type AgentPermission struct {
 	Kind      string
 	Title     string
 	Arguments string
-	// Diffs are the changes the call would make to files, as the agent
-	// shows them.
+	// Diffs are the changes the call would make to files.
 	Diffs []AgentDiff
-	// MCP is the MCP tool the call goes to when the agent attests that it
-	// is a tool of a server the turn mounted, and nil otherwise.
+	// Plan is the plan the agent asks the owner to approve as it leaves its
+	// plan mode, empty for other calls.
+	Plan string
+	// MCP is the MCP tool the call goes to when the runner proved that it is
+	// a tool of a server mounted into the agent's process, and nil otherwise.
 	MCP *AgentMCPTool
 }
 
-// AgentMCPTool is a tool of an MCP server mounted into a turn: the server by
-// the name the turn mounted it with, and the tool by its name there.
+// AgentMCPTool is a tool of an MCP server mounted into an agent's process:
+// the server by the name it was mounted with, and the tool by its name there.
 type AgentMCPTool struct {
 	Server string
 	Tool   string
@@ -127,21 +186,88 @@ const (
 	AgentRefused
 )
 
+// AgentQuestion is a question an agent asks the owner, with the options it
+// offers; the owner may answer in words of their own.
+type AgentQuestion struct {
+	ToolCallID string
+	// Header is the question's short title.
+	Header   string
+	Question string
+	Options  []AgentQuestionOption
+	// MultiSelect lets the owner pick several options, which they name in
+	// their answer.
+	MultiSelect bool
+}
+
+// AgentQuestionOption is an option an agent offers for a question.
+type AgentQuestionOption struct {
+	Label       string
+	Description string
+}
+
+// AgentUsage is what one of an agent's replies used, as the agent reports
+// it: its token counts and cost, and the same by model.
+type AgentUsage struct {
+	Usage      map[string]any `json:"usage"`
+	ModelUsage map[string]any `json:"model_usage,omitempty"`
+	CostUSD    float64        `json:"cost_usd"`
+}
+
+// AgentLimits are the owner's rate limits with the agent's provider as the
+// agent last reported them.
+type AgentLimits struct {
+	Status  string             `json:"status"`
+	Windows []AgentLimitWindow `json:"windows"`
+}
+
+// AgentLimitWindow is one rate limit window: its name, such as five_hour,
+// how much of it is used from 0 to 1, when it resets and its status.
+type AgentLimitWindow struct {
+	Name        string    `json:"name"`
+	Utilization float64   `json:"utilization"`
+	ResetsAt    time.Time `json:"resets_at"`
+	Status      string    `json:"status"`
+}
+
+// AgentProcessStart is an agent process a runner started for a thread: its
+// process ID, whether it resumed the thread's session and the agent's
+// version.
+type AgentProcessStart struct {
+	PID     int    `json:"pid"`
+	Resumed bool   `json:"resumed"`
+	Version string `json:"version"`
+}
+
+// Events a run of an agent's thread records for the product, which clients
+// are not shown: an agent process it started, what the agent's replies
+// used, and the owner's rate limits as they changed.
+const (
+	EventAgentProcessStarted = "agent.process_started"
+	EventAgentUsage          = "agent.usage"
+	EventAgentRateLimits     = "agent.rate_limits"
+)
+
 // AgentTurnHooks are how a turn reports while it goes. Emit, Plan,
-// SessionOpened and Prompting record; their errors end the turn. A turn
-// that reattaches the thread's session calls Prompting just before it sends
-// its input. A turn that opens a new session calls SessionOpened and then
-// Prompting once the agent first answers the input, or ends the turn
-// cleanly without a word: agents such as claude-agent-acp write a new
-// session down only once its first turn runs, so a session the agent never
-// answered in cannot be reattached.
-// Ask waits for the owner's answer, or for ctx to end.
+// SessionOpened, Prompting, Usage, Limits and ProcessStarted record; their
+// errors end the turn. A turn that reattaches the thread's session calls
+// Prompting just before it sends its input. A turn that opens a new session
+// calls SessionOpened and then Prompting once the agent first answers the
+// input, or ends the turn cleanly without a word: agents write a new session
+// down only once its first turn runs, so a session the agent never answered
+// in cannot be reattached.
+// Ask waits for the owner's answer to a call, and Question for their answer
+// to a question, which answered is false for when they decline it; both
+// wait until ctx ends at most.
 type AgentTurnHooks struct {
-	Emit          func(StreamItem) error
-	Plan          func(PlanUpdate) error
-	SessionOpened func(agentSession string) error
-	Prompting     func() error
-	Ask           func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
+	Emit           func(StreamItem) error
+	Plan           func(PlanUpdate) error
+	SessionOpened  func(agentSession string) error
+	Prompting      func() error
+	Ask            func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
+	Question       func(ctx context.Context, question AgentQuestion) (answer string, answered bool, err error)
+	Usage          func(AgentUsage) error
+	Limits         func(AgentLimits) error
+	ProcessStarted func(AgentProcessStart) error
 }
 
 // EventAgentPrompted is recorded on a run of an agent's thread when the
