@@ -139,7 +139,7 @@ type AgentTool struct {
 const claudeCodeRefusal = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
 
 // AgentMCPCall exercises a mounted HTTP MCP server from inside the scripted
-// agent process.
+// agent process: Server, the only one mounted when empty.
 type AgentMCPCall struct {
 	Server     string         `json:"server,omitempty"`
 	SaveAs     string         `json:"save_as,omitempty"`
@@ -989,9 +989,15 @@ func (p *turnPlayer) resolveMCPServer(call AgentMCPCall) (sdk.McpServerHttpInlin
 	}
 	p.agent.mu.Lock()
 	defer p.agent.mu.Unlock()
-	srv, ok := p.agent.servers[call.Server]
+	name := call.Server
+	if name == "" && len(p.agent.servers) == 1 {
+		for only := range p.agent.servers {
+			name = only
+		}
+	}
+	srv, ok := p.agent.servers[name]
 	if !ok {
-		return sdk.McpServerHttpInline{}, fmt.Errorf("no mounted HTTP MCP server named %q", call.Server)
+		return sdk.McpServerHttpInline{}, fmt.Errorf("no mounted HTTP MCP server named %q", name)
 	}
 	return srv, nil
 }

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,7 +95,8 @@ type ClaudeStep struct {
 // ClaudeTool is a call the process makes and carries out itself. Ask asks
 // the client's permission first; a refusal fails the call without carrying
 // it out. Write is a file in the working directory the call writes with
-// Output.
+// Output; Exec is a command it runs there, whose output is the call's when
+// Output is empty.
 type ClaudeTool struct {
 	ID     string         `json:"id"`
 	Name   string         `json:"name"`
@@ -103,6 +105,7 @@ type ClaudeTool struct {
 	Fail   bool           `json:"fail,omitempty"`
 	Ask    bool           `json:"ask,omitempty"`
 	Write  string         `json:"write,omitempty"`
+	Exec   []string       `json:"exec,omitempty"`
 }
 
 // ClaudeQuestion is a question AskUserQuestion asks, with its options.
@@ -896,6 +899,15 @@ func (c *fakeClaude) tool(tool ClaudeTool, interrupted <-chan struct{}) (bool, e
 	if tool.Write != "" {
 		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
 			return false, err
+		}
+	}
+	if len(tool.Exec) > 0 {
+		out, err := exec.CommandContext(context.Background(), tool.Exec[0], tool.Exec[1:]...).CombinedOutput()
+		if err != nil {
+			return false, fmt.Errorf("scripted exec %v: %w\n%s", tool.Exec, err, out)
+		}
+		if tool.Output == "" {
+			tool.Output = string(out)
 		}
 	}
 	return false, c.toolResult(tool.ID, tool.Output, tool.Fail)
