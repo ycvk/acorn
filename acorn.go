@@ -75,8 +75,8 @@ type Hooks struct {
 	// AgentMCP mounts the product's HTTP MCP servers into the processes of
 	// agents; nil mounts none.
 	AgentMCP core.AgentMCPProvider
-	// AgentSettings gives agent turns the session's model and permission
-	// mode; nil leaves the agent's own.
+	// AgentSettings gives agent turns the session's model, effort and
+	// permission mode; nil leaves the agent's own.
 	AgentSettings core.AgentSettingsProvider
 	// AgentPermissions decides calls agents ask permission for before the
 	// owner is asked; nil asks the owner about every one.
@@ -358,8 +358,24 @@ func (k *Kernel) Busy(ctx context.Context) (bool, error) {
 	return k.store.RunsInProcess(ctx)
 }
 
-// AgentOptions starts the configured agent in dir and reads the model and
-// the permission mode its sessions offer. It needs the kernel started.
+// SettleAgent sets the session of the thread's agent to settings while its
+// turn runs, for the agent's next call of the model on, and reports whether it
+// did. It does not when no turn runs or the agent takes settings only as a
+// turn starts; the thread's next turn then asks Hooks.AgentSettings.
+func (k *Kernel) SettleAgent(ctx context.Context, threadID string, settings core.AgentSettings) (bool, error) {
+	if k.agents == nil {
+		return false, errors.New("acorn: SettleAgent needs the kernel started")
+	}
+	thread, err := k.store.LoadSession(ctx, threadID)
+	if err != nil {
+		return false, err
+	}
+	return k.agents.settle(ctx, *thread, settings)
+}
+
+// AgentOptions starts the configured agent in dir and reads the models, with
+// the effort each takes, and the permission modes its sessions offer. It needs
+// the kernel started.
 func (k *Kernel) AgentOptions(ctx context.Context, agent, dir string) (core.AgentOptions, error) {
 	if k.agents == nil {
 		return core.AgentOptions{}, errors.New("acorn: AgentOptions needs the kernel started")

@@ -31,7 +31,17 @@ func (r *agentRunners) RunTurn(ctx context.Context, turn core.AgentTurn, hooks c
 	return r.acp.RunTurn(ctx, turn, hooks)
 }
 
-// Options reads the model and the permission mode the agent offers.
+// settle sets the session of a thread whose turn runs now, and reports whether
+// it did. An ACP agent's session is set as its next turn starts.
+func (r *agentRunners) settle(ctx context.Context, thread core.SessionRecord, settings core.AgentSettings) (bool, error) {
+	if agent, ok := r.cfg.Agent(thread.Agent); !ok || !agent.SpeaksClaudeCode() {
+		return false, nil
+	}
+	return r.claude.Settle(ctx, thread.SessionID, settings)
+}
+
+// Options reads the models with their effort and the permission modes the
+// agent offers.
 func (r *agentRunners) Options(ctx context.Context, name, dir string) (core.AgentOptions, error) {
 	agent, ok := r.cfg.Agent(name)
 	if !ok {

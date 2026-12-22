@@ -479,18 +479,18 @@ func TestClaudeCodeShowsItsPlanAndEditsForApproval(t *testing.T) {
 	}
 }
 
-// The thread's model and permission mode are set on the process: the mode
+// The thread's model, effort and permission mode are set on the process: the mode
 // as it starts, then each by a control request before a turn whose settings
 // differ from the process's. A value Claude Code does not offer fails the
 // turn before the message is sent.
-func TestClaudeCodeTakesTheThreadsModelAndModeOnItsProcess(t *testing.T) {
+func TestClaudeCodeTakesTheThreadsSettingsOnItsProcess(t *testing.T) {
 	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
 		{Steps: []acorntest.ClaudeStep{{Say: "one"}}},
 		{Steps: []acorntest.ClaudeStep{{Say: "two"}}},
 		{Steps: []acorntest.ClaudeStep{{Say: "three"}}},
 	}})
 	settings := &agentSettings{}
-	settings.set(core.AgentSettings{Model: "sonnet", Mode: "acceptEdits"})
+	settings.set(core.AgentSettings{Model: "sonnet", Effort: "low", Mode: "acceptEdits"})
 	k, threadID, _ := openClaude(t, claude, Hooks{AgentSettings: settings})
 	defer closeKernel(t, k)
 	waitRun(t, k, sendOwner(t, k, threadID, "one").ID, "completed")
@@ -498,10 +498,18 @@ func TestClaudeCodeTakesTheThreadsModelAndModeOnItsProcess(t *testing.T) {
 	waitRun(t, k, sendOwner(t, k, threadID, "two").ID, "completed")
 	settings.set(core.AgentSettings{Model: "haiku", Mode: "plan"})
 	waitRun(t, k, sendOwner(t, k, threadID, "three").ID, "completed")
-	settings.set(core.AgentSettings{Model: "opus"})
-	refused := sendOwner(t, k, threadID, "four")
-	if failure := waitFailed(t, k, refused.ID); !strings.Contains(failure, core.ErrAgentSetting.Error()) || !strings.Contains(failure, `"opus"`) {
-		t.Fatalf("a model Claude Code does not offer fails with %q", failure)
+	for _, refused := range []struct {
+		settings core.AgentSettings
+		want     string
+	}{
+		{core.AgentSettings{Model: "opus"}, `"opus"`},
+		{core.AgentSettings{Effort: "max"}, `runs claude-haiku with the effort "low" when asked for "max"`},
+	} {
+		settings.set(refused.settings)
+		run := sendOwner(t, k, threadID, "four")
+		if failure := waitFailed(t, k, run.ID); !strings.Contains(failure, core.ErrAgentSetting.Error()) || !strings.Contains(failure, refused.want) {
+			t.Fatalf("settings %+v Claude Code does not offer fail with %q", refused.settings, failure)
+		}
 	}
 	started := claude.Logged(t, "start")
 	if len(started) != 1 || !hasArgs(started[0].Args, "--permission-mode", "acceptEdits") {
@@ -509,15 +517,53 @@ func TestClaudeCodeTakesTheThreadsModelAndModeOnItsProcess(t *testing.T) {
 	}
 	var set []string
 	for _, entry := range claude.Log(t) {
-		if entry.Method == "set_model" || entry.Method == "set_permission_mode" {
+		if strings.HasPrefix(entry.Method, "set_") {
 			set = append(set, entry.Method+"="+entry.Text)
 		}
 	}
-	if want := []string{"set_model=sonnet", "set_model=haiku", "set_permission_mode=plan"}; !slices.Equal(set, want) {
+	if want := []string{"set_model=sonnet", "set_effort=low", "set_model=haiku", "set_permission_mode=plan", "set_effort=max"}; !slices.Equal(set, want) {
 		t.Fatalf("Claude Code was set %v, want %v", set, want)
 	}
 	if said := claude.Logged(t, "message"); len(said) != 3 {
 		t.Fatalf("Claude Code was told %+v", said)
+	}
+}
+
+// The session is set while its turn runs, on the process at work; between
+// turns nothing is set, as the next turn asks for its settings itself, and an
+// ACP agent takes none during its turn.
+func TestSettlingAnAgentDuringItsTurn(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{{Steps: []acorntest.ClaudeStep{{Hold: true}}}}})
+	k, threadID, _ := openClaude(t, claude, Hooks{})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	want := core.AgentSettings{Model: "haiku", Effort: "low", Mode: "plan"}
+	if set, err := k.SettleAgent(ctx, threadID, want); set || err != nil {
+		t.Fatalf("settling before a turn = %v, %v", set, err)
+	}
+	run := sendOwner(t, k, threadID, "Hold on")
+	waitFor(t, "the turn", func() bool { return len(claude.Logged(t, "message")) == 1 })
+	if set, err := k.SettleAgent(ctx, threadID, want); !set || err != nil {
+		t.Fatalf("settling during a turn = %v, %v", set, err)
+	}
+	if set, err := k.SettleAgent(ctx, threadID, core.AgentSettings{Model: "gpt"}); set || !errors.Is(err, core.ErrAgentSetting) {
+		t.Fatalf("settling on a model Claude Code does not offer = %v, %v", set, err)
+	}
+	var log []string
+	for _, entry := range claude.Log(t) {
+		if entry.Method == "message" || strings.HasPrefix(entry.Method, "set_") {
+			log = append(log, entry.Method+"="+entry.Text)
+		}
+	}
+	if want := []string{"message=Hold on", "set_model=haiku", "set_effort=low", "set_permission_mode=plan"}; !slices.Equal(log, want) {
+		t.Fatalf("Claude Code was told %v, want %v", log, want)
+	}
+	if err := k.Services().Runs.InterruptRun(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFailed(t, k, run.ID)
+	if set, err := k.SettleAgent(ctx, threadID, want); set || err != nil {
+		t.Fatalf("settling after the turn = %v, %v", set, err)
 	}
 }
 
@@ -1031,11 +1077,14 @@ func TestAThreadShowsWhatItsAgentUsed(t *testing.T) {
 	}
 }
 
-// The kernel reads the models Claude Code offers from its handshake, in a
-// process it starts without a session and closes; the permission modes are
-// Claude Code's, and a new session has default of both.
+// The kernel reads the models Claude Code offers with the effort each takes
+// from its handshake, and the ones the owner's settings choose, in a process it
+// starts without a session and closes; the permission modes are Claude Code's,
+// and a new session has default.
 func TestKernelReadsClaudeCodesOptions(t *testing.T) {
-	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Models: []string{"default", "sonnet", "opus"}})
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{
+		Models: []string{"default", "sonnet", "opus"}, Running: "sonnet", Efforts: map[string][]string{"sonnet": {"high", "max"}, "opus": {}},
+	})
 	k, _, dir := openClaude(t, claude, Hooks{})
 	defer closeKernel(t, k)
 	options, err := k.AgentOptions(context.Background(), "claude", dir)
@@ -1044,12 +1093,22 @@ func TestKernelReadsClaudeCodesOptions(t *testing.T) {
 	}
 	var models, modes []string
 	for _, v := range options.Model.Values {
-		models = append(models, v.ID)
+		levels := ""
+		if v.Effort != nil {
+			for _, level := range v.Effort.Values {
+				levels += " " + level.ID
+			}
+			levels += " now " + v.Effort.Current
+		}
+		models = append(models, v.ID+levels)
+		if v.Resolved != "claude-"+v.ID {
+			t.Fatalf("the model %s stands for %q", v.ID, v.Resolved)
+		}
 	}
 	for _, v := range options.Mode.Values {
 		modes = append(modes, v.ID)
 	}
-	if !slices.Equal(models, []string{"default", "sonnet", "opus"}) || options.Model.Current != "default" {
+	if !slices.Equal(models, []string{"default low medium high now high", "sonnet high max now high", "opus"}) || options.Model.Current != "sonnet" {
 		t.Fatalf("models = %v, current %q", models, options.Model.Current)
 	}
 	if !slices.Equal(modes, []string{"default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"}) || options.Mode.Current != "default" {

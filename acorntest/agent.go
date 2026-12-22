@@ -68,6 +68,9 @@ type AgentScript struct {
 	Models      []string `json:"models,omitempty"`
 	Modes       []string `json:"modes,omitempty"`
 	GroupModels bool     `json:"group_models,omitempty"`
+	// Efforts are the values of the effort option while the session has a
+	// model, by the model; a model it leaves out has low and high.
+	Efforts map[string][]string `json:"efforts,omitempty"`
 	// ModesOnly reports Modes as the session's modes and no config options.
 	ModesOnly bool `json:"modes_only,omitempty"`
 	// SessionOptions declares and answers session/options.
@@ -596,6 +599,9 @@ func (a *scriptedAgent) open() ([]sdk.SessionConfigOption, *sdk.SessionModeState
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.current = map[string]string{}
+	if len(a.script.Models) > 0 {
+		a.current["model"] = a.script.Models[0]
+	}
 	for id, values := range a.choices() {
 		if len(values) > 0 {
 			a.current[id] = values[0]
@@ -618,6 +624,9 @@ func (a *scriptedAgent) choices() map[string][]string {
 	}
 	if len(choices) > 0 {
 		choices["effort"] = []string{"low", "high"}
+		if levels, ok := a.script.Efforts[a.current["model"]]; ok {
+			choices["effort"] = levels
+		}
 	}
 	return choices
 }
@@ -641,7 +650,7 @@ func (a *scriptedAgent) reported() ([]sdk.SessionConfigOption, *sdk.SessionModeS
 		category sdk.SessionConfigOptionCategory
 	}{{"model", sdk.SessionConfigOptionCategoryModel}, {"effort", sdk.SessionConfigOptionCategoryThoughtLevel}, {"mode", sdk.SessionConfigOptionCategoryMode}} {
 		values, ok := choices[option.id]
-		if !ok {
+		if !ok || len(values) == 0 {
 			continue
 		}
 		listed := make([]sdk.SessionConfigSelectOption, 0, len(values))
@@ -721,6 +730,9 @@ func (a *scriptedAgent) choose(id, value string) error {
 		value = coerced
 	}
 	a.current[id] = value
+	if levels := a.choices()["effort"]; id == "model" && len(levels) > 0 && !slices.Contains(levels, a.current["effort"]) {
+		a.current["effort"] = levels[0]
+	}
 	return nil
 }
 

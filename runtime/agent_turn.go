@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,7 +50,12 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		if turn.FilesDir, err = deps.Uploads.UploadDir(thread.SessionID); err != nil {
 			return err
 		}
-		turn.Input, turn.Images, err = agentMessage(ctx, deps.Files, deps.Uploads, thread.SessionID, req.Input, req.FileIDs)
+		if turn.Input, turn.Images, err = agentMessage(ctx, deps.Files, deps.Uploads, thread.SessionID, req.Input, req.FileIDs); err != nil {
+			return err
+		}
+		if thread.AgentHandover {
+			turn.Input, err = e.handOver(ctx, thread.SessionID, runID, turn.Input)
+		}
 		return err
 	}
 	if err := setup(); err != nil {
@@ -156,6 +163,38 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		ended.failure = err
 	}
 	return e.finishCollectedRun(ctx, runID, ended, sink)
+}
+
+// handoverMessages and handoverRunes bound what an agent that takes a thread
+// over is told of what was said: the newest messages, each to a length.
+const (
+	handoverMessages = 60
+	handoverRunes    = 4000
+)
+
+// handOver is input after what was said in the thread before the run, for an
+// agent that takes the thread over from another executor.
+func (e *Executor) handOver(ctx context.Context, sessionID, runID, input string) (string, error) {
+	messages, _, err := e.runRuntime.deps.Sources.MemoryMessages(ctx, sessionID, 0, 0, true, handoverMessages)
+	if err != nil {
+		return "", fmt.Errorf("what the thread's agent takes over: %w", err)
+	}
+	var said strings.Builder
+	for _, m := range slices.Backward(messages) {
+		text := strings.TrimSpace(m.Content)
+		if m.RunID == runID || text == "" {
+			continue
+		}
+		if runes := []rune(text); len(runes) > handoverRunes {
+			text = string(runes[:handoverRunes]) + "\n[cut]"
+		}
+		fmt.Fprintf(&said, "\n<message from=%q>\n%s\n</message>", m.Role, text)
+	}
+	if said.Len() == 0 {
+		return input, nil
+	}
+	return "Another agent worked in this thread until now, and you take over in the same directory, where its work is as it left it. This is what was said, oldest first:\n" +
+		said.String() + "\n\nThe owner's message now:\n\n" + input, nil
 }
 
 // policyAllows reports whether the product's AgentPermissionPolicy allows

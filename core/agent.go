@@ -74,8 +74,8 @@ type AgentTurn struct {
 	// FilesDir is where the files the owner sends in the thread are copied,
 	// for the agent to read; it may not exist yet.
 	FilesDir string
-	// Settings are what the turn sets the session's model and permission
-	// mode to before it sends the input.
+	// Settings are what the turn sets the session's model, effort and
+	// permission mode to before it sends the input.
 	Settings AgentSettings
 	// Initiated is a turn the agent started on its own, for which the kernel
 	// opened the run: the runner joins it and sends no input.
@@ -115,12 +115,13 @@ type AgentTurnOpener interface {
 // started on its own.
 const WakeAgentTurn = "the agent started a turn on its own"
 
-// AgentSettings are the model and the permission mode a turn asks the
-// agent's session for, as values the agent reports; empty leaves the agent's
-// own choice.
+// AgentSettings are the model, how hard it thinks and the permission mode a
+// turn asks the agent's session for, as values the agent reports; empty
+// leaves the agent's own choice.
 type AgentSettings struct {
-	Model string
-	Mode  string
+	Model  string
+	Effort string
+	Mode   string
 }
 
 // AgentSettingsProvider gives an agent turn its settings.
@@ -147,6 +148,13 @@ type AgentValue struct {
 	ID          string
 	Name        string
 	Description string
+	// Resolved is the model a model's ID stands for now, empty when the agent
+	// does not tell.
+	Resolved string
+	// Effort is how hard a model can think, from the least to the most, and
+	// what a new session with it has; nil for a model whose agent reports
+	// none, and for the values of other choices.
+	Effort *AgentChoice
 }
 
 // ErrAgentSetting fails a turn whose agent does not take a setting.

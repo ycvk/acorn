@@ -1063,14 +1063,16 @@ func TestAgentTurnRefusesMCPWhenAgentLacksHTTP(t *testing.T) {
 
 // An idle thread can switch its executor or reset its agent session via
 // SetThreadAgent; the next turn opens a fresh agent session, and switching
-// while a run is active or to an unknown agent is rejected.
+// while a run is active or to an unknown agent is rejected. An agent that takes
+// over is told once what was said; one that is reset starts over.
 func TestThreadSwitchesAgentAndResetsSession(t *testing.T) {
 	firstAgent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
 		{Steps: []acorntest.AgentStep{{Say: "first-1"}}},
 		{Steps: []acorntest.AgentStep{{Say: "first-2"}}},
 	}})
 	secondAgent := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{
-		{Steps: []acorntest.AgentStep{{Say: "second-1"}, {WaitCancel: true}}},
+		{Steps: []acorntest.AgentStep{{Say: "second-1"}}},
+		{Steps: []acorntest.AgentStep{{Say: "second-2"}, {WaitCancel: true}}},
 	}})
 	agentsYAML := "agents:\n" +
 		fmt.Sprintf("  - name: first\n    command: %s\n", mustAgentJSON(t, firstAgent.Command)) +
@@ -1114,8 +1116,24 @@ func TestThreadSwitchesAgentAndResetsSession(t *testing.T) {
 	if err != nil || updated.Agent != "second" {
 		t.Fatalf("switch to second = %+v, %v", updated, err)
 	}
-	busy := sendOwner(t, k, thread.ID, "turn 3")
-	waitFor(t, "second agent prompt", func() bool { return len(secondAgent.Logged(t, "session/prompt")) == 1 })
+	waitRun(t, k, sendOwner(t, k, thread.ID, "turn 3").ID, "completed")
+	busy := sendOwner(t, k, thread.ID, "turn 4")
+	waitFor(t, "second agent prompt", func() bool { return len(secondAgent.Logged(t, "session/prompt")) == 2 })
+	if told := firstAgent.Logged(t, "session/prompt"); told[1].Text != "turn 2" {
+		t.Fatalf("the agent that was reset was told %q", told[1].Text)
+	}
+	told := secondAgent.Logged(t, "session/prompt")
+	var at int
+	for _, said := range []string{"take over", "from=\"user\"", "turn 1", "from=\"assistant\"", "first-1", "turn 2", "first-1", "The owner's message now:", "turn 3"} {
+		i := strings.Index(told[0].Text[at:], said)
+		if i < 0 {
+			t.Fatalf("the agent that took over was told %q, without %q in its place", told[0].Text, said)
+		}
+		at += i
+	}
+	if strings.Count(told[0].Text, "turn 3") != 1 || told[1].Text != "turn 4" {
+		t.Fatalf("the agent that took over was told %q, then %q", told[0].Text, told[1].Text)
+	}
 	if _, err := threads.SetThreadAgent(ctx, thread.ID, "first"); !errors.Is(err, core.ErrThreadBusy) {
 		t.Fatalf("switch while busy = %v, want ErrThreadBusy", err)
 	}

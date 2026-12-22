@@ -32,6 +32,12 @@ type ClaudeScript struct {
 	// Models are the values of the models initialize offers; empty offers
 	// default, sonnet and haiku.
 	Models []string `json:"models,omitempty"`
+	// Running is the model a process starts with, as the owner's settings
+	// choose it; empty is the first it offers.
+	Running string `json:"running,omitempty"`
+	// Efforts are the levels of effort a model takes, by its value; a model
+	// it leaves out takes low, medium and high.
+	Efforts map[string][]string `json:"efforts,omitempty"`
 	// MCPSource, MCPURL and MCPStatus replace what mcp_status reports of the
 	// mounted servers: where they came from (dynamic), their address and
 	// their status (connected). MCPPending is how many mcp_status answers of
@@ -151,7 +157,7 @@ type ClaudeMCPCall struct {
 }
 
 // ClaudeLogEntry is one thing the scripted Claude Code saw or did. Method is
-// start, env, initialize, mcp_status, set_model, set_permission_mode,
+// start, env, initialize, mcp_status, set_model, set_effort, set_permission_mode,
 // interrupt, message, queued (a message sent during a turn), read (such a
 // message, once the turn reads it), background (a turn it starts on its own),
 // permission, mcp/call or mcp/error.
@@ -162,7 +168,7 @@ type ClaudeLogEntry struct {
 	// Args are the process's arguments, for start; Cwd where it runs.
 	Args []string `json:"args,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
-	// Text is the message, the model or mode set, the permission's tool and
+	// Text is the message, the model, effort or mode set, the permission's tool and
 	// answer as tool:behavior, the variable's value, or the MCP result.
 	Text string `json:"text,omitempty"`
 	// Images are the media types of the images a message shows.
@@ -296,6 +302,7 @@ func serveClaude(scriptPath string, args []string) error {
 	if err := json.Unmarshal(body, &c.script); err != nil {
 		return err
 	}
+	c.model, c.effort = or(c.script.Running, c.models()[0]), "high"
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
 			break
@@ -365,6 +372,7 @@ type fakeClaude struct {
 	mu          sync.Mutex
 	mode        string
 	model       string
+	effort      string
 	statusAsked int
 	requests    int
 	waiting     map[string]chan json.RawMessage
@@ -508,6 +516,9 @@ func (c *fakeClaude) control(line claudeInput) error {
 		Model        string `json:"model"`
 		Mode         string `json:"mode"`
 		CancelQueued bool   `json:"cancel_queued"`
+		Settings     struct {
+			EffortLevel string `json:"effortLevel"`
+		} `json:"settings"`
 	}
 	if err := json.Unmarshal(line.Request, &req); err != nil {
 		return err
@@ -523,7 +534,10 @@ func (c *fakeClaude) control(line claudeInput) error {
 		}
 		models := []map[string]any{}
 		for _, value := range c.models() {
-			models = append(models, map[string]any{"value": value, "displayName": ValueName(value), "description": "The " + value + " model"})
+			models = append(models, map[string]any{
+				"value": value, "displayName": ValueName(value), "description": "The " + value + " model",
+				"resolvedModel": "claude-" + value, "supportsEffort": len(c.efforts(value)) > 0, "supportedEffortLevels": c.efforts(value),
+			})
 		}
 		c.mu.Lock()
 		mode := c.mode
@@ -561,6 +575,26 @@ func (c *fakeClaude) control(line claudeInput) error {
 			return err
 		}
 		return c.success(line.RequestID, map[string]any{"model": "claude-" + req.Model})
+	case "apply_flag_settings":
+		// Claude Code takes any level and runs with the one it had when the
+		// model does not take it.
+		c.mu.Lock()
+		if slices.Contains(c.efforts(c.model), req.Settings.EffortLevel) {
+			c.effort = req.Settings.EffortLevel
+		}
+		c.mu.Unlock()
+		if err := c.log(ClaudeLogEntry{Method: "set_effort", Text: req.Settings.EffortLevel}); err != nil {
+			return err
+		}
+		return c.success(line.RequestID, nil)
+	case "get_settings":
+		c.mu.Lock()
+		applied := map[string]any{"model": "claude-" + c.model, "effort": c.effort}
+		if len(c.efforts(c.model)) == 0 {
+			applied["effort"] = nil
+		}
+		c.mu.Unlock()
+		return c.success(line.RequestID, map[string]any{"applied": applied})
 	case "set_permission_mode":
 		mode := req.Mode
 		if mode == "manual" {
@@ -609,6 +643,14 @@ func (c *fakeClaude) models() []string {
 		return c.script.Models
 	}
 	return []string{"default", "sonnet", "haiku"}
+}
+
+// efforts are the levels of effort the model takes.
+func (c *fakeClaude) efforts(model string) []string {
+	if levels, ok := c.script.Efforts[model]; ok {
+		return levels
+	}
+	return []string{"low", "medium", "high"}
 }
 
 func (c *fakeClaude) success(id string, response any) error {
