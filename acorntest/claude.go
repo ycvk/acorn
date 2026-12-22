@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -939,6 +940,9 @@ func (c *fakeClaude) stream(kind, text string) error {
 		field, delta = "thinking", "thinking_delta"
 	}
 	half := len(text) / 2
+	for half > 0 && !utf8.RuneStart(text[half]) {
+		half--
+	}
 	for _, part := range []string{text[:half], text[half:]} {
 		if err := c.emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "session_id": c.session, "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": delta, field: part}}}); err != nil {
 			return err
