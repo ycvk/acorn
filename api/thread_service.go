@@ -453,14 +453,46 @@ func (s *ThreadService) OpenFile(ctx context.Context, threadID, fileID string) (
 	return s.files.OpenThreadFile(ctx, threadID, fileID)
 }
 
-// maxMessageFiles caps the files one message sends.
-const maxMessageFiles = 10
+// MaxUploadBytes is the largest file UploadFile takes.
+func (s *ThreadService) MaxUploadBytes() int64 { return s.maxUploadBytes }
+
+// runMessages is how many of a thread's newest messages runFiles looks for a
+// run's among.
+const runMessages = 200
+
+// runFiles lists the files the owner sent with the messages runID started
+// on.
+func (s *ThreadService) runFiles(ctx context.Context, threadID, runID string) ([]string, error) {
+	messages, err := s.store.ListSessionMessages(ctx, threadID, runMessages)
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.files.ThreadFiles(ctx, threadID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, message := range messages {
+		if message.RunID != runID || message.Role != core.MessageRoleUser {
+			continue
+		}
+		for _, file := range files {
+			if file.MessageID == message.ID && file.Origin == core.ThreadFileFromOwner {
+				ids = append(ids, file.ID)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// MaxMessageFiles caps the files one message sends.
+const MaxMessageFiles = 10
 
 // unsentFiles checks that fileIDs name owner files of the thread no message
 // has sent yet.
 func (s *ThreadService) unsentFiles(ctx context.Context, threadID string, fileIDs []string) error {
-	if len(fileIDs) > maxMessageFiles {
-		return fmt.Errorf("%w: a message sends at most %d files", core.ErrInvalidThreadFile, maxMessageFiles)
+	if len(fileIDs) > MaxMessageFiles {
+		return fmt.Errorf("%w: a message sends at most %d files", core.ErrInvalidThreadFile, MaxMessageFiles)
 	}
 	files, err := s.files.ThreadFiles(ctx, threadID)
 	if err != nil {

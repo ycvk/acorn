@@ -238,11 +238,25 @@ func takeIntoRun(ctx context.Context, tx *sql.Tx, message core.QueuedMessage, ru
 	if err != nil {
 		return record, err
 	}
-	_, err = appendEvent(ctx, tx, runID, "run.input", map[string]any{
+	payload := map[string]any{
 		"queued_id":  strconv.FormatInt(message.ID, 10),
 		"message_id": strconv.FormatInt(record.ID, 10),
 		"text":       record.Content,
-	})
+	}
+	if len(message.FileIDs) > 0 {
+		all, err := threadFilesIn(ctx, tx, message.SessionID)
+		if err != nil {
+			return record, err
+		}
+		files := []map[string]any{}
+		for _, file := range all {
+			if file.MessageID == record.ID {
+				files = append(files, map[string]any{"id": file.ID, "name": file.Name, "mime_type": file.MIME, "size_bytes": file.Size})
+			}
+		}
+		payload["files"] = files
+	}
+	_, err = appendEvent(ctx, tx, runID, "run.input", payload)
 	return record, err
 }
 
@@ -361,6 +375,7 @@ func startQueuedRun(ctx context.Context, tx *sql.Tx, process, sessionID, runID s
 			return nil, err
 		}
 		start.Messages = append(start.Messages, record)
+		start.FileIDs = append(start.FileIDs, message.FileIDs...)
 		if record.Content != "" {
 			texts = append(texts, record.Content)
 		}

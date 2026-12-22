@@ -3,6 +3,7 @@ package acp
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,7 +238,13 @@ func session(ctx context.Context, conn *sdk.ClientSideConnection, client *turnCl
 	}
 	// The prompt goes on when ctx ends: RunTurn asks the agent to cancel, and
 	// the agent ends the prompt as cancelled.
-	resp, err := conn.Prompt(context.WithoutCancel(ctx), sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(turn.Input)}})
+	prompt := []sdk.ContentBlock{sdk.TextBlock(turn.Input)}
+	if info.AgentCapabilities.PromptCapabilities.Image {
+		for _, image := range turn.Images {
+			prompt = append(prompt, sdk.ImageBlock(base64.StdEncoding.EncodeToString(image.Data), image.MIME))
+		}
+	}
+	resp, err := conn.Prompt(context.WithoutCancel(ctx), sdk.PromptRequest{SessionId: id, Prompt: prompt})
 	if err != nil {
 		return explainRequest(name, "session/prompt", err)
 	}

@@ -131,7 +131,11 @@ func (w *headWriter) Write(p []byte) (int, error) {
 
 // ThreadFiles lists a thread's files, oldest first.
 func (s *Store) ThreadFiles(ctx context.Context, sessionID string) ([]core.ThreadFile, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+threadFileColumns+` FROM thread_files WHERE session_id = ? ORDER BY created_at, file_id`, sessionID)
+	return threadFilesIn(ctx, s.db, sessionID)
+}
+
+func threadFilesIn(ctx context.Context, q Querier, sessionID string) ([]core.ThreadFile, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+threadFileColumns+` FROM thread_files WHERE session_id = ? ORDER BY created_at, file_id`, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("list thread files: %w", err)
 	}

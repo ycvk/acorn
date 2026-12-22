@@ -136,13 +136,6 @@ func (s *RunService) SendMessage(ctx context.Context, threadID, input string, fi
 		return nil, err
 	}
 	if len(fileIDs) > 0 {
-		thread, err := s.store.LoadSession(ctx, threadID)
-		if err != nil {
-			return nil, err
-		}
-		if thread.Agent != "" {
-			return nil, fmt.Errorf("%w: agent %s takes no files", ErrInvalidRequest, thread.Agent)
-		}
 		sent, err := s.store.OwnerMessageSent(ctx, threadID, clientID)
 		if err != nil {
 			return nil, err
@@ -248,48 +241,59 @@ func (s *RunService) ResumeCutRuns(ctx context.Context) error {
 		if !core.ResumesCutRun(runs) {
 			continue
 		}
-		input, err := s.resumeInput(ctx, threadID, runs[0])
+		input, fileIDs, err := s.resumeInput(ctx, threadID, runs)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("resume thread %s: %w", threadID, err))
 			continue
 		}
-		if _, err := s.CreateScheduledRun(ctx, threadID, input, ScheduledRun{Reason: ResumeWake}); err != nil {
+		if _, err := s.CreateScheduledRun(ctx, threadID, input, ScheduledRun{Reason: ResumeWake, FileIDs: fileIDs}); err != nil {
 			errs = append(errs, fmt.Errorf("resume thread %s: %w", threadID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// resumeInput is the input of the run that continues cut, the newest run of
-// threadID. The conversation holds cut's request, so the run is told to find
+// resumeInput is the input of the run that continues cut, the newest of
+// threadID's runs, and the files the owner sent with it. The conversation holds cut's request, so the run is told to find
 // it there, except in an agent's thread whose session never held cut's
 // input, as a run without core.EventAgentPrompted tells: the agent's session
 // holds only what it got and answered, so the run sends that input,
 // as it is when cut continued earlier work and after ResumeUnsentInput when
 // it was the owner's.
-func (s *RunService) resumeInput(ctx context.Context, threadID string, cut core.StartedRun) (string, error) {
+func (s *RunService) resumeInput(ctx context.Context, threadID string, runs []core.StartedRun) (string, []string, error) {
+	cut := runs[0]
 	thread, err := s.store.LoadSession(ctx, threadID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if thread.Agent == "" {
-		return ResumeInput, nil
+		return ResumeInput, nil, nil
 	}
 	events, err := s.store.LoadEvents(ctx, cut.RunID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if slices.ContainsFunc(events, func(event core.EventRecord) bool { return event.Kind == core.EventAgentPrompted }) {
-		return ResumeInput, nil
+		return ResumeInput, nil, nil
 	}
 	run, err := s.store.LoadRun(ctx, cut.RunID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if cut.Role == core.MessageRoleWake {
-		return run.Input, nil
+	input := run.Input
+	if cut.Role != core.MessageRoleWake {
+		input = ResumeUnsentInput + run.Input
 	}
-	return ResumeUnsentInput + run.Input, nil
+	if !strings.HasPrefix(input, ResumeUnsentInput) {
+		return input, nil, nil
+	}
+	// The input is the owner's of the newest run they started.
+	i := slices.IndexFunc(runs, func(r core.StartedRun) bool { return r.Role == core.MessageRoleUser })
+	if i < 0 {
+		return input, nil, nil
+	}
+	files, err := s.threads.runFiles(ctx, threadID, runs[i].RunID)
+	return input, files, err
 }
 
 // ScheduledRun is a run Acorn starts itself: what woke it, the sources its
@@ -300,6 +304,8 @@ type ScheduledRun struct {
 	Autonomous bool
 	// Standalone runs see their input alone, without the thread's history.
 	Standalone bool
+	// FileIDs are the files the owner sent with the input.
+	FileIDs []string
 	// Prepare runs once the run exists and before it is assembled, as
 	// core.ExecuteRequest.Prepare.
 	Prepare func(ctx context.Context, runID string) error
@@ -343,6 +349,7 @@ func (s *RunService) startRun(ctx context.Context, threadID string, message *cor
 	}
 	if scheduled != nil {
 		req.Prepare = scheduled.Prepare
+		req.FileIDs = scheduled.FileIDs
 		req.SourceIDs = append([]string(nil), scheduled.SourceIDs...)
 		req.Autonomous = scheduled.Autonomous
 		req.Standalone = scheduled.Standalone

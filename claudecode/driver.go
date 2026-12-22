@@ -315,6 +315,12 @@ func (d *Driver) startProcess(ctx context.Context, p *process, turn core.AgentTu
 		}
 		args = append(args, "--mcp-config", string(mcpConfig))
 	}
+	// The owner sent the files for the agent to read, so reading them asks
+	// for nothing; writing there does. The rule's path is absolute after //,
+	// and an empty one would allow reading everything.
+	if turn.FilesDir != "" {
+		args = append(args, "--allowedTools", "Read(/"+turn.FilesDir+"/**)")
+	}
 	p.mode = mode
 	if err := p.start(ctx, args, childEnv(d.env()), d.handle); err != nil {
 		if p.mount.Release != nil {

@@ -102,7 +102,11 @@ func runEventData(kind string, payload map[string]any) (any, error) {
 		value, _ := objectField(payload, "targets")
 		return RunResumeRequestedData{Targets: value}, nil
 	case "run.input":
-		return RunInputData{QueuedID: topLevelString(payload, "queued_id"), MessageID: topLevelString(payload, "message_id"), Text: topLevelString(payload, "text")}, nil
+		files, err := projectInputFiles(payload)
+		if err != nil {
+			return nil, err
+		}
+		return RunInputData{QueuedID: topLevelString(payload, "queued_id"), MessageID: topLevelString(payload, "message_id"), Text: topLevelString(payload, "text"), Files: files}, nil
 	case "elicitation.pending", "elicitation.decided":
 		return ElicitationData{
 			ActionID:        topLevelString(payload, "action_id"),
@@ -175,6 +179,27 @@ func projectSubRuns(attempts []core.SubRun) []SubRunData {
 
 // projectPlan reads the steps of a plan.updated payload; a plan without
 // steps, or a step without a label or with an unknown status, fails.
+func projectInputFiles(payload map[string]any) ([]ThreadFileInfo, error) {
+	raw, err := json.Marshal(payload["files"])
+	if err != nil {
+		return nil, projectionError("run.input files: %v", err)
+	}
+	var sent []struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		MIMEType  string `json:"mime_type"`
+		SizeBytes int64  `json:"size_bytes"`
+	}
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		return nil, projectionError("run.input files: %v", err)
+	}
+	var files []ThreadFileInfo
+	for _, f := range sent {
+		files = append(files, ThreadFileInfo{ID: f.ID, Name: f.Name, MIMEType: f.MIMEType, SizeBytes: f.SizeBytes, Origin: core.ThreadFileFromOwner})
+	}
+	return files, nil
+}
+
 func projectPlan(payload map[string]any) ([]PlanStepData, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {

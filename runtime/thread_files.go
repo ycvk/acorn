@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
@@ -15,11 +16,13 @@ import (
 )
 
 // UploadHost keeps copies of the files the owner sent where the agent works
-// on them.
+// on them, each thread's in a directory of its own. Uploads lists the ids of
+// the files copied by thread.
 type UploadHost interface {
-	Uploads(ctx context.Context) (string, []string, error)
-	PutUpload(ctx context.Context, id, name string, content io.Reader, size int64) error
-	DeleteUpload(ctx context.Context, id string) error
+	UploadDir(sessionID string) (string, error)
+	Uploads(ctx context.Context) (map[string][]string, error)
+	PutUpload(ctx context.Context, sessionID, id, name string, content io.Reader, size int64) error
+	DeleteUpload(ctx context.Context, sessionID, id string) error
 }
 
 // ownerFiles are the files the owner sent in a run's thread and where their
@@ -50,41 +53,32 @@ func loadOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost
 			sent = append(sent, file)
 		}
 	}
-	dir, err := copyOwnerFiles(ctx, files, host, sessionID, sent)
-	if err != nil {
-		slog.Warn("owner file copies failed", "thread", sessionID, "error", err)
-		out.missing = err.Error()
-		return out, nil
-	}
-	out.dir = dir
+	out.dir, out.missing = ownerFileCopies(ctx, files, host, sessionID, sent)
 	return out, nil
 }
 
+// ownerFileCopies copies sent where the agent works and returns the
+// directory, or why there is none.
+func ownerFileCopies(ctx context.Context, files core.ThreadFiles, host UploadHost, sessionID string, sent []core.ThreadFile) (dir, missing string) {
+	dir, err := copyOwnerFiles(ctx, files, host, sessionID, sent)
+	if err != nil {
+		slog.Warn("owner file copies failed", "thread", sessionID, "error", err)
+		return "", err.Error()
+	}
+	return dir, ""
+}
+
 func copyOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost, sessionID string, sent []core.ThreadFile) (string, error) {
-	dir, present, err := host.Uploads(ctx)
+	dir, err := host.UploadDir(sessionID)
 	if err != nil {
 		return "", err
 	}
-	live, err := files.OwnerThreadFileIDs(ctx)
+	present, err := sweepOwnerFiles(ctx, files, host)
 	if err != nil {
 		return "", err
-	}
-	keep := map[string]bool{}
-	for _, id := range live {
-		keep[id] = true
-	}
-	have := map[string]bool{}
-	for _, id := range present {
-		if !keep[id] {
-			if err := host.DeleteUpload(ctx, id); err != nil {
-				return "", err
-			}
-			continue
-		}
-		have[id] = true
 	}
 	for _, file := range sent {
-		if have[file.ID] {
+		if slices.Contains(present[sessionID], file.ID) {
 			continue
 		}
 		if err := putOwnerFile(ctx, files, host, sessionID, file); err != nil {
@@ -94,13 +88,75 @@ func copyOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost
 	return dir, nil
 }
 
+// sweepOwnerFiles removes the copies of files no thread holds any more and
+// returns those that were there, by thread.
+func sweepOwnerFiles(ctx context.Context, files core.ThreadFiles, host UploadHost) (map[string][]string, error) {
+	present, err := host.Uploads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	live, err := files.OwnerThreadFileIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keep := map[string]bool{}
+	for _, id := range live {
+		keep[id] = true
+	}
+	for thread, ids := range present {
+		for _, id := range ids {
+			if keep[id] {
+				continue
+			}
+			if err := host.DeleteUpload(ctx, thread, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return present, nil
+}
+
 func putOwnerFile(ctx context.Context, files core.ThreadFiles, host UploadHost, sessionID string, file core.ThreadFile) error {
 	_, content, err := files.OpenThreadFile(ctx, sessionID, file.ID)
 	if err != nil {
 		return err
 	}
 	defer content.Close()
-	return host.PutUpload(ctx, file.ID, file.Name, content, file.Size)
+	return host.PutUpload(ctx, sessionID, file.ID, file.Name, content, file.Size)
+}
+
+// agentMessage is an owner message as an agent gets it: its text, then the
+// files the owner sent with it by the paths of their copies, and the images
+// among them.
+func agentMessage(ctx context.Context, files core.ThreadFiles, host UploadHost, sessionID, text string, fileIDs []string) (string, []core.AgentImage, error) {
+	if len(fileIDs) == 0 {
+		return text, nil, nil
+	}
+	all, err := files.ThreadFiles(ctx, sessionID)
+	if err != nil {
+		return "", nil, fmt.Errorf("thread files: %w", err)
+	}
+	var sent []core.ThreadFile
+	var images []core.AgentImage
+	for _, id := range fileIDs {
+		i := slices.IndexFunc(all, func(f core.ThreadFile) bool { return f.ID == id })
+		if i < 0 {
+			return "", nil, fmt.Errorf("%w: %s", core.ErrThreadFileNotFound, id)
+		}
+		file := all[i]
+		sent = append(sent, file)
+		if !file.InlineImage() {
+			continue
+		}
+		data, err := readThreadFile(ctx, files, sessionID, id)
+		if err != nil {
+			return "", nil, fmt.Errorf("image %s: %w", id, err)
+		}
+		images = append(images, core.AgentImage{MIME: file.MIME, Data: data})
+	}
+	var copies ownerFiles
+	copies.dir, copies.missing = ownerFileCopies(ctx, files, host, sessionID, sent)
+	return strings.TrimSpace(text + "\n\n" + copies.filesNote(sent, false)), images, nil
 }
 
 // ownerFileImages loads the images the model is shown for messages in
@@ -138,19 +194,19 @@ func (o ownerFiles) note(messageID int64) string {
 	for _, notes := range o.notes {
 		parts = append(parts, notes[messageID])
 	}
-	return strings.TrimSpace(strings.Join(append(parts, o.filesNote(messageID)), "\n"))
+	return strings.TrimSpace(strings.Join(append(parts, o.filesNote(o.byMessage[messageID], true)), "\n"))
 }
 
-// filesNote lists the files the owner sent with a message for the model.
-func (o ownerFiles) filesNote(messageID int64) string {
-	sent := o.byMessage[messageID]
+// filesNote lists the files the owner sent with a message for the model;
+// shown says it is shown the images among them, which an agent may not be.
+func (o ownerFiles) filesNote(sent []core.ThreadFile, shown bool) string {
 	if len(sent) == 0 {
 		return ""
 	}
 	lines := []string{"[Files the owner sent with this message]"}
 	for _, file := range sent {
 		line := fmt.Sprintf("- %s (%s, %s)", file.Name, file.MIME, humanBytes(file.Size))
-		if file.InlineImage() {
+		if shown && file.InlineImage() {
 			line += ", shown with this message"
 		}
 		if o.dir != "" {

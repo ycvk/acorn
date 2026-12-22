@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -155,7 +156,9 @@ type ClaudeLogEntry struct {
 	Cwd  string   `json:"cwd,omitempty"`
 	// Text is the message, the model or mode set, the permission's tool and
 	// answer as tool:behavior, the variable's value, or the MCP result.
-	Text    string            `json:"text,omitempty"`
+	Text string `json:"text,omitempty"`
+	// Images are the media types of the images a message shows.
+	Images  []string          `json:"images,omitempty"`
 	Present bool              `json:"present,omitempty"`
 	Answers map[string]string `json:"answers,omitempty"`
 }
@@ -376,17 +379,62 @@ type claudeInput struct {
 		Response  json.RawMessage `json:"response"`
 	} `json:"response"`
 	Message *struct {
-		Content string `json:"content"`
+		Content claudeContent `json:"content"`
 	} `json:"message"`
 	UUID     string `json:"uuid"`
 	Priority string `json:"priority"`
+}
+
+// claudeContent is what a message holds: its text and the media types of its
+// images.
+type claudeContent struct {
+	text   string
+	images []string
+}
+
+// UnmarshalJSON reads a message's content, a text or a list of text and
+// image blocks.
+func (c *claudeContent) UnmarshalJSON(data []byte) error {
+	if json.Unmarshal(data, &c.text) == nil {
+		return nil
+	}
+	var blocks []struct {
+		Type   string `json:"type"`
+		Text   string `json:"text"`
+		Source struct {
+			Type      string `json:"type"`
+			MediaType string `json:"media_type"`
+			Data      []byte `json:"data"`
+		} `json:"source"`
+	}
+	if err := json.Unmarshal(data, &blocks); err != nil {
+		return err
+	}
+	for _, block := range blocks {
+		switch {
+		case block.Type == "text":
+			c.text += block.Text
+		case block.Type == "image" && block.Source.Type == "base64" && http.DetectContentType(block.Source.Data) == block.Source.MediaType:
+			c.images = append(c.images, block.Source.MediaType)
+		default:
+			return fmt.Errorf("a message holds a block Claude Code does not take: %s %s", block.Type, block.Source.MediaType)
+		}
+	}
+	return nil
 }
 
 func (m claudeInput) text() string {
 	if m.Message == nil {
 		return ""
 	}
-	return m.Message.Content
+	return m.Message.Content.text
+}
+
+func (m claudeInput) images() []string {
+	if m.Message == nil {
+		return nil
+	}
+	return m.Message.Content.images
 }
 
 // serve reads the client's lines: control requests are answered at once,
@@ -594,7 +642,7 @@ func (c *fakeClaude) duringTurn(m claudeInput) (bool, error) {
 	}
 	defer c.mu.Unlock()
 	c.pending = append(c.pending, m)
-	err := errors.Join(c.lifecycle(m.UUID, "queued"), c.write(ClaudeLogEntry{Method: "queued", Session: c.session, Text: m.text()}))
+	err := errors.Join(c.lifecycle(m.UUID, "queued"), c.write(ClaudeLogEntry{Method: "queued", Session: c.session, Text: m.text(), Images: m.images()}))
 	close(c.arrived)
 	c.arrived = make(chan struct{})
 	return true, err
@@ -627,7 +675,7 @@ func (c *fakeClaude) readPending() error {
 		if m.Priority != "next" {
 			return fmt.Errorf("a message sent during a turn has priority %q", m.Priority)
 		}
-		if err := errors.Join(c.lifecycle(m.UUID, "started"), c.log(ClaudeLogEntry{Method: "read", Session: c.session, Text: m.text()})); err != nil {
+		if err := errors.Join(c.lifecycle(m.UUID, "started"), c.log(ClaudeLogEntry{Method: "read", Session: c.session, Text: m.text(), Images: m.images()})); err != nil {
 			return err
 		}
 		c.read = append(c.read, m.UUID)
@@ -694,7 +742,7 @@ func (c *fakeClaude) rest(background *ClaudeBackground) error {
 // turn answers a message with the session's next turn and returns the turn
 // the process starts on its own after it.
 func (c *fakeClaude) turn(m claudeInput) (*ClaudeBackground, error) {
-	if err := c.log(ClaudeLogEntry{Method: "message", Session: c.session, Text: m.text()}); err != nil {
+	if err := c.log(ClaudeLogEntry{Method: "message", Session: c.session, Text: m.text(), Images: m.images()}); err != nil {
 		return nil, err
 	}
 	interrupted := c.armInterrupt()
@@ -939,6 +987,9 @@ func (c *fakeClaude) stream(kind, text string) error {
 		field, delta = "thinking", "thinking_delta"
 	}
 	half := len(text) / 2
+	for half > 0 && !utf8.RuneStart(text[half]) {
+		half--
+	}
 	for _, part := range []string{text[:half], text[half:]} {
 		if err := c.emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "session_id": c.session, "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": delta, field: part}}}); err != nil {
 			return err

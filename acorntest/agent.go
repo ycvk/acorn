@@ -30,6 +30,8 @@ type AgentScript struct {
 	NoLoad   bool `json:"no_load,omitempty"`
 	// NoMCPHTTP leaves mcpCapabilities.http false.
 	NoMCPHTTP bool `json:"no_mcp_http,omitempty"`
+	// Images declares that prompts may show images.
+	Images bool `json:"images,omitempty"`
 	// NeedsLogin answers every session request that the agent needs a login.
 	NeedsLogin bool `json:"needs_login,omitempty"`
 	// FailOpen answers every request that opens or reattaches a session
@@ -166,6 +168,8 @@ type AgentLogEntry struct {
 	// chosen permission option or cancelled, the variable's name, or the
 	// method of the request that stalls.
 	Text string `json:"text,omitempty"`
+	// Images are the media types of the images a prompt shows.
+	Images []string `json:"images,omitempty"`
 	// Cwd is where the process runs, for initialize, or the session's
 	// directory.
 	Cwd        string   `json:"cwd,omitempty"`
@@ -315,8 +319,9 @@ func (a *scriptedAgent) Initialize(context.Context, sdk.InitializeRequest) (sdk.
 		}
 	}
 	capabilities := sdk.AgentCapabilities{
-		LoadSession:     !a.script.NoLoad,
-		McpCapabilities: sdk.McpCapabilities{Http: !a.script.NoMCPHTTP},
+		LoadSession:        !a.script.NoLoad,
+		McpCapabilities:    sdk.McpCapabilities{Http: !a.script.NoMCPHTTP},
+		PromptCapabilities: sdk.PromptCapabilities{Image: a.script.Images},
 	}
 	if !a.script.NoResume {
 		capabilities.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
@@ -479,12 +484,16 @@ func (a *scriptedAgent) recordMCPServers(servers []sdk.McpServer) []string {
 
 func (a *scriptedAgent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
 	var text strings.Builder
+	var images []string
 	for _, block := range p.Prompt {
 		if block.Text != nil {
 			text.WriteString(block.Text.Text)
 		}
+		if block.Image != nil {
+			images = append(images, block.Image.MimeType)
+		}
 	}
-	if err := a.log(AgentLogEntry{Method: "session/prompt", Session: string(p.SessionId), Text: text.String()}); err != nil {
+	if err := a.log(AgentLogEntry{Method: "session/prompt", Session: string(p.SessionId), Text: text.String(), Images: images}); err != nil {
 		return sdk.PromptResponse{}, err
 	}
 	prompts, err := a.sessionPrompts(p.SessionId)
