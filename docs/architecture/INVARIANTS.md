@@ -90,7 +90,7 @@
   - `tests/architecture/dependency_direction_test.go`
 - **数据库结构按模块记版本**：`schema_modules` 记录各模块各自的版本，内核是其中一个模块，产品经 `Store.OpenModule` 加入自己的模块；`PRAGMA user_version` 停在 43。库里没有的模块在一个事务里按当前结构建好并写入版本；旧版本的模块在独占存储锁下按顺序迁移，每一步与模块版本在同一事务提交，外键在迁移期间关闭、每一步结束时不得有失效外键；版本比本构建新的模块拒绝打开。没有 `schema_modules` 的库只能经打开时给的升级函数先升到 v43，没给时拒绝；没有版本号的库也拒绝。内核的结构记录在 `store/testdata/schema/kernel-vN.sql`。
   - `store/schema_version_test.go`
-- **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
+- **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。写事务一开始就取写锁，别的进程正在写时等它写完（至多 5 秒）。
   - `store/store_read_pool_test.go`
 - **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
   - `store/store_owner_messages_test.go`
