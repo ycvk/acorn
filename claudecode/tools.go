@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ycvk/acorn/core"
@@ -78,15 +79,19 @@ func mcpName(tool string) (server, name string, ok bool) {
 	return server, name, ok && server != "" && name != ""
 }
 
-// mcpTool is the MCP tool a call goes to when it is a tool of a server the
+// mcpTool is the MCP tool a call goes to when its request names a server the
 // driver mounted and Claude Code reported as that server, and nil otherwise.
-func (p *process) mcpTool(tool string) *core.AgentMCPTool {
-	for _, server := range p.proven {
-		if name, ok := strings.CutPrefix(tool, "mcp__"+server+"__"); ok && name != "" {
-			return &core.AgentMCPTool{Server: server, Tool: name}
-		}
+// The tool's name alone does not tell: a server's name can begin another's.
+func (p *process) mcpTool(req canUseTool) *core.AgentMCPTool {
+	server := req.MCPServer
+	if server == nil || server.Source != "dynamic" || !slices.Contains(p.proven, server.Name) {
+		return nil
 	}
-	return nil
+	name, ok := strings.CutPrefix(req.ToolName, "mcp__"+server.Name+"__")
+	if !ok || name == "" {
+		return nil
+	}
+	return &core.AgentMCPTool{Server: server.Name, Tool: name}
 }
 
 // todoPlan is the run's plan as a call to the todo list writes it.

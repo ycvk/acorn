@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -466,4 +467,61 @@ type openerFunc func(ctx context.Context, sessionID, input string) (bool, error)
 
 func (f openerFunc) OpenAgentTurn(ctx context.Context, sessionID, input string) (bool, error) {
 	return f(ctx, sessionID, input)
+}
+
+// A permission request names the server its call goes to, as the tool's name
+// alone does not: a server's name can begin another's. The call is proven to
+// go to a mounted server only when the request names that one, as mounted by
+// the driver.
+func TestACallIsProvenByTheServerItsRequestNames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool, server string
+		want         *core.AgentMCPTool
+	}{
+		"named":                {tool: "mcp__oak__delete", server: `{"name":"oak","source":"dynamic"}`, want: &core.AgentMCPTool{Server: "oak", Tool: "delete"}},
+		"named beyond another": {tool: "mcp__oak__admin__delete", server: `{"name":"oak__admin","source":"dynamic"}`, want: &core.AgentMCPTool{Server: "oak__admin", Tool: "delete"}},
+		"not mounted":          {tool: "mcp__oak__other__delete", server: `{"name":"oak__other","source":"dynamic"}`},
+		"from the owner":       {tool: "mcp__oak__delete", server: `{"name":"oak","source":"user"}`},
+		"unnamed":              {tool: "mcp__oak__delete", server: `null`},
+		"named otherwise":      {tool: "mcp__other__delete", server: `{"name":"oak","source":"dynamic"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := &heard{}
+			p := newProcess(config.AgentConfig{Name: "claude", Command: []string{"claude"}}, core.AgentThread{SessionID: "thread", WorkDir: t.TempDir()})
+			p.stdin, p.proven = &written{}, []string{"oak", "oak__admin"}
+			tn := newTurn(context.Background(), p, core.AgentTurn{RunID: "run"}, h.hooks())
+			f, err := decodeFrame([]byte(`{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"` + tc.tool + `","mcp_server":` + tc.server + `,"input":{},"tool_use_id":"toolu_1"}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tn.handle(item{frame: f})
+			tn.asking.Wait()
+			if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].MCP, tc.want) {
+				t.Fatalf("the owner was asked about %+v, want %+v", h.asked[0].MCP, tc.want)
+			}
+		})
+	}
+}
+
+// A recorded call to a mounted server's tool is proven by its request.
+func TestARecordedMCPCallIsProven(t *testing.T) {
+	h := &heard{answer: core.AgentAllowed}
+	p := newProcess(config.AgentConfig{Name: "claude", Command: []string{"claude"}}, core.AgentThread{SessionID: "thread", WorkDir: t.TempDir()})
+	p.stdin, p.proven = &written{}, []string{"oak_probe2"}
+	tn := newTurn(context.Background(), p, core.AgentTurn{RunID: "run"}, h.hooks())
+	for _, line := range recording(t, "lifecycle") {
+		f, err := decodeFrame(line.Msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line.Dir == "out" && f.Type != "control_response" {
+			tn.handle(item{frame: f})
+		}
+	}
+	tn.asking.Wait()
+	if !slices.ContainsFunc(h.asked, func(p core.AgentPermission) bool {
+		return p.MCP != nil && *p.MCP == core.AgentMCPTool{Server: "oak_probe2", Tool: "echo"}
+	}) {
+		t.Fatalf("the owner was asked %+v", h.asked)
+	}
 }

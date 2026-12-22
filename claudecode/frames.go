@@ -136,13 +136,18 @@ type controlResponse struct {
 	Error     string          `json:"error"`
 }
 
-// canUseTool is Claude Code's request to allow a tool call.
+// canUseTool is Claude Code's request to allow a tool call. MCPServer is the
+// server of an MCP tool, by its name and where Claude Code got it from.
 type canUseTool struct {
 	Subtype     string          `json:"subtype"`
 	ToolName    string          `json:"tool_name"`
 	Input       json.RawMessage `json:"input"`
 	ToolUseID   string          `json:"tool_use_id"`
 	Description string          `json:"description"`
+	MCPServer   *struct {
+		Name   string `json:"name"`
+		Source string `json:"source"`
+	} `json:"mcp_server"`
 }
 
 // decodeFrame decodes a line Claude Code wrote. A line that is not a JSON

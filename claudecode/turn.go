@@ -653,7 +653,7 @@ func (t *turn) permission(req canUseTool) core.AgentPermission {
 		Title:      title,
 		Arguments:  arguments,
 		Diffs:      diffs(t.p.thread.WorkDir, req.ToolName, req.Input),
-		MCP:        t.p.mcpTool(req.ToolName),
+		MCP:        t.p.mcpTool(req),
 	}
 	if req.ToolName == "ExitPlanMode" {
 		var input struct {

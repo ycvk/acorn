@@ -969,11 +969,16 @@ func (c *fakeClaude) toolResult(id, output string, isError bool) error {
 	}}})
 }
 
-// permission asks the client to allow a call and waits for the answer: its
+// permission asks the client to allow a call, of the MCP server named server
+// when it is one of an MCP tool, and waits for the answer: its
 // behavior, the message of a refusal and the input it allows. An interrupt
 // while it waits makes Claude Code withdraw the request.
-func (c *fakeClaude) permission(id, name string, input map[string]any, interrupted <-chan struct{}) (behavior, message string, allowed json.RawMessage, stopped bool, err error) {
-	answer, err := c.request(map[string]any{"subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": input, "tool_use_id": id, "description": name}, interrupted)
+func (c *fakeClaude) permission(id, name, server string, input map[string]any, interrupted <-chan struct{}) (behavior, message string, allowed json.RawMessage, stopped bool, err error) {
+	request := map[string]any{"subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": input, "tool_use_id": id, "description": name}
+	if server != "" {
+		request["mcp_server"] = map[string]any{"name": server, "source": or(c.script.MCPSource, "dynamic")}
+	}
+	answer, err := c.request(request, interrupted)
 	if err != nil {
 		return "", "", nil, false, err
 	}
@@ -1029,7 +1034,7 @@ func (c *fakeClaude) tool(tool ClaudeTool, interrupted <-chan struct{}) (bool, e
 		return false, err
 	}
 	if tool.Ask {
-		behavior, message, _, stopped, err := c.permission(tool.ID, tool.Name, tool.Input, interrupted)
+		behavior, message, _, stopped, err := c.permission(tool.ID, tool.Name, "", tool.Input, interrupted)
 		if err != nil || stopped {
 			return stopped, err
 		}
@@ -1070,7 +1075,7 @@ func (c *fakeClaude) questions(id string, questions []ClaudeQuestion, interrupte
 	if err := c.toolUse(id, "AskUserQuestion", input); err != nil {
 		return false, err
 	}
-	behavior, message, allowed, stopped, err := c.permission(id, "AskUserQuestion", input, interrupted)
+	behavior, message, allowed, stopped, err := c.permission(id, "AskUserQuestion", "", input, interrupted)
 	if err != nil || stopped {
 		return stopped, err
 	}
@@ -1085,7 +1090,7 @@ func (c *fakeClaude) plan(id, plan string, interrupted <-chan struct{}) (bool, e
 	if err := c.toolUse(id, "ExitPlanMode", input); err != nil {
 		return false, err
 	}
-	behavior, message, _, stopped, err := c.permission(id, "ExitPlanMode", input, interrupted)
+	behavior, message, _, stopped, err := c.permission(id, "ExitPlanMode", "", input, interrupted)
 	if err != nil || stopped {
 		return stopped, err
 	}
@@ -1122,7 +1127,7 @@ func (c *fakeClaude) mcpCall(id string, call ClaudeMCPCall, interrupted <-chan s
 		return "", false, err
 	}
 	if call.Ask {
-		behavior, message, _, stopped, err := c.permission(id, tool, call.Args, interrupted)
+		behavior, message, _, stopped, err := c.permission(id, tool, name, call.Args, interrupted)
 		if err != nil || stopped {
 			return "", stopped, err
 		}
