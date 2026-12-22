@@ -28,7 +28,6 @@ type turn struct {
 	turn          core.AgentTurn
 	hooks         core.AgentTurnHooks
 	ctx           context.Context
-	done          chan struct{}
 	messagePrefix string
 
 	// joining says the turn joined a turn Claude Code started on its own,
@@ -87,7 +86,6 @@ func newTurn(ctx context.Context, p *process, agentTurn core.AgentTurn, hooks co
 		turn:          agentTurn,
 		hooks:         hooks,
 		ctx:           ctx,
-		done:          make(chan struct{}),
 		messagePrefix: fmt.Sprintf("%s:agent:%d", agentTurn.RunID, time.Now().UnixNano()),
 		aborted:       make(chan struct{}),
 		calls:         map[string]*call{},

@@ -107,11 +107,15 @@ func (d *Driver) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	}
 	t := newTurn(ctx, p, turn, hooks)
 	t.joining = joining
+	// The run's calls to the mounted servers end once it is stopped, before
+	// Claude Code winds its turn down.
+	runCtx, endRun := context.WithCancel(ctx)
+	defer endRun()
 	p.mu.Lock()
-	p.run = &core.AgentRun{ID: turn.RunID, Done: t.done}
+	p.run = &core.AgentRun{ID: turn.RunID, Done: runCtx.Done()}
 	p.changed()
 	p.mu.Unlock()
-	defer d.detach(p, t)
+	defer d.detach(p)
 	switch {
 	case turn.Initiated:
 		if p.confirmedSession() {
@@ -587,13 +591,12 @@ func (d *Driver) adopt(p *process, input string) {
 // turn ended stays queued when it starts a turn of its own; otherwise the
 // process waits idle for the thread's next turn, and is closed once it waited
 // too long.
-func (d *Driver) detach(p *process, t *turn) {
+func (d *Driver) detach(p *process) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.run = nil
-	close(t.done)
 	p.changed()
 	p.lastUsed = time.Now()
 	if p.isExited() {

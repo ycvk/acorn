@@ -64,11 +64,13 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	if turn.Initiated {
 		return fmt.Errorf("agent %s speaks ACP, whose agents start no turns on their own", agent.Name)
 	}
-	done := make(chan struct{})
-	defer close(done)
+	// The run's calls to the mounted servers end once it is stopped, before
+	// the agent winds its turn down.
+	runCtx, endRun := context.WithCancel(ctx)
+	defer endRun()
 	var mount core.AgentMount
 	if r.mcp != nil {
-		run := core.AgentRun{ID: turn.RunID, Done: done}
+		run := core.AgentRun{ID: turn.RunID, Done: runCtx.Done()}
 		var err error
 		mount, err = r.mcp.Mount(ctx, core.AgentProcess{AgentThread: turn.Thread(), Run: func(context.Context) (core.AgentRun, bool, error) {
 			return run, true, nil

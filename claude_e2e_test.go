@@ -568,6 +568,37 @@ func TestOwnerStopsClaudeCodesTurn(t *testing.T) {
 	}
 }
 
+// Stopping a turn ends its calls to the product's servers at once, so
+// Claude Code winds the turn down in time and keeps its process.
+func TestStoppingClaudeCodesTurnEndsItsMCPCalls(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+		{Steps: []acorntest.ClaudeStep{{MCP: &acorntest.ClaudeMCPCall{Tool: "wait_run_end"}}, {Hold: true}}},
+		{Steps: []acorntest.ClaudeStep{{Say: "Back."}}},
+	}})
+	provider := newTestAgentMCPProvider(t)
+	k, threadID, _ := openClaude(t, claude, Hooks{AgentMCP: provider})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	run := sendOwner(t, k, threadID, "Wait")
+	waitFor(t, "the call that waits", func() bool { return provider.waiting.Load() == 1 })
+	stopped := time.Now()
+	if err := k.Services().Runs.InterruptRun(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the call to end with its run", func() bool { return provider.ended.Load() == 1 })
+	if took := time.Since(stopped); took > 2*time.Second {
+		t.Fatalf("the call ended %s after the stop", took)
+	}
+	if failure := waitFailed(t, k, run.ID); failure != core.ErrRunStopped.Error() {
+		t.Fatalf("the stopped run failed with %q", failure)
+	}
+	next := sendOwner(t, k, threadID, "Go on")
+	waitRun(t, k, next.ID, "completed")
+	if started := claude.Logged(t, "start"); len(started) != 1 {
+		t.Fatalf("the process that stopped in time was replaced: %+v", started)
+	}
+}
+
 // A turn fails, saying why on its first line, when Claude Code needs a
 // login, is too old, exits in the middle of the turn, asks the kernel for
 // what it does not answer, or ends the turn in error.

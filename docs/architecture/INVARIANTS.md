@@ -245,7 +245,7 @@
   - `claude_e2e_test.go`
   - `resume_e2e_test.go`
   - `store/store_run_process_test.go`
-- **产品的 HTTP MCP 服务器按 agent 进程挂载，进程退出后释放**：产品经 `acorn.Hooks.AgentMCP`（`core.AgentMCPProvider`）在驱动起 agent 进程时 `Mount` 这个进程的服务器，进程退出后调用释放函数；`Mount` 失败时这一轮在启动 agent 之前失败。挂载拿到的 `core.AgentProcess.Run` 给出进程此刻为之工作的 run，Claude Code 自己起的回合等内核开出 run 时它也等着，两轮之间给不出 run；产品据此把工具调用归到 run。Claude Code 的进程跨轮常驻，每一轮先问 `MountKey`，与进程挂载时的键不同就换新进程。ACP 的进程每轮一个，`Run` 总是这一轮的 run；`acp.Runner` 在 `initialize` 后发现要挂载服务器而 agent 未声明 `mcpCapabilities.http` 时，在建会话之前以 `core.ErrAgentMCPNotSupported` 失败；声明支持时在 `session/new`、`session/resume` 与 `session/load` 中以 `McpServerHttpInline` 挂入；不挂载服务器时不要求该能力。
+- **产品的 HTTP MCP 服务器按 agent 进程挂载，进程退出后释放**：产品经 `acorn.Hooks.AgentMCP`（`core.AgentMCPProvider`）在驱动起 agent 进程时 `Mount` 这个进程的服务器，进程退出后调用释放函数；`Mount` 失败时这一轮在启动 agent 之前失败。挂载拿到的 `core.AgentProcess.Run` 给出进程此刻为之工作的 run，Claude Code 自己起的回合等内核开出 run 时它也等着，两轮之间给不出 run；产品据此把工具调用归到 run。run 的 `Done` 在这一轮结束或 run 被停止时关闭，不等 agent 收尾，产品据此取消在途的调用。Claude Code 的进程跨轮常驻，每一轮先问 `MountKey`，与进程挂载时的键不同就换新进程。ACP 的进程每轮一个，`Run` 总是这一轮的 run；`acp.Runner` 在 `initialize` 后发现要挂载服务器而 agent 未声明 `mcpCapabilities.http` 时，在建会话之前以 `core.ErrAgentMCPNotSupported` 失败；声明支持时在 `session/new`、`session/resume` 与 `session/load` 中以 `McpServerHttpInline` 挂入；不挂载服务器时不要求该能力。
   - `acp/runner_test.go`
   - `agent_e2e_test.go`
   - `claude_e2e_test.go`

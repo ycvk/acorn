@@ -22,7 +22,7 @@ type AgentThread struct {
 }
 
 // AgentRun is a run an agent's process works for and a channel closed once
-// the run's turn ends.
+// the run's turn ends or the run is stopped.
 type AgentRun struct {
 	ID   string
 	Done <-chan struct{}

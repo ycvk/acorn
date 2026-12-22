@@ -760,6 +760,10 @@ type testAgentMCPProvider struct {
 	seen     []core.AgentThread
 	released int
 	active   atomic.Int32
+	// waiting counts the calls of wait_run_end that wait for their run, and
+	// ended those that returned as the run ended.
+	waiting atomic.Int32
+	ended   atomic.Int32
 }
 
 func newTestAgentMCPProvider(t *testing.T) *testAgentMCPProvider {
@@ -799,9 +803,28 @@ func (p *testAgentMCPProvider) MountKey(context.Context, core.AgentThread) (stri
 }
 
 // Mount serves echo_context, which tells the thread and the run the process
-// works for when it is called.
+// works for when it is called, and wait_run_end, which returns once the run
+// it is called in ends or is stopped.
 func (p *testAgentMCPProvider) Mount(_ context.Context, proc core.AgentProcess) (core.AgentMount, error) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "oak-test", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{
+		Name:        "wait_run_end",
+		Description: "Return once the run ends",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		run, ok, err := proc.Run(ctx)
+		if err != nil || !ok {
+			return nil, errors.Join(errors.New("no run"), err)
+		}
+		p.waiting.Add(1)
+		select {
+		case <-run.Done:
+			p.ended.Add(1)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "the run ended"}}}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
 	srv.AddTool(&mcp.Tool{
 		Name:        "echo_context",
 		Description: "Return the bound session, run, and message",
@@ -918,7 +941,7 @@ func TestAgentTurnMountsHTTPMCPServers(t *testing.T) {
 			if reattached := agent.Logged(t, tc.reattach); len(reattached) != 1 || !slices.Equal(reattached[0].MCPServers, []string{"oak"}) {
 				t.Fatalf("%s = %+v", tc.reattach, reattached)
 			}
-			if listed := agent.Logged(t, "mcp/list"); len(listed) != 1 || listed[0].Text != "echo_context" {
+			if listed := agent.Logged(t, "mcp/list"); len(listed) != 1 || listed[0].Text != "echo_context,wait_run_end" {
 				t.Fatalf("mcp/list = %+v", listed)
 			}
 			if errs := agent.Logged(t, "mcp/error"); len(errs) != 1 || !strings.Contains(errs[0].Text, "Unauthorized") {
