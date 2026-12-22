@@ -130,12 +130,8 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		clock = time.Now
 	}
 	runtime.RegisterTypes()
-	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
-	if err != nil {
+	if err := failAbandonedRuns(ctx, db); err != nil {
 		return nil, err
-	}
-	if len(abandoned) > 0 {
-		slog.Warn("failed runs whose process stopped before they ended", "runs", abandoned)
 	}
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
@@ -331,11 +327,24 @@ func (k *Kernel) Services() api.Services {
 	return k.services
 }
 
-// ContinueRuns resumes every interrupted run whose pending actions are all
+// failAbandonedRuns fails the runs a process that stopped left running.
+func failAbandonedRuns(ctx context.Context, db *store.Store) error {
+	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
+	if len(abandoned) > 0 {
+		slog.Warn("failed runs whose process stopped before they ended", "runs", abandoned)
+	}
+	return err
+}
+
+// ContinueRuns goes on with the runs another process left running as it was
+// killed, resumes every interrupted run whose pending actions are all
 // decided, then starts a run in every thread whose owner messages wait with
 // none of its runs going.
 func (k *Kernel) ContinueRuns(ctx context.Context) error {
-	return errors.Join(k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx))
+	return errors.Join(
+		failAbandonedRuns(ctx, k.store), k.services.Runs.ResumeAbandonedRuns(ctx),
+		k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx),
+	)
 }
 
 // Busy reports whether this process has runs to see through: a run it

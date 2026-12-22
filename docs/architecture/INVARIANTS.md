@@ -64,7 +64,7 @@
   - `runtime/approval_test.go`
   - `store/store_checkpoint_test.go`
   - `approval_e2e_test.go`
-- **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后调用方才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。产品在同一个库里记的其他工作用 `Store.Process` 记下执行它的进程，以 `Store.ProcessStopped` 判断那个进程是否已停止。
+- **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后调用方才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑；库里已经建好、还没登记就被拒绝的 run 同样以 `core.ErrShuttingDown` 的文字失败，下次启动接着做。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 与每次 `Kernel.ContinueRuns` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。产品在同一个库里记的其他工作用 `Store.Process` 记下执行它的进程，以 `Store.ProcessStopped` 判断那个进程是否已停止。
   - `runtime/run_control_test.go`
   - `store/store_run_process_test.go`
   - `api/run_resume_ready_test.go`
@@ -72,7 +72,7 @@
 - **进程知道自己还有没有 run 要收尾**：`Kernel.Busy` 在本进程执行或续跑的 run 直到它的 `AfterRun` 返回之前为真，在 `run_processes` 记着由本进程执行、仍在 running 的 run（包括本进程建好还没开始执行的，如结束的 run 起的下一轮）存在时也为真；先看执行计数再查库，所以 run 结束、`AfterRun` 返回和下一轮开始之间没有空档。产品据此在关闭前等本进程的 run 收尾。
   - `busy_e2e_test.go`
   - `store/store_run_process_test.go`
-- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途、它当时的调用由程序停下或拒绝而 owner 没有拒绝过其中任何一个，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。agent 的会话里只有 agent 收到过的输入，所以 agent 线程里被切断的 run 没有 `agent.prompted` 事件（输入没送到 agent，或送进了 agent 还没回应、没写下的新会话）时，续跑把它的输入再发一次：它是 owner 的消息时，输入是 `api.ResumeUnsentInput` 接上原输入；它本身是续跑时，原样沿用它的输入。送到过的照常只说接着做，请求留在 agent 的会话里，agent 不会被要求再做一遍。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
+- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途、它当时的调用由程序停下或拒绝而 owner 没有拒绝过其中任何一个，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。agent 的会话里只有 agent 收到过的输入，所以 agent 线程里被切断的 run 没有 `agent.prompted` 事件（输入没送到 agent，或送进了 agent 还没回应、没写下的新会话）时，续跑把它的输入再发一次：它是 owner 的消息时，输入是 `api.ResumeUnsentInput` 接上原输入；它本身是续跑时，原样沿用它的输入。送到过的照常只说接着做，请求留在 agent 的会话里，agent 不会被要求再做一遍。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 只对以 `core.AbandonedRunError` 失败的 run 做这一步，所以别的进程被杀掉时，开着的 Acorn 接着做它留下的 run。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
   - `core/resume_test.go`
   - `store/store_resume_test.go`
   - `resume_e2e_test.go`

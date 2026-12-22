@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ycvk/acorn/acorntest"
 	"github.com/ycvk/acorn/core"
@@ -124,5 +125,86 @@ func TestResumeRefusedWhileStoppingStaysInterrupted(t *testing.T) {
 	waitRun(t, second, runID, "completed")
 	if events, err := second.store.LoadEvents(ctx, runID); err != nil || strings.Contains(acorntest.EventKinds(events), "run.failed") {
 		t.Fatalf("events = %s, %v; want no run.failed", acorntest.EventKinds(events), err)
+	}
+}
+
+// TestARunRefusedWhileStoppingGoesOnAtTheNextStart covers a message that
+// reaches its thread while the kernel stops: its run is recorded and never
+// starts. It ends as one the quit cut off, so the next start goes on with it.
+func TestARunRefusedWhileStoppingGoesOnAtTheNextStart(t *testing.T) {
+	model := acorntest.NewModel(acorntest.Answer("done"))
+	cfg := serveModel(t, model, "")
+	ctx := context.Background()
+	k := openKernel(t, cfg, core.ApprovalRules{})
+	thread := newThread(t, k, "owner", "")
+	if err := k.runController.Stop(ctx); err != nil {
+		t.Fatalf("stop runs: %v", err)
+	}
+	if _, err := k.Services().Runs.SendMessage(ctx, thread, "say something", nil, core.NewActionID()); !errors.Is(err, core.ErrShuttingDown) {
+		t.Fatalf("send while stopping = %v, want ErrShuttingDown", err)
+	}
+	// The answer comes before the end of the run is recorded.
+	var refused *core.RunRecord
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var err error
+		if refused, err = k.store.LoadLatestRunForSession(ctx, thread); err != nil || refused == nil {
+			t.Fatalf("refused run = %+v, %v", refused, err)
+		}
+		if refused.Status != core.RunStatusRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the end of the refused run was not recorded")
+		}
+	}
+	if refused.Status != core.RunStatusFailed || refused.Error != core.ErrShuttingDown.Error() {
+		t.Fatalf("refused run = %+v, want failed %q", refused, core.ErrShuttingDown)
+	}
+	closeKernel(t, k)
+
+	second := reopen(t, cfg, core.ApprovalRules{})
+	defer closeKernel(t, second)
+	waitNewRun(t, second, thread, refused.RunID)
+	if text := acorntest.Text(model.Request(0)); !strings.Contains(text, "say something") {
+		t.Fatalf("the continuing run read:\n%s", text)
+	}
+}
+
+// TestContinueRunsGoesOnWithTheRunsOfAKilledProcess covers another process of
+// the same storage that is killed while its run goes: the kernel still open
+// ends the run and goes on with its work.
+func TestContinueRunsGoesOnWithTheRunsOfAKilledProcess(t *testing.T) {
+	model := acorntest.NewModel(acorntest.Answer("done"))
+	cfg := serveModel(t, model, "")
+	ctx := context.Background()
+	k := openKernel(t, cfg, core.ApprovalRules{})
+	defer closeKernel(t, k)
+	thread := newThread(t, k, "owner", "")
+	other, err := store.Open(cfg.Runtime.StorageDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if _, err := other.SendOwnerMessage(ctx, core.OwnerMessage{SessionID: thread, Content: "say something", RunID: "run_left", ClientID: core.NewActionID()}); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if err := k.ContinueRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := k.store.LoadRun(ctx, "run_left"); err != nil || run.Status != core.RunStatusRunning {
+		t.Fatalf("the run of the other process = %+v, %v; want it left alone", run, err)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if err := k.ContinueRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := k.store.LoadRun(ctx, "run_left"); err != nil || run.Status != core.RunStatusFailed || run.Error != core.AbandonedRunError {
+		t.Fatalf("the run left behind = %+v, %v", run, err)
+	}
+	waitNewRun(t, k, thread, "run_left")
+	if text := acorntest.Text(model.Request(0)); !strings.Contains(text, "say something") {
+		t.Fatalf("the continuing run read:\n%s", text)
 	}
 }
