@@ -98,6 +98,9 @@ func (unimplementedStore) OwnerMessageSent(context.Context, string, string) (boo
 func (unimplementedStore) TakeQueuedMessages(context.Context, string) ([]core.SessionMessageRecord, error) {
 	return nil, errUnexpectedClientStoreCall
 }
+func (unimplementedStore) TakeQueuedMessage(context.Context, string, int64) error {
+	return errUnexpectedClientStoreCall
+}
 func (unimplementedStore) StartQueuedRun(context.Context, string, string) (*core.RunStart, error) {
 	return nil, errUnexpectedClientStoreCall
 }

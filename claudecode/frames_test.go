@@ -99,6 +99,10 @@ type heard struct {
 	// refuse, when set, refuses the calls it names and allows the others.
 	refuse func(core.AgentPermission) bool
 	reply  string
+	// queued are the owner's messages that wait in the thread, and taken
+	// the ones the turn took.
+	queued []core.QueuedMessage
+	taken  []int64
 }
 
 func (h *heard) hooks() core.AgentTurnHooks {
@@ -153,6 +157,18 @@ func (h *heard) hooks() core.AgentTurnHooks {
 			return nil
 		},
 		ProcessStarted: func(core.AgentProcessStart) error { return nil },
+		Queued: func() ([]core.QueuedMessage, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return slices.Clone(h.queued), nil
+		},
+		Take: func(queuedID int64, _ bool) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.taken = append(h.taken, queuedID)
+			h.queued = slices.DeleteFunc(h.queued, func(m core.QueuedMessage) bool { return m.ID == queuedID })
+			return nil
+		},
 	}
 }
 

@@ -3,10 +3,12 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +104,78 @@ func TestRealClaudeCode(t *testing.T) {
 	d.mu.Unlock()
 	if procs != 1 {
 		t.Fatalf("the driver keeps %d processes", procs)
+	}
+}
+
+// TestRealClaudeCodeReadsAMessageDuringATurn sends an installed Claude Code
+// a message while it runs a command, which it reads with the command's result
+// and answers in the same turn, and then stops a turn that has not read one:
+// Claude Code drops it and takes the next turn in the same process. It runs
+// as TestRealClaudeCode does and spends three small turns.
+func TestRealClaudeCodeReadsAMessageDuringATurn(t *testing.T) {
+	command := strings.Fields(os.Getenv("ACORN_REAL_CLAUDE"))
+	if len(command) == 0 {
+		t.Skip("ACORN_REAL_CLAUDE names no Claude Code command")
+	}
+	d := New([]config.AgentConfig{{Name: "real", Command: command, Protocol: config.AgentProtocolClaudeCode}}, os.Environ, nil, openerFunc(func(context.Context, string, string) (bool, error) { return false, nil }))
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := &heard{answer: core.AgentAllowed}
+	// queue has the owner send text once Claude Code makes its nth call.
+	queue := func(calls int, id int64, text string) {
+		waitUntil(t, "Claude Code's call", func() bool {
+			started := 0
+			for _, kind := range h.kinds() {
+				if strings.HasPrefix(kind, "tool_call_started:") {
+					started++
+				}
+			}
+			return started >= calls
+		})
+		h.mu.Lock()
+		h.queued = append(h.queued, core.QueuedMessage{ID: id, Content: text})
+		h.mu.Unlock()
+	}
+	turn := core.AgentTurn{RunID: "run-1", SessionID: "thread", Agent: "real", WorkDir: t.TempDir(), Settings: core.AgentSettings{Model: "haiku", Mode: "default"},
+		Input: "Use the Bash tool once to run `sleep 4`. Then reply with one short sentence."}
+	ended := make(chan error, 1)
+	go func() { ended <- d.RunTurn(ctx, turn, h.hooks()) }()
+	queue(1, 1, "Also: end your reply with the word PINEAPPLE.")
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	kinds := h.kinds()
+	t.Logf("the turn a message joined: %q", kinds)
+	if last := kinds[len(kinds)-1]; !strings.Contains(last, "PINEAPPLE") || !slices.Equal(h.taken, []int64{1}) || len(h.usage) != 1 {
+		t.Fatalf("the turn ended with %q, took %v and replied %d times", last, h.taken, len(h.usage))
+	}
+
+	turn.RunID, turn.AgentSession = "run-2", h.opened[0]
+	turn.Input = "Use the Bash tool once to run `sleep 20`. Then reply with one short sentence."
+	stopCtx, stop := context.WithCancelCause(ctx)
+	go func() { ended <- d.RunTurn(stopCtx, turn, h.hooks()) }()
+	queue(2, 2, "Reply with the word MANGO.")
+	time.Sleep(3 * queuePoll)
+	stopped := time.Now()
+	stop(core.ErrRunStopped)
+	if err := <-ended; !errors.Is(err, core.ErrRunStopped) {
+		t.Fatalf("the stopped turn ended with %v", err)
+	}
+	if took := time.Since(stopped); took > 3*time.Second || !slices.Equal(h.taken, []int64{1}) {
+		t.Fatalf("the turn stopped after %s having taken %v", took, h.taken)
+	}
+	turn.RunID, turn.Input = "run-3", "Reply with the single word ok."
+	if err := d.RunTurn(ctx, turn, h.hooks()); err != nil {
+		t.Fatal(err)
+	}
+	kinds = h.kinds()
+	t.Logf("the turn after the stop: %q", kinds[len(kinds)-1])
+	if strings.Contains(strings.Join(kinds, " "), "MANGO") {
+		t.Fatalf("Claude Code answered a message the stop dropped: %q", kinds)
 	}
 }

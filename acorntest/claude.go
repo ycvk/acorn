@@ -86,6 +86,8 @@ type ClaudeStep struct {
 	// ends in error; HoldForever runs one that an interrupt does not end.
 	Hold        bool `json:"hold,omitempty"`
 	HoldForever bool `json:"hold_forever,omitempty"`
+	// Pause waits this long, making no call, as while the model writes.
+	Pause time.Duration `json:"pause,omitempty"`
 	// Exit ends the process in the middle of the turn.
 	Exit bool `json:"exit,omitempty"`
 	// Limits reports the five-hour and seven-day windows used this much.
@@ -96,7 +98,10 @@ type ClaudeStep struct {
 // the client's permission first; a refusal fails the call without carrying
 // it out. Write is a file in the working directory the call writes with
 // Output; Exec is a command it runs there, whose output is the call's when
-// Output is empty.
+// Output is empty. Await has the call return once the client sent a message
+// during it, which the turn reads with the call's result, or leaves unread
+// with Unread, as one that came too late for it; messages a turn leaves
+// unread start the session's next turns before the process is idle.
 type ClaudeTool struct {
 	ID     string         `json:"id"`
 	Name   string         `json:"name"`
@@ -106,6 +111,8 @@ type ClaudeTool struct {
 	Ask    bool           `json:"ask,omitempty"`
 	Write  string         `json:"write,omitempty"`
 	Exec   []string       `json:"exec,omitempty"`
+	Await  bool           `json:"await,omitempty"`
+	Unread bool           `json:"unread,omitempty"`
 }
 
 // ClaudeQuestion is a question AskUserQuestion asks, with its options.
@@ -136,8 +143,9 @@ type ClaudeMCPCall struct {
 
 // ClaudeLogEntry is one thing the scripted Claude Code saw or did. Method is
 // start, env, initialize, mcp_status, set_model, set_permission_mode,
-// interrupt, message, background (a turn it starts on its own), permission,
-// mcp/call or mcp/error.
+// interrupt, message, queued (a message sent during a turn), read (such a
+// message, once the turn reads it), background (a turn it starts on its own),
+// permission, mcp/call or mcp/error.
 type ClaudeLogEntry struct {
 	Method  string `json:"method"`
 	PID     int    `json:"pid,omitempty"`
@@ -273,7 +281,7 @@ func serveClaude(scriptPath string, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"loggedIn": !script.NeedsLogin, "authMethod": "claude.ai"})
 	}
-	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default"}
+	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default", arrived: make(chan struct{})}
 	if err := json.Unmarshal(body, &c.script); err != nil {
 		return err
 	}
@@ -349,6 +357,13 @@ type fakeClaude struct {
 	waiting     map[string]chan json.RawMessage
 	interrupt   chan struct{}
 	asked       bool
+	// playing says a turn plays; pending are the messages sent meanwhile
+	// that no turn has read, and arrived is closed when one comes.
+	playing bool
+	pending []claudeInput
+	arrived chan struct{}
+	// read are the ids of the messages the turn read as it went.
+	read []string
 }
 
 // claudeInput is a line the client writes.
@@ -363,7 +378,15 @@ type claudeInput struct {
 	Message *struct {
 		Content string `json:"content"`
 	} `json:"message"`
-	UUID string `json:"uuid"`
+	UUID     string `json:"uuid"`
+	Priority string `json:"priority"`
+}
+
+func (m claudeInput) text() string {
+	if m.Message == nil {
+		return ""
+	}
+	return m.Message.Content
 }
 
 // serve reads the client's lines: control requests are answered at once,
@@ -402,6 +425,13 @@ func (c *fakeClaude) serve(in io.Reader) error {
 				ch <- line.Response.Response
 			}
 		case "user":
+			during, err := c.duringTurn(line)
+			if err != nil {
+				return err
+			}
+			if during {
+				continue
+			}
 			select {
 			case err := <-played:
 				return err
@@ -416,9 +446,10 @@ func (c *fakeClaude) serve(in io.Reader) error {
 // control answers a control request of the client.
 func (c *fakeClaude) control(line claudeInput) error {
 	var req struct {
-		Subtype string `json:"subtype"`
-		Model   string `json:"model"`
-		Mode    string `json:"mode"`
+		Subtype      string `json:"subtype"`
+		Model        string `json:"model"`
+		Mode         string `json:"mode"`
+		CancelQueued bool   `json:"cancel_queued"`
 	}
 	if err := json.Unmarshal(line.Request, &req); err != nil {
 		return err
@@ -491,13 +522,25 @@ func (c *fakeClaude) control(line claudeInput) error {
 		if err := c.log(ClaudeLogEntry{Method: "interrupt"}); err != nil {
 			return err
 		}
+		queued, cancelled := []string{}, []string{}
 		c.mu.Lock()
+		for _, m := range c.pending {
+			queued = append(queued, m.UUID)
+		}
+		if req.CancelQueued {
+			queued, cancelled, c.pending = []string{}, queued, nil
+		}
 		if c.interrupt != nil {
 			close(c.interrupt)
 			c.interrupt = nil
 		}
 		c.mu.Unlock()
-		return c.success(line.RequestID, map[string]any{"still_queued": []any{}})
+		for _, id := range cancelled {
+			if err := c.lifecycle(id, "cancelled"); err != nil {
+				return err
+			}
+		}
+		return c.success(line.RequestID, map[string]any{"still_queued": queued, "cancelled": cancelled})
 	default:
 		return c.failure(line.RequestID, "unknown request "+req.Subtype)
 	}
@@ -540,36 +583,133 @@ func (c *fakeClaude) lifecycle(id, state string) error {
 	return c.emit(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": state, "session_id": c.session})
 }
 
-// play answers a message with the session's next turn.
+// duringTurn queues a message sent while a turn plays, and reports false
+// for one sent while none does.
+func (c *fakeClaude) duringTurn(m claudeInput) (bool, error) {
+	c.mu.Lock()
+	if !c.playing {
+		c.playing = true
+		c.mu.Unlock()
+		return false, nil
+	}
+	defer c.mu.Unlock()
+	c.pending = append(c.pending, m)
+	err := errors.Join(c.lifecycle(m.UUID, "queued"), c.write(ClaudeLogEntry{Method: "queued", Session: c.session, Text: m.text()}))
+	close(c.arrived)
+	c.arrived = make(chan struct{})
+	return true, err
+}
+
+// awaitMessage waits for a message sent during the turn; stopped says an
+// interrupt came first.
+func (c *fakeClaude) awaitMessage(interrupted <-chan struct{}) (stopped bool) {
+	c.mu.Lock()
+	waiting, arrived := len(c.pending) > 0, c.arrived
+	c.mu.Unlock()
+	if waiting {
+		return false
+	}
+	select {
+	case <-arrived:
+		return false
+	case <-interrupted:
+		return true
+	}
+}
+
+// readPending has the turn read the messages sent during it.
+func (c *fakeClaude) readPending() error {
+	c.mu.Lock()
+	pending := c.pending
+	c.pending = nil
+	c.mu.Unlock()
+	for _, m := range pending {
+		if m.Priority != "next" {
+			return fmt.Errorf("a message sent during a turn has priority %q", m.Priority)
+		}
+		if err := errors.Join(c.lifecycle(m.UUID, "started"), c.log(ClaudeLogEntry{Method: "read", Session: c.session, Text: m.text()})); err != nil {
+			return err
+		}
+		c.read = append(c.read, m.UUID)
+	}
+	return nil
+}
+
+// play answers a message with the session's next turn, and the messages the
+// turns leave unread with those after it, and then is idle.
 func (c *fakeClaude) play(m claudeInput) error {
 	c.turnMu.Lock()
 	defer c.turnMu.Unlock()
-	text := ""
-	if m.Message != nil {
-		text = m.Message.Content
-	}
-	if err := c.log(ClaudeLogEntry{Method: "message", Session: c.session, Text: text}); err != nil {
-		return err
-	}
-	interrupted := c.armInterrupt()
 	if err := c.state("running"); err != nil {
 		return err
 	}
 	if err := c.lifecycle(m.UUID, "queued"); err != nil {
 		return err
 	}
-	if err := c.lifecycle(m.UUID, "started"); err != nil {
+	background, err := c.turn(m)
+	if err != nil {
 		return err
+	}
+	return c.rest(background)
+}
+
+// rest answers the messages the turns left unread and is idle after, and
+// starts background, a turn of its own, then.
+func (c *fakeClaude) rest(background *ClaudeBackground) error {
+	for {
+		c.mu.Lock()
+		if len(c.pending) == 0 {
+			c.playing = false
+			err := c.state("idle")
+			c.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			break
+		}
+		m := c.pending[0]
+		c.pending = c.pending[1:]
+		c.mu.Unlock()
+		next, err := c.turn(m)
+		if err != nil {
+			return err
+		}
+		if next != nil {
+			background = next
+		}
+	}
+	if background == nil {
+		return nil
+	}
+	go func() {
+		time.Sleep(background.Delay)
+		if err := c.background(*background); err != nil {
+			fmt.Fprintln(os.Stderr, "scripted Claude Code:", err)
+			os.Exit(1)
+		}
+	}()
+	return nil
+}
+
+// turn answers a message with the session's next turn and returns the turn
+// the process starts on its own after it.
+func (c *fakeClaude) turn(m claudeInput) (*ClaudeBackground, error) {
+	if err := c.log(ClaudeLogEntry{Method: "message", Session: c.session, Text: m.text()}); err != nil {
+		return nil, err
+	}
+	interrupted := c.armInterrupt()
+	if err := c.lifecycle(m.UUID, "started"); err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	mode := c.mode
 	c.mu.Unlock()
 	if err := c.emit(map[string]any{"type": "system", "subtype": "init", "session_id": c.session, "model": "claude-fake", "permissionMode": mode, "cwd": "."}); err != nil {
-		return err
+		return nil, err
 	}
 	index, err := c.nextTurn()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var (
 		reply      string
@@ -581,50 +721,41 @@ func (c *fakeClaude) play(m claudeInput) error {
 		failure = "Failed to authenticate: OAuth session expired and could not be refreshed"
 		if err := c.emit(map[string]any{"type": "assistant", "error": "authentication_failed", "parent_tool_use_id": nil, "session_id": c.session,
 			"message": map[string]any{"role": "assistant", "model": "<synthetic>", "content": []any{map[string]any{"type": "text", "text": failure}}}}); err != nil {
-			return err
+			return nil, err
 		}
 	case index >= len(c.script.Turns):
 		failure = fmt.Sprintf("no scripted turn %d", index+1)
 	default:
 		turn := c.script.Turns[index]
 		if err := c.ask(); err != nil {
-			return err
+			return nil, err
 		}
 		var stopped bool
 		reply, stopped, err = c.steps(turn.Steps, interrupted)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		switch {
 		case stopped:
 			failure = "interrupted"
 			if err := c.emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user for tool use]"}}}, "parent_tool_use_id": nil, "session_id": c.session}); err != nil {
-				return err
+				return nil, err
 			}
 		case turn.Fail != "":
 			failure = turn.Fail
 		}
 		background = turn.Background
 	}
+	for _, id := range c.read {
+		if err := c.lifecycle(id, "completed"); err != nil {
+			return nil, err
+		}
+	}
+	c.read = nil
 	if err := c.result(reply, failure, nil); err != nil {
-		return err
+		return nil, err
 	}
-	if err := c.lifecycle(m.UUID, "completed"); err != nil {
-		return err
-	}
-	if err := c.state("idle"); err != nil {
-		return err
-	}
-	if background != nil {
-		go func() {
-			time.Sleep(background.Delay)
-			if err := c.background(*background); err != nil {
-				fmt.Fprintln(os.Stderr, "scripted Claude Code:", err)
-				os.Exit(1)
-			}
-		}()
-	}
-	return nil
+	return background, c.lifecycle(m.UUID, "completed")
 }
 
 // background plays a turn the process starts on its own.
@@ -634,6 +765,9 @@ func (c *fakeClaude) background(b ClaudeBackground) error {
 	if err := c.log(ClaudeLogEntry{Method: "background", Session: c.session, Text: b.Summary}); err != nil {
 		return err
 	}
+	c.mu.Lock()
+	c.playing = true
+	c.mu.Unlock()
 	interrupted := c.armInterrupt()
 	if err := c.emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "task1", "status": "completed", "summary": b.Summary, "session_id": c.session}); err != nil {
 		return err
@@ -652,7 +786,7 @@ func (c *fakeClaude) background(b ClaudeBackground) error {
 	if err := c.result(reply, failure, map[string]any{"kind": "task-notification"}); err != nil {
 		return err
 	}
-	return c.state("idle")
+	return c.rest(nil)
 }
 
 // armInterrupt makes an interrupt from now on end the turn that starts.
@@ -770,6 +904,8 @@ func (c *fakeClaude) steps(steps []ClaudeStep, interrupted <-chan struct{}) (rep
 				return "", false, err
 			}
 			select {}
+		case step.Pause > 0:
+			time.Sleep(step.Pause)
 		case step.Exit:
 			os.Exit(3)
 		case len(step.Limits) == 2:
@@ -782,6 +918,11 @@ func (c *fakeClaude) steps(steps []ClaudeStep, interrupted <-chan struct{}) (rep
 		}
 		if err != nil || stopped {
 			return reply, stopped, err
+		}
+		if step.Tool != nil && !step.Tool.Unread || step.MCP != nil || len(step.Questions) > 0 || step.Plan != "" || len(step.Todos) > 0 {
+			if err := c.readPending(); err != nil {
+				return reply, false, err
+			}
 		}
 	}
 	return reply, false, nil
@@ -895,6 +1036,9 @@ func (c *fakeClaude) tool(tool ClaudeTool, interrupted <-chan struct{}) (bool, e
 		if behavior != "allow" {
 			return false, c.toolResult(tool.ID, message, true)
 		}
+	}
+	if tool.Await && c.awaitMessage(interrupted) {
+		return true, c.toolResult(tool.ID, "The user doesn't want to proceed with this tool use. The tool use was rejected.", true)
 	}
 	if tool.Write != "" {
 		if err := os.WriteFile(tool.Write, []byte(tool.Output), 0o600); err != nil {
@@ -1056,6 +1200,11 @@ func (t *setHeaders) RoundTrip(req *http.Request) (*http.Response, error) {
 func (c *fakeClaude) log(entry ClaudeLogEntry) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.write(entry)
+}
+
+// write writes a log entry; callers hold c.mu.
+func (c *fakeClaude) write(entry ClaudeLogEntry) error {
 	if entry.PID == 0 {
 		entry.PID = os.Getpid()
 	}

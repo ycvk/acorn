@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -72,6 +73,22 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		},
 		ProcessStarted: func(start core.AgentProcessStart) error {
 			return record(core.EventAgentProcessStarted, start)
+		},
+		// A message with files, and those after it, wait for the next run.
+		Queued: func() ([]core.QueuedMessage, error) {
+			queued, err := e.store.ListQueuedMessages(ctx, thread.SessionID)
+			if i := slices.IndexFunc(queued, func(m core.QueuedMessage) bool { return len(m.FileIDs) > 0 }); i >= 0 {
+				queued = queued[:i]
+			}
+			return queued, err
+		},
+		Take: func(queuedID int64, replied bool) error {
+			if replied {
+				mu.Lock()
+				state.replied, state.lastOutput = state.output(), ""
+				mu.Unlock()
+			}
+			return e.store.TakeQueuedMessage(ctx, runID, queuedID)
 		},
 		// The product's policy may allow the call; otherwise the owner
 		// decides. The wait ends with the request, or with the run when it is

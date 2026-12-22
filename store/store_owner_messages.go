@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -170,16 +171,7 @@ func (s *Store) LatestOwnerMessageAt(ctx context.Context, sessionID string) (tim
 func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.SessionMessageRecord, error) {
 	var taken []core.SessionMessageRecord
 	err := s.Transaction(ctx, func(tx *sql.Tx) error {
-		var sessionID, status string
-		var turn int
-		err := tx.QueryRowContext(ctx, `SELECT session_id, turn_index, status FROM runs WHERE run_id = ?`, runID).Scan(&sessionID, &turn, &status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: %s", core.ErrRunNotFound, runID)
-		}
-		if err != nil || status != string(core.RunStatusRunning) || sessionID == "" {
-			return err
-		}
-		queued, err := queuedMessagesIn(ctx, tx, sessionID)
+		queued, turn, err := queuedForRun(ctx, tx, runID)
 		if err != nil {
 			return err
 		}
@@ -189,15 +181,8 @@ func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.Se
 			if len(message.FileIDs) > 0 {
 				break
 			}
-			record, err := takeQueuedMessage(ctx, tx, message, runID, turn)
+			record, err := takeIntoRun(ctx, tx, message, runID, turn)
 			if err != nil {
-				return err
-			}
-			if _, err := appendEvent(ctx, tx, runID, "run.input", map[string]any{
-				"queued_id":  strconv.FormatInt(message.ID, 10),
-				"message_id": strconv.FormatInt(record.ID, 10),
-				"text":       record.Content,
-			}); err != nil {
 				return err
 			}
 			taken = append(taken, record)
@@ -208,6 +193,57 @@ func (s *Store) TakeQueuedMessages(ctx context.Context, runID string) ([]core.Se
 		return nil, fmt.Errorf("take queued messages for run %s: %w", runID, err)
 	}
 	return taken, nil
+}
+
+// TakeQueuedMessage implements core.SessionStore.
+func (s *Store) TakeQueuedMessage(ctx context.Context, runID string, queuedID int64) error {
+	err := s.Transaction(ctx, func(tx *sql.Tx) error {
+		queued, turn, err := queuedForRun(ctx, tx, runID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(queued, func(m core.QueuedMessage) bool { return m.ID == queuedID })
+		if i < 0 {
+			return errors.New("it does not wait for the run")
+		}
+		_, err = takeIntoRun(ctx, tx, queued[i], runID, turn)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("take queued message %d for run %s: %w", queuedID, runID, err)
+	}
+	return nil
+}
+
+// queuedForRun lists the messages that wait for runID, with the run's turn;
+// none wait for a run that does not run.
+func queuedForRun(ctx context.Context, tx *sql.Tx, runID string) ([]core.QueuedMessage, int, error) {
+	var sessionID, status string
+	var turn int
+	err := tx.QueryRowContext(ctx, `SELECT session_id, turn_index, status FROM runs WHERE run_id = ?`, runID).Scan(&sessionID, &turn, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, fmt.Errorf("%w: %s", core.ErrRunNotFound, runID)
+	}
+	if err != nil || status != string(core.RunStatusRunning) || sessionID == "" {
+		return nil, 0, err
+	}
+	queued, err := queuedMessagesIn(ctx, tx, sessionID)
+	return queued, turn, err
+}
+
+// takeIntoRun moves message into its conversation as a further input of
+// runID and records it on the run.
+func takeIntoRun(ctx context.Context, tx *sql.Tx, message core.QueuedMessage, runID string, turn int) (core.SessionMessageRecord, error) {
+	record, err := takeQueuedMessage(ctx, tx, message, runID, turn)
+	if err != nil {
+		return record, err
+	}
+	_, err = appendEvent(ctx, tx, runID, "run.input", map[string]any{
+		"queued_id":  strconv.FormatInt(message.ID, 10),
+		"message_id": strconv.FormatInt(record.ID, 10),
+		"text":       record.Content,
+	})
+	return record, err
 }
 
 // StartQueuedRun implements core.SessionStore.

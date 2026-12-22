@@ -231,6 +231,9 @@
   - `claude_e2e_test.go`
   - `claudecode/driver_test.go`
   - `claudecode/frames_test.go`
+- **Claude Code 在调用之间读 owner 新写的话**：Claude Code 的一轮在有工具调用进行时（从模型开始写调用到结果返回）经 `AgentTurnHooks.Queued` 取线程里排队的消息，以 `priority: next` 写进进程；Claude Code 随这次调用的结果读到它，在同一轮里回答。消息在 Claude Code 报告 `command_lifecycle: started` 之前一直留在队列里，报告时才经 `AgentTurnHooks.Take`（`store.TakeQueuedMessage`）写进对话、绑定到这个 run 并记 `run.input`。没有调用在进行时不写，Claude Code 写回复时到的消息留给下一个 run，回复与它答的消息顺序一致；来不及随结果读到、在回复之后才读到的消息仍归这个 run，run 的输出保留前后两段回复。写了还没读到的消息让这一轮在 idle 时不结束。停止与关闭时发的 `interrupt` 带 `cancel_queued`，Claude Code 丢掉没读的消息；停下的一轮等到 `interrupt` 的回答才放开进程，这个请求不会落到下一轮。被丢掉的、以及进程退出前没读到的消息留在队列里，由下一个 run 带上。ACP agent 的一轮不取排队的消息。
+  - `claude_e2e_test.go`
+  - `store/store_owner_messages_test.go`
 - **Claude Code 自己起的回合记成一次运行**：没有 run 读着的进程报告 `session_state_changed: running` 时，这一轮的输出留在进程的队列里，驱动经 `core.AgentTurnOpener` 请内核为它开 run，每秒一次，直到开出或线程的 run 接过它；`store.OpenAgentTurn` 在一个事务里判断线程没有 running 或 interrupted 的 run 才写一条 wake 消息（内容是之前 `task_notification` 的 summary，没有时是固定文字）并建 run，唤醒原因 `core.WakeAgentTurn`，执行器以 `Initiated` 把这一轮交给驱动，它读完排着的输出、在 idle 时结束，不写输入。线程已有 run 时这一轮归那个 run：它先读完排着的输出，idle 之后再发自己的输入，线程里不出现两个进行中的 run。自己起的回合里的权限请求等 run 接上再交给 owner；进程空闲、不在任何回合时的权限请求直接拒绝。`Kernel.Busy` 算上回合中的进程，包括自己起的回合。
   - `claude_e2e_test.go`
   - `store/store_agent_turn_test.go`

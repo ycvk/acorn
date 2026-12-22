@@ -15,9 +15,15 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
+// queuePoll is how often a turn looks for messages the owner sent while
+// Claude Code makes a call.
+const queuePoll = 250 * time.Millisecond
+
 // turn is a run's turn on a process: it reads what Claude Code writes until
 // the turn ends, turns it into the run's stream items and relays Claude
-// Code's permission requests to the owner.
+// Code's permission requests to the owner. What the owner writes meanwhile
+// goes to Claude Code while it makes a call, to be read with the call's
+// result; a message sent as it writes its reply waits for the next run.
 //
 // The reply arrives in segments: a segment streams as deltas under one
 // message id and ends as an assistant message when a tool call starts or the
@@ -43,6 +49,15 @@ type turn struct {
 	aborted   chan struct{}
 	abortOnce sync.Once
 	asking    sync.WaitGroup
+	// resting says Claude Code was idle when it last reported its state.
+	// stopped is closed once it answered the request to stop.
+	resting bool
+	stopped chan struct{}
+	// unread are the owner's messages written during the turn that Claude
+	// Code has not read, by the id each was written under; offered is the
+	// last of them written.
+	unread  map[string]int64
+	offered int64
 
 	mu       sync.Mutex
 	segments int
@@ -52,8 +67,14 @@ type turn struct {
 	streamed bool
 	calls    map[string]*call
 	order    []string
-	asks     map[string]context.CancelFunc
-	limits   string
+	// open are the calls Claude Code waits for, and calling says it is
+	// writing one: it reads messages once they returned. replied says it
+	// finished a reply and has read nothing since.
+	open    map[string]struct{}
+	calling bool
+	replied bool
+	asks    map[string]context.CancelFunc
+	limits  string
 	// err is the first error of the turn's hooks; cause is why the turn
 	// stops, nil while it goes on.
 	err   error
@@ -88,7 +109,10 @@ func newTurn(ctx context.Context, p *process, agentTurn core.AgentTurn, hooks co
 		ctx:           ctx,
 		messagePrefix: fmt.Sprintf("%s:agent:%d", agentTurn.RunID, time.Now().UnixNano()),
 		aborted:       make(chan struct{}),
+		stopped:       make(chan struct{}),
+		unread:        map[string]int64{},
 		calls:         map[string]*call{},
+		open:          map[string]struct{}{},
 		asks:          map[string]context.CancelFunc{},
 	}
 }
@@ -118,18 +142,22 @@ func (t *turn) fail(err error) {
 // a hook fails, it asks Claude Code to stop and kills the process when the
 // turn goes on past the grace.
 func (t *turn) loop(ctx context.Context) {
-	stop, aborted := ctx.Done(), (<-chan struct{})(t.aborted)
+	stop, aborted, stopped := ctx.Done(), (<-chan struct{})(t.aborted), (<-chan struct{})(t.stopped)
 	var kill <-chan time.Time
+	queue := time.NewTicker(queuePoll)
+	defer queue.Stop()
 	for !t.finished {
 		select {
 		case <-t.p.wake:
-			items := t.p.take()
-			for i, it := range items {
-				t.handle(it)
-				if t.finished {
-					t.p.putBack(items[i+1:])
-					break
-				}
+			t.read()
+		case <-queue.C:
+			t.offer()
+		case <-stopped:
+			// What Claude Code wrote before its answer is queued by now.
+			stopped = nil
+			t.read()
+			if !t.finished {
+				t.rest()
 			}
 		case <-stop:
 			stop, aborted = nil, nil
@@ -151,6 +179,76 @@ func (t *turn) loop(ctx context.Context) {
 	}
 }
 
+// read reads what the process wrote, up to the end of the turn.
+func (t *turn) read() {
+	items := t.p.take()
+	for i, it := range items {
+		t.handle(it)
+		if t.finished {
+			t.p.putBack(items[i+1:])
+			return
+		}
+	}
+}
+
+// offer writes the messages the owner queued in the thread to Claude Code
+// while it makes a call. Each stays queued until Claude Code read it, so one
+// it never reads is left to the next run.
+func (t *turn) offer() {
+	t.mu.Lock()
+	reads := (t.calling || len(t.open) > 0) && t.cause == nil && t.err == nil
+	t.mu.Unlock()
+	if !reads || t.sent == "" && !t.turn.Initiated {
+		return
+	}
+	queued, err := t.hooks.Queued()
+	if err != nil {
+		t.abort(err)
+		return
+	}
+	for _, message := range queued {
+		if message.ID <= t.offered {
+			continue
+		}
+		id, err := t.p.sendMessage(message.Content, readNext)
+		if err != nil {
+			t.abort(err)
+			return
+		}
+		t.unread[id], t.offered = message.ID, message.ID
+	}
+}
+
+// lifecycle follows the messages the turn wrote: the run's input until
+// Claude Code finished it, and what the owner wrote since until Claude Code
+// read it, when it becomes the run's. One Claude Code drops stays queued.
+func (t *turn) lifecycle(f frame) {
+	if f.State == "queued" {
+		return
+	}
+	if f.CommandUUID == t.sent {
+		t.completed = t.completed || f.State != "started"
+		return
+	}
+	queuedID, ok := t.unread[f.CommandUUID]
+	if !ok {
+		return
+	}
+	delete(t.unread, f.CommandUUID)
+	if f.State != "started" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closeSegment()
+	if t.replied {
+		// The run ends as Claude Code's answer to this message does.
+		t.apiError, t.needsLogin, t.failure = "", false, ""
+	}
+	t.fail(t.hooks.Take(queuedID, t.replied))
+	t.replied = false
+}
+
 // stop asks Claude Code to stop the turn for cause; a turn that has nothing
 // running ends at once.
 func (t *turn) stop(cause error) {
@@ -166,17 +264,16 @@ func (t *turn) stop(cause error) {
 	}
 	t.stopping = true
 	go func() {
+		defer close(t.stopped)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.ctx), stopGrace)
 		defer cancel()
-		if _, err := t.p.request(ctx, "interrupt", nil); err != nil {
+		if err := t.p.interrupt(ctx); err != nil {
 			slog.Debug("ask Claude Code to stop its turn", "agent", t.p.agent.Name, "error", err)
 		}
 	}()
 }
 
-// handle reads one thing the process wrote and ends the turn once Claude
-// Code is idle after it: after the turn it joined, when it joined one and
-// was opened for it, or after answering the owner's message.
+// handle reads one thing the process wrote.
 func (t *turn) handle(it item) {
 	if it.exited {
 		t.exited, t.finished = true, true
@@ -193,19 +290,44 @@ func (t *turn) handle(it item) {
 		}
 		t.mu.Unlock()
 	case "command_lifecycle":
-		if f.CommandUUID == t.sent && f.State != "queued" && f.State != "started" {
-			t.completed = true
-		}
+		t.lifecycle(f)
 	default:
 		t.mu.Lock()
+		calling := t.calling || len(t.open) > 0
 		t.translate(f)
+		starts := !calling && (t.calling || len(t.open) > 0)
 		t.mu.Unlock()
+		if starts {
+			t.offer()
+		}
 	}
-	if state, ok := f.stateChange(); !ok || state != "idle" {
+	state, changed := f.stateChange()
+	if changed {
+		t.resting = state == "idle"
+	}
+	if changed || f.Type == "command_lifecycle" {
+		t.rest()
+	}
+}
+
+// rest ends the turn when Claude Code is idle after it: after the turn it
+// joined, when it joined one and was opened for it, or after answering the
+// owner's message. Messages it has yet to read keep it going, as it starts on
+// them next. A turn that is stopped waits for the answer to its request, so
+// that the request cannot reach the next turn.
+func (t *turn) rest() {
+	if !t.resting {
 		return
 	}
 	switch {
-	case t.stopping, t.completed:
+	case t.stopping:
+		select {
+		case <-t.stopped:
+			t.finished = true
+		default:
+		}
+	case len(t.unread) > 0:
+	case t.completed:
 		t.finished = true
 	case t.joining:
 		t.joining = false
@@ -231,11 +353,14 @@ func (t *turn) send() error {
 			return err
 		}
 	}
-	id, err := t.p.sendMessage(t.turn.Input)
+	id, err := t.p.sendMessage(t.turn.Input, "")
 	if err != nil {
 		return err
 	}
-	t.sent = id
+	t.sent, t.resting = id, false
+	t.mu.Lock()
+	t.replied = false
+	t.mu.Unlock()
 	return nil
 }
 
@@ -256,6 +381,9 @@ func (t *turn) translate(f frame) {
 		switch {
 		case f.Event.Type == "content_block_start":
 			t.streamed = false
+			if f.Event.ContentBlock != nil && f.Event.ContentBlock.Type == "tool_use" {
+				t.calling = true
+			}
 		case f.Event.Type == "content_block_delta" && f.Event.Delta != nil:
 			switch f.Event.Delta.Type {
 			case "text_delta":
@@ -295,6 +423,8 @@ func (t *turn) translate(f frame) {
 				}
 			case "tool_use":
 				t.confirm()
+				t.calling = false
+				t.open[b.ID] = struct{}{}
 				t.startCall(b.ID, b.Name, b.Input)
 			}
 		}
@@ -309,12 +439,15 @@ func (t *turn) translate(f frame) {
 		}
 		for _, b := range blocks {
 			if b.Type == "tool_result" {
+				delete(t.open, b.ToolUse)
 				t.endCall(b.ToolUse, b.IsError, b.text())
 			}
 		}
 	case "result":
 		// A result ends one of Claude Code's turns, and with it the reply.
 		t.closeSegment()
+		t.calling, t.replied = false, true
+		clear(t.open)
 		t.fail(t.hooks.Usage(core.AgentUsage{Usage: f.Usage, ModelUsage: f.ModelUsage, CostUSD: f.CostUSD}))
 		if f.IsError && t.cause == nil {
 			t.failure = f.failure()

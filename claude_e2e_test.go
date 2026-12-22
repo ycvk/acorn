@@ -568,6 +568,167 @@ func TestOwnerStopsClaudeCodesTurn(t *testing.T) {
 	}
 }
 
+// startedCall waits until the thread's latest run made a call.
+func startedCall(t *testing.T, k *Kernel, threadID string) {
+	t.Helper()
+	waitFor(t, "Claude Code's call", func() bool {
+		messages, err := k.Services().Threads.ListMessages(context.Background(), threadID, 10)
+		return err == nil && len(messages) > 0 && len(messages[len(messages)-1].Steps) > 0
+	})
+}
+
+// What the owner writes while Claude Code makes a call joins the run: Claude
+// Code reads it with the call's result and answers it in the same turn. The
+// message waits in the thread until then, and is a source of the run after.
+func TestClaudeCodeReadsTheOwnersMessageDuringItsTurn(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{{Steps: []acorntest.ClaudeStep{
+		{Say: "Let me look."},
+		{Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "weather"}, Output: "sunny, 20", Await: true}},
+		{Say: "20 degrees."},
+	}}}})
+	k, threadID, _ := openClaude(t, claude, Hooks{})
+	defer closeKernel(t, k)
+	ctx := context.Background()
+	run := sendOwner(t, k, threadID, "What is the weather?")
+	startedCall(t, k, threadID)
+	sent := sendMessage(t, k, threadID, "Only the temperature", sendQueued)
+	if sent.Run.ID != run.ID {
+		t.Fatalf("the message waits for run %s, want %s", sent.Run.ID, run.ID)
+	}
+	waitRun(t, k, run.ID, "completed")
+	listed := listMessages(t, k, threadID)
+	if lines, want := messageLines(listed), []string{"user:What is the weather?", "user:Only the temperature", "assistant:20 degrees."}; !slices.Equal(lines, want) || len(listed.Queued) != 0 {
+		t.Fatalf("the thread reads %q with %+v queued, want %q", lines, listed.Queued, want)
+	}
+	if listed.Items[1].RunID != run.ID {
+		t.Fatalf("the message belongs to run %q", listed.Items[1].RunID)
+	}
+	var order []string
+	for _, event := range runEventsOf(t, k, run.ID) {
+		switch event.Kind {
+		case "tool.call.succeeded", "run.input", "runtime.message":
+			order = append(order, event.Kind)
+		}
+	}
+	if want := []string{"runtime.message", "tool.call.succeeded", "run.input", "runtime.message"}; !slices.Equal(order, want) {
+		t.Fatalf("the run records %q, want %q", order, want)
+	}
+	if read := claude.Logged(t, "read"); len(read) != 1 || read[0].Text != "Only the temperature" || len(claude.Logged(t, "message")) != 1 {
+		t.Fatalf("Claude Code read %+v", read)
+	}
+	sources, err := k.store.RunMemorySources(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(sources, func(s core.MemorySource) bool { return s.ID == "message:"+listed.Items[1].ID && s.Speaker == "owner" }) {
+		t.Fatalf("run sources = %+v", sources)
+	}
+}
+
+// What the owner writes while Claude Code writes its reply waits for the
+// next run, so each reply stands after the message it answers.
+func TestAMessageDuringClaudeCodesReplyStartsTheNextRun(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+		{Steps: []acorntest.ClaudeStep{
+			{Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "weather"}, Output: "sunny, 20"}},
+			{Pause: 4 * time.Second / 5},
+			{Say: "Sunny, 20 degrees."},
+		}},
+		{Steps: []acorntest.ClaudeStep{{Say: "Cloudy tomorrow."}}},
+	}})
+	k, threadID, _ := openClaude(t, claude, Hooks{})
+	defer closeKernel(t, k)
+	first := sendOwner(t, k, threadID, "What is the weather?")
+	waitFor(t, "the call to return", func() bool {
+		return countKind(runEventsOf(t, k, first.ID), "tool.call.succeeded") == 1
+	})
+	sendMessage(t, k, threadID, "And tomorrow?", sendQueued)
+	waitRun(t, k, first.ID, "completed")
+	next := latestRun(t, k, threadID)
+	waitRun(t, k, next, "completed")
+	if lines, want := messageLines(listMessages(t, k, threadID)), []string{"user:What is the weather?", "assistant:Sunny, 20 degrees.", "user:And tomorrow?", "assistant:Cloudy tomorrow."}; next == first.ID || !slices.Equal(lines, want) {
+		t.Fatalf("the thread reads %q, want %q", lines, want)
+	}
+	if queued := claude.Logged(t, "queued"); len(queued) != 0 {
+		t.Fatalf("Claude Code was sent %+v while it wrote its reply", queued)
+	}
+}
+
+// A message that comes too late for the call it was sent during is answered
+// after the reply, in the same run, which keeps both replies.
+func TestARunKeepsTheReplyBeforeAMessageClaudeCodeReadsLate(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+		{Steps: []acorntest.ClaudeStep{
+			{Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "weather"}, Output: "sunny, 20", Await: true, Unread: true}},
+			{Say: "Sunny, 20 degrees."},
+		}},
+		{Steps: []acorntest.ClaudeStep{{Say: "Cloudy tomorrow."}}},
+	}})
+	k, threadID, _ := openClaude(t, claude, Hooks{})
+	defer closeKernel(t, k)
+	run := sendOwner(t, k, threadID, "What is the weather?")
+	startedCall(t, k, threadID)
+	sendMessage(t, k, threadID, "And tomorrow?", sendQueued)
+	waitRun(t, k, run.ID, "completed")
+	if lines, want := messageLines(listMessages(t, k, threadID)), []string{"user:What is the weather?", "user:And tomorrow?", "assistant:Sunny, 20 degrees.\n\nCloudy tomorrow."}; latestRun(t, k, threadID) != run.ID || !slices.Equal(lines, want) {
+		t.Fatalf("the thread reads %q, want %q", lines, want)
+	}
+	if used := countKind(runEventsOf(t, k, run.ID), core.EventAgentUsage); used != 2 {
+		t.Fatalf("the run records the use of %d replies", used)
+	}
+}
+
+// A message Claude Code has not read when the owner stops the run, or when
+// its process ends, is not lost: the thread's next run starts on it. A stop
+// drops it from Claude Code, which would go on with it otherwise.
+func TestAMessageClaudeCodeNeverReadStartsTheNextRun(t *testing.T) {
+	for name, steps := range map[string][]acorntest.ClaudeStep{
+		"stopped": {{Hold: true}},
+		"exited":  {{Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "weather"}, Await: true, Unread: true}}, {Exit: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{{Steps: steps}, {Steps: []acorntest.ClaudeStep{{Say: "Back."}}}}})
+			k, threadID, _ := openClaude(t, claude, Hooks{})
+			defer closeKernel(t, k)
+			ctx := context.Background()
+			run := sendOwner(t, k, threadID, "Hold on")
+			startedCall(t, k, threadID)
+			sendMessage(t, k, threadID, "Go on", sendQueued)
+			waitFor(t, "Claude Code to get the message", func() bool { return len(claude.Logged(t, "queued")) == 1 })
+			starts := 2
+			if name == "stopped" {
+				starts = 1
+				if queued := listMessages(t, k, threadID).Queued; len(queued) != 1 {
+					t.Fatalf("while Claude Code has not read it, the thread holds %+v", queued)
+				}
+				if err := k.Services().Runs.InterruptRun(ctx, run.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitFailed(t, k, run.ID)
+			next := latestRun(t, k, threadID)
+			waitRun(t, k, next, "completed")
+			lines := messageLines(listMessages(t, k, threadID))
+			if next == run.ID || !slices.Equal(lines[len(lines)-2:], []string{"user:Go on", "assistant:Back."}) {
+				t.Fatalf("the thread reads %q", lines)
+			}
+			said := claude.Logged(t, "message")
+			if len(said) != 2 || said[1].Text != "Go on" || len(claude.Logged(t, "read")) != 0 || len(claude.Logged(t, "start")) != starts {
+				t.Fatalf("Claude Code was sent %+v in %d processes", said, len(claude.Logged(t, "start")))
+			}
+		})
+	}
+}
+
+func latestRun(t *testing.T, k *Kernel, threadID string) string {
+	t.Helper()
+	thread, err := k.Services().Threads.GetThread(context.Background(), threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return thread.LatestRunID
+}
+
 // Stopping a turn ends its calls to the product's servers at once, so
 // Claude Code winds the turn down in time and keeps its process.
 func TestStoppingClaudeCodesTurnEndsItsMCPCalls(t *testing.T) {

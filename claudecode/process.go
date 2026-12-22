@@ -345,18 +345,34 @@ func (p *process) write(v any) error {
 	return nil
 }
 
-// sendMessage writes the owner's message under a new id and returns the id.
-func (p *process) sendMessage(text string) (string, error) {
+// readNext is the priority of a message sent during a turn: Claude Code
+// reads it with the results of the calls it is making.
+const readNext = "next"
+
+// sendMessage writes the owner's message under a new id, with the priority
+// unless it is empty, and returns the id.
+func (p *process) sendMessage(text, priority string) (string, error) {
 	id, err := newUUID()
 	if err != nil {
 		return "", err
 	}
-	return id, p.write(map[string]any{
+	line := map[string]any{
 		"type":               "user",
 		"message":            map[string]any{"role": "user", "content": text},
 		"parent_tool_use_id": nil,
 		"uuid":               id,
-	})
+	}
+	if priority != "" {
+		line["priority"] = priority
+	}
+	return id, p.write(line)
+}
+
+// interrupt asks Claude Code to stop its turn and to drop the messages it
+// has not read, which it would otherwise go on with.
+func (p *process) interrupt(ctx context.Context) error {
+	_, err := p.request(ctx, "interrupt", map[string]any{"cancel_queued": true})
+	return err
 }
 
 // kill ends the process group; a group already gone is ended.

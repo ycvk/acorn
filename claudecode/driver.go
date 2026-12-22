@@ -688,7 +688,7 @@ func (d *Driver) Close() error {
 			grace := exitGrace
 			if busy {
 				grace = stopGrace
-				if err := p.write(map[string]any{"type": "control_request", "request_id": "acorn_close", "request": map[string]any{"subtype": "interrupt"}}); err != nil {
+				if err := p.write(map[string]any{"type": "control_request", "request_id": "acorn_close", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}}); err != nil {
 					slog.Debug("ask Claude Code to stop as the kernel closes", "error", err)
 				}
 			}

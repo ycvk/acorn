@@ -258,6 +258,11 @@ const (
 // Ask waits for the owner's answer to a call, and Question for their answer
 // to a question, which answered is false for when they decline it; both
 // wait until ctx ends at most.
+// Queued lists what the owner wrote in the thread since the turn began, for
+// an agent that reads messages while it works, and Take moves a message into
+// the run once the agent has read it; replied says the agent had finished
+// its reply by then, which the run keeps beside the next. A message no turn
+// takes waits for the thread's next run.
 type AgentTurnHooks struct {
 	Emit           func(StreamItem) error
 	Plan           func(PlanUpdate) error
@@ -268,6 +273,8 @@ type AgentTurnHooks struct {
 	Usage          func(AgentUsage) error
 	Limits         func(AgentLimits) error
 	ProcessStarted func(AgentProcessStart) error
+	Queued         func() ([]QueuedMessage, error)
+	Take           func(queuedID int64, replied bool) error
 }
 
 // EventAgentPrompted is recorded on a run of an agent's thread when the
