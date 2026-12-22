@@ -75,6 +75,8 @@ type turn struct {
 	replied bool
 	asks    map[string]context.CancelFunc
 	limits  string
+	// filled is the session's context as the run recorded it last.
+	filled core.AgentContext
 	// err is the first error of the turn's hooks; cause is why the turn
 	// stops, nil while it goes on.
 	err   error
@@ -376,6 +378,9 @@ func (t *turn) translate(f frame) {
 			return
 		}
 		switch {
+		case f.Event.Type == "message_start" && f.Event.Message != nil:
+			usage := f.Event.Message.Usage
+			t.recordContext(usage.Input+usage.CacheCreation+usage.CacheRead, f.Event.Message.Model)
 		case f.Event.Type == "content_block_start":
 			t.streamed = false
 			if f.Event.ContentBlock != nil && f.Event.ContentBlock.Type == "tool_use" {
@@ -446,6 +451,12 @@ func (t *turn) translate(f frame) {
 		t.calling, t.replied = false, true
 		clear(t.open)
 		t.fail(t.hooks.Usage(core.AgentUsage{Usage: f.Usage, ModelUsage: f.ModelUsage, CostUSD: f.CostUSD}))
+		if windows := f.contextWindows(); len(windows) > 0 {
+			t.p.mu.Lock()
+			t.p.windows = windows
+			t.p.mu.Unlock()
+			t.recordContext(t.filled.Used, t.filled.Model)
+		}
 		if f.IsError && t.cause == nil {
 			t.failure = f.failure()
 		}
@@ -570,6 +581,20 @@ func (t *turn) endCall(id string, isError bool, output string) {
 	t.fail(t.hooks.Emit(core.StreamItem{Kind: core.StreamKindToolCallFailed, Payload: map[string]any{
 		"tool_call_id": id, "tool_name": kindOf(c.name), "error": failure,
 	}}))
+}
+
+// recordContext records how full the session is after a model call read used
+// tokens, unless the run recorded the same last. The model's window is known
+// once a result named it; callers hold t.mu.
+func (t *turn) recordContext(used int64, model string) {
+	t.p.mu.Lock()
+	filled := core.AgentContext{Used: used, Window: t.p.windows[model], Model: model}
+	t.p.mu.Unlock()
+	if used == 0 || filled == t.filled {
+		return
+	}
+	t.filled = filled
+	t.fail(t.hooks.Context(filled))
 }
 
 // recordLimits records the owner's rate limits unless they are the ones the

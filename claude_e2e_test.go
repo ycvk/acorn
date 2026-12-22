@@ -959,6 +959,78 @@ func TestClaudeCodeReportsUsageAndLimits(t *testing.T) {
 	}
 }
 
+// The thread's usage is what its agent said last: how full its session is as
+// each model call starts, of a window known once a turn ended and kept by the
+// next process, and the cost of the session so far, counted once. The limits
+// belong to the login, so a thread of another agent of the same program shows
+// the latest too, and an agent of another program does not.
+func TestAThreadShowsWhatItsAgentUsed(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+		{Steps: []acorntest.ClaudeStep{{Limits: []float64{0.5, 0.3}}, {Context: 20_000}, {Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "look"}, Output: "ok", Await: true}}, {Context: 30_000}, {Say: "One."}}},
+		{Steps: []acorntest.ClaudeStep{{Context: 50_000}, {Limits: []float64{0.7, 0.4}}, {Tool: &acorntest.ClaudeTool{ID: "toolu_2", Name: "Bash", Input: map[string]any{"command": "look"}, Output: "ok", Await: true}}, {Say: "Two."}}},
+	}})
+	other := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "Hi."}}}}})
+	command := strings.TrimPrefix(claude.Config("reviewer"), "agents:\n")
+	cfg := serveModel(t, acorntest.NewModel(), claude.Config("claude")+command+strings.TrimPrefix(other.Config("fake"), "agents:\n"))
+	ctx := context.Background()
+	open := func(k *Kernel, agent string) string {
+		t.Helper()
+		thread, err := k.Services().Threads.CreateThread(ctx, agent, t.TempDir(), agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return thread.ID
+	}
+	usage := func(k *Kernel, threadID string) api.AgentUsage {
+		t.Helper()
+		used, err := k.Services().Threads.AgentUsage(ctx, threadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return used
+	}
+	k := openKernel(t, cfg, core.ApprovalRules{})
+	thread := open(k, "claude")
+	if used := usage(k, thread); used.Context != nil || used.CostUSD != 0 || used.Limits != nil {
+		t.Fatalf("a new thread used %+v", used)
+	}
+	first := sendOwner(t, k, thread, "Go")
+	startedCall(t, k, thread)
+	if used := usage(k, thread); used.Context == nil || *used.Context != (core.AgentContext{Used: 20_000, Model: "claude-fake"}) || used.CostUSD != 0 {
+		t.Fatalf("during the first turn the thread used %+v, context %+v", used, used.Context)
+	}
+	sendMessage(t, k, thread, "On", sendQueued)
+	waitRun(t, k, first.ID, "completed")
+	if used := usage(k, thread); *used.Context != (core.AgentContext{Used: 30_000, Window: acorntest.ClaudeContextWindow, Model: "claude-fake"}) || used.CostUSD != 0.01 {
+		t.Fatalf("after the first turn the thread used %+v, context %+v", used, used.Context)
+	}
+	closeKernel(t, k)
+
+	// A new process resumes the session: it knows no window before its first
+	// turn ends, and its cost goes on from the session's.
+	k = reopen(t, cfg, core.ApprovalRules{})
+	defer closeKernel(t, k)
+	second := sendOwner(t, k, thread, "Go on")
+	waitFor(t, "the second turn's context", func() bool { return usage(k, thread).Context.Used == 50_000 })
+	if used := usage(k, thread); used.Context.Window != acorntest.ClaudeContextWindow {
+		t.Fatalf("during the second turn the thread used %+v", used.Context)
+	}
+	sendMessage(t, k, thread, "On", sendQueued)
+	waitRun(t, k, second.ID, "completed")
+	used := usage(k, thread)
+	if used.CostUSD != 0.02 || used.Limits == nil || len(used.Limits.Windows) != 2 || used.Limits.Windows[0].Utilization != 0.7 || used.LimitsAt.IsZero() {
+		t.Fatalf("after the second turn the thread used %+v, limits %+v", used, used.Limits)
+	}
+	if reviewer := usage(k, open(k, "reviewer")); reviewer.Context != nil || reviewer.CostUSD != 0 || reviewer.Limits == nil || !reviewer.LimitsAt.Equal(used.LimitsAt) {
+		t.Fatalf("a thread of the same program used %+v", reviewer)
+	}
+	fake := open(k, "fake")
+	waitRun(t, k, sendOwner(t, k, fake, "hello").ID, "completed")
+	if used := usage(k, fake); used.Context == nil || *used.Context != (core.AgentContext{Used: 100, Window: 1000}) || used.Limits != nil {
+		t.Fatalf("a thread of another program used %+v, context %+v", used, used.Context)
+	}
+}
+
 // The kernel reads the models Claude Code offers from its handshake, in a
 // process it starts without a session and closes; the permission modes are
 // Claude Code's, and a new session has default of both.

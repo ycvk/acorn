@@ -80,6 +80,9 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		Prompting: func() error {
 			return record(core.EventAgentPrompted, map[string]any{})
 		},
+		Context: func(context core.AgentContext) error {
+			return record(core.EventAgentContext, context)
+		},
 		Usage: func(usage core.AgentUsage) error {
 			return record(core.EventAgentUsage, usage)
 		},

@@ -98,6 +98,9 @@ type process struct {
 	// the permission mode Claude Code reports.
 	model string
 	mode  string
+	// windows are the context windows of the models the session used, as the
+	// last result reported them.
+	windows map[string]int64
 	// run is the run whose turn reads the process; runChanged is closed and
 	// replaced when it changes or a turn of its own ends.
 	run        *core.AgentRun

@@ -117,7 +117,7 @@ func TestStepOutputReadsACallInFull(t *testing.T) {
 		{RunID: "run_1", Sequence: 6, Kind: "tool.call.failed", Payload: map[string]any{"tool_call_id": "b", "tool_name": "files", "error": strings.Repeat("e", 400)}},
 		{RunID: "run_1", Sequence: 7, Kind: "run.failed", Payload: map[string]any{"error": "the model failed"}},
 	}
-	threads, err := NewThreadService(stepEventStore{events: map[string][]core.EventRecord{"run_1": events}}, noThreadFiles{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20, nil)
+	threads, err := NewThreadService(stepEventStore{events: map[string][]core.EventRecord{"run_1": events}}, noThreadFiles{}, noSubRuns{}, noAgentUsage{}, noThreadMemory{}, noForgetBarrier, 1<<20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

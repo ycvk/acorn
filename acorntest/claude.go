@@ -91,9 +91,17 @@ type ClaudeStep struct {
 	Pause time.Duration `json:"pause,omitempty"`
 	// Exit ends the process in the middle of the turn.
 	Exit bool `json:"exit,omitempty"`
-	// Limits reports the five-hour and seven-day windows used this much.
+	// Limits reports the five-hour and seven-day windows used this much;
+	// they reset some hours and some days after the process started.
 	Limits []float64 `json:"limits,omitempty"`
+	// Context starts a model call that reads this many tokens, of the
+	// ClaudeContextWindow of the model.
+	Context int64 `json:"context,omitempty"`
 }
+
+// ClaudeContextWindow is the context window of the scripted Claude Code's
+// model, which it reports as a turn ends, as Claude Code does.
+const ClaudeContextWindow = 200_000
 
 // ClaudeTool is a call the process makes and carries out itself. Ask asks
 // the client's permission first; a refusal fails the call without carrying
@@ -284,7 +292,7 @@ func serveClaude(scriptPath string, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"loggedIn": !script.NeedsLogin, "authMethod": "claude.ai"})
 	}
-	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default", arrived: make(chan struct{})}
+	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default", arrived: make(chan struct{}), started: time.Now().Truncate(time.Hour)}
 	if err := json.Unmarshal(body, &c.script); err != nil {
 		return err
 	}
@@ -346,6 +354,8 @@ type fakeClaude struct {
 	dir     string
 	servers map[string]claudeMCPServer
 	session string
+	// started is the hour the process started in.
+	started time.Time
 
 	outMu sync.Mutex
 	out   io.Writer
@@ -859,12 +869,20 @@ func (c *fakeClaude) ask() error {
 	return err
 }
 
+// result ends a turn. Its usage is the turn's; the cost and the usage by
+// model are the session's up to it, as Claude Code reports them.
 func (c *fakeClaude) result(reply, failure string, origin map[string]any) error {
+	sessions, err := c.sessions()
+	if err != nil {
+		return err
+	}
+	played := sessions[c.session]
+	cost := 0.01 * float64(played)
 	result := map[string]any{
 		"type": "result", "subtype": "success", "is_error": failure != "", "result": reply, "session_id": c.session,
 		"usage":          map[string]any{"input_tokens": 10, "output_tokens": 5},
-		"modelUsage":     map[string]any{"claude-fake": map[string]any{"inputTokens": 10, "outputTokens": 5, "costUSD": 0.01}},
-		"total_cost_usd": 0.01,
+		"modelUsage":     map[string]any{"claude-fake": map[string]any{"inputTokens": 10 * played, "outputTokens": 5 * played, "costUSD": cost, "contextWindow": ClaudeContextWindow}},
+		"total_cost_usd": cost,
 	}
 	if failure != "" {
 		result["result"] = failure
@@ -956,11 +974,15 @@ func (c *fakeClaude) steps(steps []ClaudeStep, interrupted <-chan struct{}) (rep
 			time.Sleep(step.Pause)
 		case step.Exit:
 			os.Exit(3)
+		case step.Context > 0:
+			err = c.emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "session_id": c.session, "event": map[string]any{"type": "message_start", "message": map[string]any{
+				"role": "assistant", "model": "claude-fake", "usage": map[string]any{"input_tokens": 2, "cache_creation_input_tokens": 40, "cache_read_input_tokens": step.Context - 42, "output_tokens": 1},
+			}}})
 		case len(step.Limits) == 2:
 			err = c.emit(map[string]any{"type": "rate_limit_event", "session_id": c.session, "rate_limit_info": map[string]any{
 				"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": map[string]any{
-					"five_hour": map[string]any{"utilization": step.Limits[0], "resetsAt": 1797890400, "status": "allowed"},
-					"seven_day": map[string]any{"utilization": step.Limits[1], "resetsAt": 1798221600, "status": "allowed"},
+					"five_hour": map[string]any{"utilization": step.Limits[0], "resetsAt": c.started.Add(4 * time.Hour).Unix(), "status": "allowed"},
+					"seven_day": map[string]any{"utilization": step.Limits[1], "resetsAt": c.started.Add(75 * time.Hour).Unix(), "status": "allowed"},
 				},
 			}})
 		}

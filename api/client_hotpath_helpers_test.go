@@ -74,9 +74,19 @@ func (noSubRuns) SubRunsOf(context.Context, []string) (map[string][]core.SubRun,
 	return map[string][]core.SubRun{}, nil
 }
 
+type noAgentUsage struct{}
+
+func (noAgentUsage) ThreadAgentUsage(context.Context, string) (core.ThreadAgentUsage, error) {
+	return core.ThreadAgentUsage{}, nil
+}
+
+func (noAgentUsage) LatestAgentLimits(context.Context, []string) (*core.AgentLimits, time.Time, error) {
+	return nil, time.Time{}, nil
+}
+
 func newClientHotPathServices(stub *hotPathFixture) (*ThreadService, *RunService, *EventService) {
 	store := &hotPathStore{stub: stub}
-	threads, err := NewThreadService(store, noThreadFiles{}, noSubRuns{}, noThreadMemory{}, noForgetBarrier, 1<<20, nil)
+	threads, err := NewThreadService(store, noThreadFiles{}, noSubRuns{}, noAgentUsage{}, noThreadMemory{}, noForgetBarrier, 1<<20, nil)
 	if err != nil {
 		panic(err)
 	}

@@ -260,9 +260,10 @@
 - **读取 agent 可选的模型与权限模式**：`Kernel.AgentOptions` 在给定目录里以与回合相同的命令和环境启动 agent。ACP agent 在 `initialize` 后，声明了 `sessionCapabilities.options` 时发 `session/options`，否则发 `session/new` 并取返回，按上一条的规则给出 `core.AgentOptions`，agent 不提供的一项为 nil；Claude Code 在握手后给出它报告的模型（新会话是 `default`）与六种权限模式（新会话是 `default`），不挂服务器、不开会话。之后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录时返回登录说明。
   - `agent_settings_e2e_test.go`
   - `claude_e2e_test.go`
-- **agent 的用量与限额记成事件**：Claude Code 每个 `result` 的 `usage`、`modelUsage` 与 `total_cost_usd` 经 `AgentTurnHooks.Usage` 记成 `agent.usage`；`rate_limit_event` 经 `Limits` 记成 `agent.rate_limits`（状态与各窗口的名字、已用比例、重置时间和状态），与本 run 上一条相同时不记。两者不给界面看。
+- **agent 的用量与限额记成事件**：Claude Code 每个 `result` 的 `usage`、`modelUsage` 与 `total_cost_usd` 经 `AgentTurnHooks.Usage` 记成 `agent.usage`，其中 `usage` 是这一轮的，另外两项是会话到这时的累计，接回会话后继续累加；`rate_limit_event` 经 `Limits` 记成 `agent.rate_limits`（状态与各窗口的名字、已用比例、重置时间和状态），与本 run 上一条相同时不记。会话的上下文占用经 `Context` 记成 `agent.context`：Claude Code 每次模型调用开始时取输入、写缓存与读缓存的 token 之和，子代理的调用不算，窗口大小取最近一个 `result` 里这个模型的 `contextWindow`；ACP agent 取 `usage_update` 的 `used` 与 `size`；与本轮上一条相同时不记。这几种事件不投影给界面，界面经 `ThreadService.AgentUsage` 读：上下文取线程最近一条，新进程还不知道窗口时沿用同一模型上一次的；费用取每个会话最后的累计之和，不逐轮相加；限额属于登录，取同一程序、同一协议的 agent 在任何线程里最近报告的一条。
   - `claude_e2e_test.go`
   - `claudecode/frames_test.go`
+  - `store/store_agent_usage_test.go`
 
 ## 本机执行
 

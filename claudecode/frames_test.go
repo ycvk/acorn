@@ -94,6 +94,7 @@ type heard struct {
 	asked     []core.AgentPermission
 	questions []core.AgentQuestion
 	usage     []core.AgentUsage
+	contexts  []core.AgentContext
 	limits    []core.AgentLimits
 	opened    []string
 	answer    core.AgentAnswer
@@ -144,6 +145,12 @@ func (h *heard) hooks() core.AgentTurnHooks {
 			defer h.mu.Unlock()
 			h.questions = append(h.questions, question)
 			return h.reply, h.reply != "", nil
+		},
+		Context: func(filled core.AgentContext) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.contexts = append(h.contexts, filled)
+			return nil
 		},
 		Usage: func(usage core.AgentUsage) error {
 			h.mu.Lock()
@@ -234,8 +241,8 @@ func TestRecordedFramesDecode(t *testing.T) {
 	}
 }
 
-// A reply streams as deltas and becomes one message; what it used and the
-// owner's limits are recorded, and the session Claude Code opened is the
+// A reply streams as deltas and becomes one message; how full the session
+// is, what the reply used and the owner's limits are recorded, and the session Claude Code opened is the
 // thread's once it answered.
 func TestARecordedReplyStreamsAndOpensTheSession(t *testing.T) {
 	h := &heard{}
@@ -248,6 +255,9 @@ func TestARecordedReplyStreamsAndOpensTheSession(t *testing.T) {
 	}
 	if len(h.usage) != 1 || h.usage[0].CostUSD <= 0 || h.usage[0].ModelUsage["claude-haiku-5-5"] == nil {
 		t.Fatalf("usage = %+v", h.usage)
+	}
+	if want := []core.AgentContext{{Used: 24004, Model: "claude-haiku-5-5"}, {Used: 24004, Window: 1_000_000, Model: "claude-haiku-5-5"}}; !slices.Equal(h.contexts, want) {
+		t.Fatalf("contexts = %+v, want %+v", h.contexts, want)
 	}
 	if len(h.limits) != 1 || h.limits[0].Status != "allowed" || len(h.limits[0].Windows) != 2 || h.limits[0].Windows[0].Name != "five_hour" || h.limits[0].Windows[0].Utilization != 0.57 {
 		t.Fatalf("limits = %+v", h.limits)
