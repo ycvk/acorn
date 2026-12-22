@@ -90,6 +90,37 @@ func (s *Store) lockStoppedProcess(process string) (release func() error, stoppe
 	return func() error { return errors.Join(os.Remove(path), f.Close()) }, true, nil
 }
 
+// Process names the process this store is open in, as the records of its
+// running runs do. A record of other work kept in the same database takes it
+// to tell later whether the process doing that work has stopped.
+func (s *Store) Process() string { return s.process }
+
+// ProcessStopped reports whether the process Process named has stopped, also
+// by a crash. Work it had going then has nobody doing it.
+func (s *Store) ProcessStopped(process string) (bool, error) {
+	if process == s.process {
+		return false, nil
+	}
+	f, err := os.Open(processLockPath(s.dir, process))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open lock of process %s: %w", process, err)
+	}
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if closeErr := f.Close(); closeErr != nil {
+		return false, closeErr
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("probe the lock of process %s: %w", process, err)
+	}
+	return true, nil
+}
+
 // RunsInProcess reports whether a run this store's process executes is
 // running.
 func (s *Store) RunsInProcess(ctx context.Context) (bool, error) {
