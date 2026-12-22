@@ -83,7 +83,8 @@ func (f storeForgetter) ForgetThreadForOwner(ctx context.Context, threadID, titl
 	return forgotten, nil
 }
 
-// TestMain lets the test binary play the scripted ACP agent the tests start.
+// TestMain lets the test binary play the scripted ACP agent and Claude Code
+// the tests start.
 func TestMain(m *testing.M) {
 	acorntest.ServeAgentIfAsked()
 	os.Exit(m.Run())

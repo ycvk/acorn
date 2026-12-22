@@ -18,6 +18,7 @@ import (
 
 	"github.com/ycvk/acorn/acp"
 	"github.com/ycvk/acorn/api"
+	"github.com/ycvk/acorn/claudecode"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/history"
@@ -71,7 +72,8 @@ type Hooks struct {
 	// Ready reports why runs cannot execute, or nil when they can; left out,
 	// the kernel's config decides.
 	Ready func() error
-	// AgentMCP supplies per-turn HTTP MCP servers for agent threads; nil mounts none.
+	// AgentMCP mounts the product's HTTP MCP servers into the processes of
+	// agents; nil mounts none.
 	AgentMCP core.AgentMCPProvider
 	// AgentSettings gives agent turns the session's model and permission
 	// mode; nil leaves the agent's own.
@@ -94,7 +96,7 @@ type Kernel struct {
 	local    *local.Host
 	localLog *os.File
 	// agents runs the threads opened with an agent and reads their options.
-	agents *acp.Runner
+	agents *agentRunners
 	// executing counts the runs this process executes or resumes, each
 	// until its AfterRun returns.
 	executing     atomic.Int64
@@ -174,7 +176,6 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		fetcher:       fetcher,
 		policy:        policy,
 	}
-	k.agents = acp.NewRunner(cfg.Agents, func() []string { return host.ChildEnv(nil) })
 	k.forgetBarrier = memoryForgetBarrier(k.runController, db)
 	if k.triggers, err = skills.NewTriggerRunner(library, host, local.CommandTimeoutSeconds, local.CommandOutputBytes); err != nil {
 		return nil, errors.Join(err, k.closeLocal())
@@ -236,6 +237,12 @@ func (k *Kernel) Start(hooks Hooks) error {
 	reviewer, err := buildReviewer(k.cfg)
 	if err != nil {
 		return err
+	}
+	env := func() []string { return k.local.ChildEnv(nil) }
+	k.agents = &agentRunners{
+		cfg:    k.cfg,
+		acp:    acp.NewRunner(k.cfg.Agents, env, hooks.AgentMCP),
+		claude: claudecode.New(k.cfg.Agents, env, hooks.AgentMCP, agentTurnOpener{k}),
 	}
 	var actionReviewer runtime.ActionReviewer
 	if reviewer != nil {
@@ -332,18 +339,22 @@ func (k *Kernel) ContinueRuns(ctx context.Context) error {
 }
 
 // Busy reports whether this process has runs to see through: a run it
-// executes, until the run's AfterRun returns, or one it created to execute,
-// such as the next run a finished one started.
+// executes, until the run's AfterRun returns, one it created to execute,
+// such as the next run a finished one started, or a turn an agent's process
+// runs, as one the agent started on its own.
 func (k *Kernel) Busy(ctx context.Context) (bool, error) {
-	if k.executing.Load() > 0 {
+	if k.executing.Load() > 0 || k.agents != nil && k.agents.claude.Busy() {
 		return true, nil
 	}
 	return k.store.RunsInProcess(ctx)
 }
 
 // AgentOptions starts the configured agent in dir and reads the model and
-// the permission mode its sessions offer.
+// the permission mode its sessions offer. It needs the kernel started.
 func (k *Kernel) AgentOptions(ctx context.Context, agent, dir string) (core.AgentOptions, error) {
+	if k.agents == nil {
+		return core.AgentOptions{}, errors.New("acorn: AgentOptions needs the kernel started")
+	}
 	return k.agents.Options(ctx, agent, dir)
 }
 
@@ -352,8 +363,8 @@ func (k *Kernel) Executor() (*runtime.Executor, error) {
 	return runtime.NewExecutorWithRunRuntimeAndController(k.store, k.runnerFactory, k.runController)
 }
 
-// Close stops the runs, then closes the runner factory and the host. The
-// caller closes the store.
+// Close stops the runs, then closes the agents' processes, the runner
+// factory and the host. The caller closes the store.
 func (k *Kernel) Close() error {
 	var errs []error
 	stopCtx, cancel := context.WithTimeout(context.Background(), runStopTimeout)
@@ -361,6 +372,12 @@ func (k *Kernel) Close() error {
 		errs = append(errs, err)
 	}
 	cancel()
+	// A kernel that failed to start has no agents' drivers.
+	if k.agents != nil {
+		if err := k.agents.claude.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	// A kernel that failed to start has no runner factory.
 	if k.runnerFactory != nil {
 		if err := k.runnerFactory.Close(); err != nil {

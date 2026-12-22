@@ -127,7 +127,7 @@ func (e *Executor) ExecuteMessages(ctx context.Context, req core.ExecuteRequest,
 		return nil, err
 	}
 	if byAgent {
-		return e.executeAgentTurn(ctx, runCtxBase, runID, *thread, req.Input, sink)
+		return e.executeAgentTurn(ctx, runCtxBase, runID, *thread, req, sink)
 	}
 	runCtxBase = e.runRuntime.deps.Extension.scope(runCtxBase, runID, req.Autonomous)
 	active, err := e.runRuntime.New(runCtxBase, RunnerBuildRequest{

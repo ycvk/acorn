@@ -14,19 +14,28 @@ func TestLoadReadsTheAgents(t *testing.T) {
     command: [agy, acp]
   - name: grok
     command: [grok, agent, stdio]
+    protocol: acp
+  - name: claude
+    command: [claude]
+    protocol: claude-code
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := cfg.AgentNames(); !slices.Equal(names, []string{"antigravity", "grok"}) {
+	if names := cfg.AgentNames(); !slices.Equal(names, []string{"antigravity", "grok", "claude"}) {
 		t.Fatalf("agent names = %v", names)
 	}
 	grok, ok := cfg.Agent("grok")
 	if !ok || !slices.Equal(grok.Command, []string{"grok", "agent", "stdio"}) {
 		t.Fatalf("grok = %+v, %v", grok, ok)
 	}
-	if _, ok := cfg.Agent("claude"); ok {
+	if _, ok := cfg.Agent("codex"); ok {
 		t.Fatal("an agent the config does not name was found")
+	}
+	for name, want := range map[string]bool{"antigravity": false, "grok": false, "claude": true} {
+		if agent, _ := cfg.Agent(name); agent.SpeaksClaudeCode() != want {
+			t.Fatalf("%s speaks Claude Code: %v", name, agent.SpeaksClaudeCode())
+		}
 	}
 }
 
@@ -38,6 +47,7 @@ func TestLoadRejectsBadAgents(t *testing.T) {
 		"no command": {"agents:\n  - name: a\n", "agents[a].command needs the program to run"},
 		"blank":      {"agents:\n  - name: a\n    command: [\" \"]\n", "agents[a].command needs the program to run"},
 		"misspelt":   {"agents:\n  - name: a\n    commands: [agy]\n", "commands"},
+		"protocol":   {"agents:\n  - name: a\n    command: [agy]\n    protocol: mcp\n", `agents[a].protocol "mcp" is neither acp nor claude-code`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadAgents(t, tc.body)

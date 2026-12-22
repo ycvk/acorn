@@ -77,7 +77,8 @@ type PendingActionDetail struct {
 	Rule    string
 	// ToolDetail is the whole text a tool approval acts on when its summary
 	// cannot hold it, such as what a skill_write or skill_import changes in
-	// the stored skills and the skill it would store.
+	// the stored skills and the skill it would store, or the plan an agent
+	// asks to carry out as it leaves its plan mode.
 	ToolDetail string
 	// Diffs are the changes to files a call an agent asks about would make.
 	Diffs []core.AgentDiff
@@ -120,6 +121,9 @@ func (s *PendingActionService) Get(ctx context.Context, actionID string) (*Pendi
 	detail, err := s.toolDetail(ctx, summary.ToolName, topLevelString(payload, "arguments"))
 	if err != nil {
 		return nil, err
+	}
+	if plan := topLevelString(payload, "plan"); plan != "" {
+		detail = plan
 	}
 	var changes struct {
 		Diffs []core.AgentDiff `json:"diffs"`

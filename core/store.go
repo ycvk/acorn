@@ -61,6 +61,9 @@ type SessionStore interface {
 	// and up to the first that carries files. Each taken message gets a
 	// run.input event.
 	TakeQueuedMessages(ctx context.Context, runID string) ([]SessionMessageRecord, error)
+	// TakeQueuedMessage moves one queued message into its conversation as
+	// TakeQueuedMessages does, once the agent that runs runID has read it.
+	TakeQueuedMessage(ctx context.Context, runID string, queuedID int64) error
 	// StartQueuedRun starts runID on the conversation's queued messages when
 	// none of its runs is going; it returns nil when none is started.
 	StartQueuedRun(ctx context.Context, sessionID, runID string) (*RunStart, error)

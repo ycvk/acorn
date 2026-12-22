@@ -15,7 +15,7 @@ import (
 func TestStartedRunsAreStoredAlike(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t)
-	for _, id := range []string{"created", "sent"} {
+	for _, id := range []string{"created", "sent", "agent"} {
 		if _, err := s.CreateSession(ctx, id, id); err != nil {
 			t.Fatal(err)
 		}
@@ -65,6 +65,12 @@ func TestStartedRunsAreStoredAlike(t *testing.T) {
 		t.Fatalf("end of a run with a message waiting = %+v, %v, want the next run", next, err)
 	}
 	stored("run_next", "sent", 2, "再查一下明天", time.Time{})
+
+	opened, err := s.OpenAgentTurn(ctx, "agent", "run_agent", "Background task finished")
+	if err != nil || opened == nil || opened.TurnIndex != 1 || len(opened.Messages) != 1 || opened.Messages[0].Role != core.MessageRoleWake || opened.Messages[0].RunID != "run_agent" {
+		t.Fatalf("a turn the agent started in an idle conversation = %+v, %v, want a run on a wake message", opened, err)
+	}
+	stored("run_agent", "agent", 1, "Background task finished", time.Time{})
 
 	delegatedAt := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC)
 	startSubRun(t, s, core.SubRunStart{RunID: "run_delegated", ParentRunID: "run_created", Brief: core.SubRunBrief{Objective: "读一篇"}, Input: "[brief] 读一篇", CreatedAt: delegatedAt})

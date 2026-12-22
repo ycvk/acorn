@@ -36,19 +36,23 @@ const (
 type Runner struct {
 	agents []config.AgentConfig
 	env    func() []string
+	mcp    core.AgentMCPProvider
 }
 
-// NewRunner runs the configured agents with the environment env gives.
-func NewRunner(agents []config.AgentConfig, env func() []string) *Runner {
-	return &Runner{agents: agents, env: env}
+// NewRunner runs the configured agents with the environment env gives and
+// mounts into each process the servers mcp gives; a nil mcp mounts none.
+func NewRunner(agents []config.AgentConfig, env func() []string, mcp core.AgentMCPProvider) *Runner {
+	return &Runner{agents: agents, env: env, mcp: mcp}
 }
 
 var _ core.AgentRunner = (*Runner)(nil)
 
-// RunTurn starts the thread's agent in the thread's directory, opens the
-// thread's session or reattaches it, sends the input and reports what the
-// agent does until the turn ends. A turn ctx cancels asks the agent to stop
-// and returns ctx's cause; an agent that does not stop in time is killed.
+// RunTurn starts the thread's agent in the thread's directory with the
+// product's servers mounted, opens the thread's session or reattaches it,
+// sends the input and reports what the agent does until the turn ends. The
+// mount is released once the process exited. A turn ctx cancels asks the
+// agent to stop and returns ctx's cause; an agent that does not stop in time
+// is killed.
 func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.AgentTurnHooks) error {
 	agent, ok := r.agent(turn.Agent)
 	if !ok {
@@ -57,7 +61,28 @@ func (r *Runner) RunTurn(ctx context.Context, turn core.AgentTurn, hooks core.Ag
 	if turn.WorkDir == "" {
 		return errors.New("an agent's thread needs a working directory")
 	}
-	servers, err := mcpServers(turn.MCPServers)
+	if turn.Initiated {
+		return fmt.Errorf("agent %s speaks ACP, whose agents start no turns on their own", agent.Name)
+	}
+	// The run's calls to the mounted servers end once it is stopped, before
+	// the agent winds its turn down.
+	runCtx, endRun := context.WithCancel(ctx)
+	defer endRun()
+	var mount core.AgentMount
+	if r.mcp != nil {
+		run := core.AgentRun{ID: turn.RunID, Done: runCtx.Done()}
+		var err error
+		mount, err = r.mcp.Mount(ctx, core.AgentProcess{AgentThread: turn.Thread(), Run: func(context.Context) (core.AgentRun, bool, error) {
+			return run, true, nil
+		}})
+		if err != nil {
+			return err
+		}
+		if mount.Release != nil {
+			defer mount.Release()
+		}
+	}
+	servers, err := mcpServers(mount.Servers)
 	if err != nil {
 		return err
 	}
@@ -123,7 +148,7 @@ func (r *Runner) agent(name string) (config.AgentConfig, bool) {
 	return config.AgentConfig{}, false
 }
 
-// mcpServers validates and converts per-turn HTTP MCP servers into ACP
+// mcpServers validates and converts the mounted HTTP MCP servers into ACP
 // protocol entries with non-nil slices so JSON serialization never emits null.
 func mcpServers(configured []core.AgentMCPServer) ([]sdk.McpServer, error) {
 	servers := make([]sdk.McpServer, 0, len(configured))
@@ -257,9 +282,9 @@ func explainRequest(name, method string, err error) error {
 		return fmt.Errorf("agent %s needs a login: run its command line in a terminal and sign in, then send the message again", name)
 	}
 	reason := requestReason(reqErr)
-	// A reason over several lines, as a program's standard error that
-	// claude-agent-acp hands on, ends with what went wrong; the whole of it
-	// follows below.
+	// A reason over several lines, as a program's standard error that an
+	// adapter hands on, ends with what went wrong; the whole of it follows
+	// below.
 	if lines := strings.Split(reason, "\n"); len(lines) > 1 {
 		return fmt.Errorf("agent %s failed %s: %s\n\n%s", name, method, strings.TrimSpace(lines[len(lines)-1]), reason)
 	}
@@ -267,9 +292,9 @@ func explainRequest(name, method string, err error) error {
 }
 
 // requestReason is what an agent's error says happened: its data when that
-// is text, the details, message or error text its data carries, as
-// claude-agent-acp puts the reason in details, else its message with any
-// other data after it.
+// is text, the details, message or error text its data carries, as some
+// adapters put the reason in details, else its message with any other data
+// after it.
 func requestReason(e *sdk.RequestError) string {
 	var text string
 	if json.Unmarshal(e.Data, &text) == nil && strings.TrimSpace(text) != "" {

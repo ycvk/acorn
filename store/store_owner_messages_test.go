@@ -115,6 +115,9 @@ func TestOwnerMessagesWaitForTheRunOfTheirConversation(t *testing.T) {
 		t.Fatalf("run sources = %+v, %v", sources, err)
 	}
 
+	if err := s.TakeQueuedMessage(ctx, "run_1", waiting.Queued.ID); err == nil {
+		t.Fatal("the run took a message again")
+	}
 	if _, err := s.AppendSessionMessage(ctx, "chat", first.Started.TurnIndex, "assistant", "晴，20 度。", "run_1"); err != nil {
 		t.Fatal(err)
 	}
