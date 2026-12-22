@@ -102,7 +102,7 @@ type heard struct {
 	reply  string
 	// queued are the owner's messages that wait in the thread, and taken
 	// the ones the turn took.
-	queued []core.QueuedMessage
+	queued []core.AgentMessage
 	taken  []int64
 }
 
@@ -158,16 +158,16 @@ func (h *heard) hooks() core.AgentTurnHooks {
 			return nil
 		},
 		ProcessStarted: func(core.AgentProcessStart) error { return nil },
-		Queued: func() ([]core.QueuedMessage, error) {
+		Queued: func(after int64) ([]core.AgentMessage, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			return slices.Clone(h.queued), nil
+			return slices.DeleteFunc(slices.Clone(h.queued), func(m core.AgentMessage) bool { return m.QueuedID <= after }), nil
 		},
 		Take: func(queuedID int64, _ bool) error {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.taken = append(h.taken, queuedID)
-			h.queued = slices.DeleteFunc(h.queued, func(m core.QueuedMessage) bool { return m.ID == queuedID })
+			h.queued = slices.DeleteFunc(h.queued, func(m core.AgentMessage) bool { return m.QueuedID == queuedID })
 			return nil
 		},
 	}

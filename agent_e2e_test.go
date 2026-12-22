@@ -311,20 +311,6 @@ func TestAgentThreadFailsOnceItsAgentIsGone(t *testing.T) {
 	}
 }
 
-// The agent's thread takes text only.
-func TestAgentThreadRefusesFiles(t *testing.T) {
-	agent := acorntest.NewAgent(t, acorntest.AgentScript{})
-	k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
-	defer closeKernel(t, k)
-	thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.Services().Runs.SendMessage(context.Background(), thread.ID, "see this", []string{"file_1"}, core.NewActionID()); !errors.Is(err, api.ErrInvalidRequest) {
-		t.Fatalf("a message with files to an agent's thread: %v", err)
-	}
-}
-
 // A call the agent asks about waits for the owner as a tool approval while
 // the run goes on; the agent hears the owner's answer and acts on it.
 func TestAgentAsksTheOwner(t *testing.T) {

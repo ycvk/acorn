@@ -66,13 +66,34 @@ type AgentTurn struct {
 	Agent        string
 	AgentSession string
 	WorkDir      string
-	Input        string
+	// Input is the owner's text, with the files sent with it named after it
+	// by path, and Images the images among those, for an agent that takes
+	// images.
+	Input  string
+	Images []AgentImage
+	// FilesDir is where the files the owner sends in the thread are copied,
+	// for the agent to read; it may not exist yet.
+	FilesDir string
 	// Settings are what the turn sets the session's model and permission
 	// mode to before it sends the input.
 	Settings AgentSettings
 	// Initiated is a turn the agent started on its own, for which the kernel
 	// opened the run: the runner joins it and sends no input.
 	Initiated bool
+}
+
+// AgentImage is an image the owner sent, as an agent is shown it.
+type AgentImage struct {
+	MIME string
+	Data []byte
+}
+
+// AgentMessage is an owner message that waits while the agent works, by the
+// id it is queued under, with its text and images as AgentTurn has them.
+type AgentMessage struct {
+	QueuedID int64
+	Text     string
+	Images   []AgentImage
 }
 
 // Thread is the thread the turn runs in.
@@ -258,9 +279,10 @@ const (
 // Ask waits for the owner's answer to a call, and Question for their answer
 // to a question, which answered is false for when they decline it; both
 // wait until ctx ends at most.
-// Queued lists what the owner wrote in the thread since the turn began, for
-// an agent that reads messages while it works, and Take moves a message into
-// the run once the agent has read it; replied says the agent had finished
+// Queued lists what the owner wrote in the thread since the turn began and
+// after the queued message with the id after, for an agent that reads
+// messages while it works, and Take moves a message into the run once the
+// agent has read it; replied says the agent had finished
 // its reply by then, which the run keeps beside the next. A message no turn
 // takes waits for the thread's next run.
 type AgentTurnHooks struct {
@@ -273,7 +295,7 @@ type AgentTurnHooks struct {
 	Usage          func(AgentUsage) error
 	Limits         func(AgentLimits) error
 	ProcessStarted func(AgentProcessStart) error
-	Queued         func() ([]QueuedMessage, error)
+	Queued         func(after int64) ([]AgentMessage, error)
 	Take           func(queuedID int64, replied bool) error
 }
 

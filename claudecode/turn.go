@@ -201,21 +201,18 @@ func (t *turn) offer() {
 	if !reads || t.sent == "" && !t.turn.Initiated {
 		return
 	}
-	queued, err := t.hooks.Queued()
+	queued, err := t.hooks.Queued(t.offered)
 	if err != nil {
 		t.abort(err)
 		return
 	}
 	for _, message := range queued {
-		if message.ID <= t.offered {
-			continue
-		}
-		id, err := t.p.sendMessage(message.Content, readNext)
+		id, err := t.p.sendMessage(message.Text, message.Images, readNext)
 		if err != nil {
 			t.abort(err)
 			return
 		}
-		t.unread[id], t.offered = message.ID, message.ID
+		t.unread[id], t.offered = message.QueuedID, message.QueuedID
 	}
 }
 
@@ -353,7 +350,7 @@ func (t *turn) send() error {
 			return err
 		}
 	}
-	id, err := t.p.sendMessage(t.turn.Input, "")
+	id, err := t.p.sendMessage(t.turn.Input, t.turn.Images, "")
 	if err != nil {
 		return err
 	}

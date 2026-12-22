@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +101,7 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 		t.Fatalf("request images = %d, want the photo", len(got))
 	}
 	input := lastOwnerInput(provider.Request(0))
-	notesPath := filepath.Join(localDir(t, cfg), "uploads", text.ID, "读书笔记.txt")
+	notesPath := filepath.Join(uploadsOf(t, c, thread), text.ID, "读书笔记.txt")
 	if !strings.Contains(input, "找一本红楼梦给我") || !strings.Contains(input, fmt.Sprintf("- 读书笔记.txt (text/plain, %d B): %s", len(notes), notesPath)) || !strings.Contains(input, fmt.Sprintf("- photo.png (image/png, %d B), shown with this message: ", len(png))) {
 		t.Fatalf("model input = %q", input)
 	}
@@ -152,6 +154,127 @@ func TestFilesTravelBetweenOwnerAndAgent(t *testing.T) {
 	}
 	if ids, err := c.store.OwnerThreadFileIDs(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("owner files after delete = %v, %v", ids, err)
+	}
+}
+
+// uploadsOf is where the copies of the files the owner sent in a thread are.
+func uploadsOf(t *testing.T, k *Kernel, threadID string) string {
+	t.Helper()
+	dir, err := k.local.UploadDir(threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR fake image")
+
+// Claude Code gets the files of the owner's message: the images shown, and
+// every file by the path of its copy, which it may read, in this thread
+// alone, without asking. Files of a message sent while it works come with
+// the message.
+func TestClaudeCodeGetsTheFilesTheOwnerSends(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+		{Steps: []acorntest.ClaudeStep{
+			{Tool: &acorntest.ClaudeTool{ID: "toolu_1", Name: "Bash", Input: map[string]any{"command": "look"}, Output: "ok", Await: true}},
+			{Say: "看完了"},
+		}},
+		{Steps: []acorntest.ClaudeStep{{Say: "收到"}}},
+	}})
+	k, thread, _ := openClaude(t, claude, Hooks{})
+	defer closeKernel(t, k)
+	photo, table := mustUpload(t, k, thread, "photo.png", testPNG), mustUpload(t, k, thread, "表 1.csv", []byte("a,b\n"))
+	run := sendMessageAs(t, k, thread, core.NewActionID(), "看看这两个", []string{photo.ID, table.ID}, sendStarted).Run
+	startedCall(t, k, thread)
+	late := mustUpload(t, k, thread, "late.png", testPNG)
+	sendMessageAs(t, k, thread, core.NewActionID(), "还有这张", []string{late.ID}, sendQueued)
+	waitRun(t, k, run.ID, "completed")
+
+	dir := uploadsOf(t, k, thread)
+	want := fmt.Sprintf("看看这两个\n\n[Files the owner sent with this message]\n- photo.png (image/png, %d B): %s\n- 表 1.csv (text/csv, 4 B): %s",
+		len(testPNG), filepath.Join(dir, photo.ID, "photo.png"), filepath.Join(dir, table.ID, "表 1.csv"))
+	if got := claude.Logged(t, "message"); len(got) != 1 || got[0].Text != want || !slices.Equal(got[0].Images, []string{"image/png"}) {
+		t.Fatalf("Claude Code was sent %+v, want %q", got, want)
+	}
+	want = fmt.Sprintf("还有这张\n\n[Files the owner sent with this message]\n- late.png (image/png, %d B): %s", len(testPNG), filepath.Join(dir, late.ID, "late.png"))
+	if got := claude.Logged(t, "read"); len(got) != 1 || got[0].Text != want || !slices.Equal(got[0].Images, []string{"image/png"}) {
+		t.Fatalf("Claude Code read %+v, want %q", got, want)
+	}
+	if copied, err := os.ReadFile(filepath.Join(dir, table.ID, "表 1.csv")); err != nil || string(copied) != "a,b\n" {
+		t.Fatalf("copy = %q, %v", copied, err)
+	}
+	args := claude.Logged(t, "start")[0].Args
+	if i := slices.Index(args, "--allowedTools"); i < 0 || args[i+1] != "Read(/"+dir+"/**)" || filepath.Base(dir) != thread {
+		t.Fatalf("Claude Code was started with %q", args)
+	}
+	listed := listMessages(t, k, thread)
+	if len(listed.Items) != 3 || listed.Items[0].Content.Text != "看看这两个" || len(listed.Items[0].Files) != 2 || len(listed.Items[1].Files) != 1 || listed.Items[1].RunID != run.ID {
+		t.Fatalf("messages = %+v", listed.Items)
+	}
+
+	events := runEvents(t, k, run.ID)
+	taken := slices.IndexFunc(events, func(e api.RunEvent) bool { return e.Type == "run.input" })
+	if taken < 0 {
+		t.Fatal("the run does not record the message it took")
+	}
+	if data := events[taken].Data.(api.RunInputData); len(data.Files) != 1 || data.Files[0].ID != late.ID || data.Files[0].Name != "late.png" || data.Files[0].MIMEType != "image/png" || data.Files[0].SizeBytes != int64(len(testPNG)) {
+		t.Fatalf("run.input = %+v", data)
+	}
+
+	// Files alone are a message too.
+	alone := mustUpload(t, k, thread, "alone.txt", []byte("x"))
+	next := sendMessageAs(t, k, thread, core.NewActionID(), "", []string{alone.ID}, sendStarted).Run
+	waitRun(t, k, next.ID, "completed")
+	if got := claude.Logged(t, "message"); len(got) != 2 || !strings.HasPrefix(got[1].Text, "[Files the owner sent with this message]\n- alone.txt") || got[1].Images != nil {
+		t.Fatalf("Claude Code was sent %+v", got)
+	}
+
+	// The copies go with the thread, at the next turn of any other.
+	deleteThread(t, k, thread)
+	other, err := k.Services().Threads.CreateThread(context.Background(), "other", t.TempDir(), "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := sendOwner(t, k, other.ID, "在吗")
+	sendMessage(t, k, other.ID, "好", sendQueued)
+	waitRun(t, k, last.ID, "completed")
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the copies of a deleted thread's files stayed: %v", err)
+	}
+}
+
+// An ACP agent gets the files by path, and is shown the images when it takes
+// images. A message with files sent during its turn is the next turn.
+func TestAnACPAgentGetsTheFilesTheOwnerSends(t *testing.T) {
+	for _, images := range []bool{true, false} {
+		t.Run(fmt.Sprintf("images %t", images), func(t *testing.T) {
+			agent := acorntest.NewAgent(t, acorntest.AgentScript{Images: images, Turns: []acorntest.AgentTurn{
+				{Steps: []acorntest.AgentStep{{Tool: &acorntest.AgentTool{ID: "call_write", Kind: "edit", Title: "Write notes.txt", Write: "notes.txt", Ask: true}}, {Say: "First done."}}},
+				{Steps: []acorntest.AgentStep{{Say: "Second done."}}},
+			}})
+			k := openKernel(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{})
+			defer closeKernel(t, k)
+			created, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
+			if err != nil {
+				t.Fatal(err)
+			}
+			thread := created.ID
+			first := sendOwner(t, k, thread, "first")
+			action := waitPendingAction(t, k, first.ID)
+			photo := mustUpload(t, k, thread, "photo.png", testPNG)
+			sendMessageAs(t, k, thread, core.NewActionID(), "second", []string{photo.ID}, sendQueued)
+			decide(t, k, action.ActionID, "accept")
+			waitRun(t, k, first.ID, "completed")
+			waitNewRun(t, k, thread, first.ID)
+			var shown []string
+			if images {
+				shown = []string{"image/png"}
+			}
+			want := fmt.Sprintf("second\n\n[Files the owner sent with this message]\n- photo.png (image/png, %d B): %s", len(testPNG), filepath.Join(uploadsOf(t, k, thread), photo.ID, "photo.png"))
+			if prompts := agent.Logged(t, "session/prompt"); len(prompts) != 2 || prompts[1].Text != want || !slices.Equal(prompts[1].Images, shown) {
+				t.Fatalf("prompts = %+v, want %q", prompts, want)
+			}
+		})
 	}
 }
 

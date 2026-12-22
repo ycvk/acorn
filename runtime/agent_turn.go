@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"log/slog"
 	"strconv"
 	"sync"
 	"time"
@@ -36,8 +36,23 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		Agent:        thread.Agent,
 		AgentSession: thread.AgentSession,
 		WorkDir:      thread.WorkDir,
-		Input:        req.Input,
 		Initiated:    req.Wake == core.WakeAgentTurn,
+	}
+	deps := e.runRuntime.deps
+	// The turn does not need the copies of deleted threads gone; the next
+	// tries again.
+	if _, err := sweepOwnerFiles(ctx, deps.Files, deps.Uploads); err != nil {
+		slog.Warn("owner file copies not removed", "thread", thread.SessionID, "error", err)
+	}
+	setup := func() (err error) {
+		if turn.FilesDir, err = deps.Uploads.UploadDir(thread.SessionID); err != nil {
+			return err
+		}
+		turn.Input, turn.Images, err = agentMessage(ctx, deps.Files, deps.Uploads, thread.SessionID, req.Input, req.FileIDs)
+		return err
+	}
+	if err := setup(); err != nil {
+		return nil, e.failSetupOrErr(ctx, runID, err, sink)
 	}
 	record := func(kind string, payload any) error {
 		if _, err := e.store.AppendEvent(ctx, runID, kind, payload); err != nil {
@@ -74,13 +89,23 @@ func (e *Executor) executeAgentTurn(ctx, runCtx context.Context, runID string, t
 		ProcessStarted: func(start core.AgentProcessStart) error {
 			return record(core.EventAgentProcessStarted, start)
 		},
-		// A message with files, and those after it, wait for the next run.
-		Queued: func() ([]core.QueuedMessage, error) {
+		Queued: func(after int64) ([]core.AgentMessage, error) {
 			queued, err := e.store.ListQueuedMessages(ctx, thread.SessionID)
-			if i := slices.IndexFunc(queued, func(m core.QueuedMessage) bool { return len(m.FileIDs) > 0 }); i >= 0 {
-				queued = queued[:i]
+			if err != nil {
+				return nil, err
 			}
-			return queued, err
+			var messages []core.AgentMessage
+			for _, m := range queued {
+				if m.ID <= after {
+					continue
+				}
+				text, images, err := agentMessage(ctx, deps.Files, deps.Uploads, thread.SessionID, m.Content, m.FileIDs)
+				if err != nil {
+					return nil, err
+				}
+				messages = append(messages, core.AgentMessage{QueuedID: m.ID, Text: text, Images: images})
+			}
+			return messages, nil
 		},
 		Take: func(queuedID int64, replied bool) error {
 			if replied {

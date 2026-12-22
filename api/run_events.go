@@ -50,11 +50,13 @@ type RunFailedData struct {
 }
 
 // RunInputData is an owner message the run took while it ran: QueuedID is
-// the message as it waited, MessageID as it now stands in the thread.
+// the message as it waited, MessageID as it now stands in the thread, and
+// Files what the owner sent with it.
 type RunInputData struct {
-	QueuedID  string `json:"queued_id"`
-	MessageID string `json:"message_id"`
-	Text      string `json:"text"`
+	QueuedID  string           `json:"queued_id"`
+	MessageID string           `json:"message_id"`
+	Text      string           `json:"text"`
+	Files     []ThreadFileInfo `json:"files,omitempty"`
 }
 
 type RunInterruptedData struct {

@@ -138,7 +138,7 @@ func TestRealClaudeCodeReadsAMessageDuringATurn(t *testing.T) {
 			return started >= calls
 		})
 		h.mu.Lock()
-		h.queued = append(h.queued, core.QueuedMessage{ID: id, Content: text})
+		h.queued = append(h.queued, core.AgentMessage{QueuedID: id, Text: text})
 		h.mu.Unlock()
 	}
 	turn := core.AgentTurn{RunID: "run-1", SessionID: "thread", Agent: "real", WorkDir: t.TempDir(), Settings: core.AgentSettings{Model: "haiku", Mode: "default"},

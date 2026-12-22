@@ -349,16 +349,25 @@ func (p *process) write(v any) error {
 // reads it with the results of the calls it is making.
 const readNext = "next"
 
-// sendMessage writes the owner's message under a new id, with the priority
-// unless it is empty, and returns the id.
-func (p *process) sendMessage(text, priority string) (string, error) {
+// sendMessage writes the owner's message with its images under a new id,
+// with the priority unless it is empty, and returns the id. Claude Code
+// makes images smaller where the model needs it.
+func (p *process) sendMessage(text string, images []core.AgentImage, priority string) (string, error) {
 	id, err := newUUID()
 	if err != nil {
 		return "", err
 	}
+	var content any = text
+	if len(images) > 0 {
+		blocks := []any{map[string]any{"type": "text", "text": text}}
+		for _, image := range images {
+			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": image.MIME, "data": image.Data}})
+		}
+		content = blocks
+	}
 	line := map[string]any{
 		"type":               "user",
-		"message":            map[string]any{"role": "user", "content": text},
+		"message":            map[string]any{"role": "user", "content": content},
 		"parent_tool_use_id": nil,
 		"uuid":               id,
 	}

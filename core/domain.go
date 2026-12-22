@@ -175,11 +175,13 @@ type ExecuteRequest struct {
 	Prepare    func(ctx context.Context, runID string) error
 	Autonomous bool
 	// Standalone runs see their input alone, without the thread's history.
-	Standalone     bool
-	RunID          string
-	SessionID      string
-	TurnIndex      int
-	Input          string
+	Standalone bool
+	RunID      string
+	SessionID  string
+	TurnIndex  int
+	Input      string
+	// FileIDs are the files the owner sent with the input.
+	FileIDs        []string
 	BoundMessageID int64
 	// Created runs were created by the store with their messages bound, as
 	// when owner messages start one.

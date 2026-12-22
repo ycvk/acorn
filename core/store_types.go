@@ -55,18 +55,19 @@ type QueuedMessage struct {
 }
 
 // RunStart is a run the store created on owner messages, with the messages
-// it took, in the order they were sent.
+// it took and the files sent with them, in the order they were sent.
 type RunStart struct {
 	RunID     string
 	SessionID string
 	TurnIndex int
 	Input     string
+	FileIDs   []string
 	Messages  []SessionMessageRecord
 }
 
 // ExecuteRequest is the request that executes the run.
 func (s RunStart) ExecuteRequest() ExecuteRequest {
-	return ExecuteRequest{RunID: s.RunID, SessionID: s.SessionID, TurnIndex: s.TurnIndex, Input: s.Input, Created: true}
+	return ExecuteRequest{RunID: s.RunID, SessionID: s.SessionID, TurnIndex: s.TurnIndex, Input: s.Input, FileIDs: s.FileIDs, Created: true}
 }
 
 // SentOwnerMessage is what sending an owner message did: RunID is the run
