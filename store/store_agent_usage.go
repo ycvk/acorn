@@ -11,15 +11,19 @@ import (
 	"github.com/ycvk/acorn/core"
 )
 
-// threadEvents picks the events of a kind that the runs of a conversation
-// recorded.
-const threadEvents = ` FROM events e JOIN runs r ON r.run_id = e.run_id WHERE r.session_id = ? AND e.kind = ?`
+// conversationEvents picks the events that the runs of a conversation
+// recorded, threadEvents those of a kind.
+const (
+	conversationEvents = ` FROM events e JOIN runs r ON r.run_id = e.run_id WHERE r.session_id = ?`
+	threadEvents       = conversationEvents + ` AND e.kind = ?`
+)
 
 // ThreadAgentUsage is what the agent of a conversation reported last. The
 // context names its window from the last one the agent reported for the same
 // model, which a new process reports only as its first turn ends. An agent
 // reports what its session cost so far, so the conversation cost what each
-// of its sessions did when it was last heard of.
+// of its sessions did when it was last heard of. The process that starts a
+// session records that it resumes none.
 func (s *Store) ThreadAgentUsage(ctx context.Context, sessionID string) (core.ThreadAgentUsage, error) {
 	usage, err := s.threadAgentUsage(ctx, sessionID)
 	if err != nil {
@@ -50,17 +54,31 @@ func (s *Store) threadAgentUsage(ctx context.Context, sessionID string) (core.Th
 			return out, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT json_extract(e.payload_json, '$.cost_usd')`+threadEvents+` ORDER BY e.sequence`, sessionID, core.EventAgentUsage)
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(json_extract(e.payload_json, '$.cost_usd'), 0), COALESCE(json_extract(e.payload_json, '$.resumed'), 0), e.kind`+conversationEvents+`
+		AND e.kind IN (?, ?) ORDER BY e.sequence`, sessionID, core.EventAgentUsage, core.EventAgentProcessStarted)
 	if err != nil {
 		return out, err
 	}
 	var last float64
 	err = scanRows(rows, func(scan func(...any) error) error {
-		var cost float64
-		if err := scan(&cost); err != nil {
+		var (
+			cost    float64
+			resumed bool
+			kind    string
+		)
+		if err := scan(&cost, &resumed, &kind); err != nil {
 			return err
 		}
-		// A cost below the last starts another session.
+		if kind == core.EventAgentProcessStarted {
+			// A process that resumes no session starts one.
+			if !resumed {
+				out.CostUSD += last
+				last = 0
+			}
+			return nil
+		}
+		// So did one whose session costs less than before: it could not
+		// resume the thread's.
 		if cost < last {
 			out.CostUSD += last
 		}
