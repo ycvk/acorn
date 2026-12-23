@@ -1079,6 +1079,32 @@ func TestAThreadShowsWhatItsAgentUsed(t *testing.T) {
 	}
 }
 
+// A thread that Claude Code gets back from another agent goes on in a session
+// of its own, whose cost adds to that of the one before.
+func TestAThreadCostsBothSessionsAroundAnotherAgent(t *testing.T) {
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{{Steps: []acorntest.ClaudeStep{{Say: "One."}}}, {Steps: []acorntest.ClaudeStep{{Say: "Two."}}}}})
+	other := acorntest.NewAgent(t, acorntest.AgentScript{Turns: []acorntest.AgentTurn{{Steps: []acorntest.AgentStep{{Say: "Hi."}}}}})
+	k := openKernel(t, serveModel(t, acorntest.NewModel(), claude.Config("claude")+strings.TrimPrefix(other.Config("fake"), "agents:\n")), core.ApprovalRules{})
+	defer closeKernel(t, k)
+	ctx, threads := context.Background(), k.Services().Threads
+	thread, err := threads.CreateThread(ctx, "chat", t.TempDir(), "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"claude", "fake", "claude"} {
+		if _, err := threads.SetThreadAgent(ctx, thread.ID, agent); err != nil {
+			t.Fatal(err)
+		}
+		waitRun(t, k, sendOwner(t, k, thread.ID, "Go").ID, "completed")
+	}
+	if started := claude.Logged(t, "start"); len(started) != 2 {
+		t.Fatalf("Claude Code started %+v", started)
+	}
+	if used, err := threads.AgentUsage(ctx, thread.ID); err != nil || used.CostUSD != 0.02 {
+		t.Fatalf("the thread used %+v, %v; want $0.02", used, err)
+	}
+}
+
 // The kernel reads the models Claude Code offers with the effort each takes
 // from its handshake, and the ones the owner's settings choose, in a process it
 // starts without a session and closes; the permission modes are Claude Code's,
