@@ -261,3 +261,34 @@ func TestRunsInProcessAreTheRunningRunsItExecutes(t *testing.T) {
 	}
 	busy(false)
 }
+
+// TestProcessStoppedTellsLiveProcessesApart: a process counts as stopped once
+// its store closed or it crashed, and not while it has the store open.
+func TestProcessStoppedTellsLiveProcessesApart(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	self, live, closed, crashed := open(), open(), open(), open()
+	t.Cleanup(func() { _ = errors.Join(self.Close(), live.Close()) })
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	crash(t, crashed)
+	for name, tt := range map[string]struct {
+		process string
+		stopped bool
+	}{
+		"itself": {self.Process(), false}, "live": {live.Process(), false},
+		"closed": {closed.Process(), true}, "crashed": {crashed.Process(), true},
+	} {
+		if stopped, err := self.ProcessStopped(tt.process); err != nil || stopped != tt.stopped {
+			t.Errorf("%s: stopped = %t, %v, want %t", name, stopped, err, tt.stopped)
+		}
+	}
+}

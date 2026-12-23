@@ -64,7 +64,7 @@
   - `runtime/approval_test.go`
   - `store/store_checkpoint_test.go`
   - `approval_e2e_test.go`
-- **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后调用方才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。
+- **run 不会一直停在 running**：Acorn 停止时，`Kernel.Close` 拒绝新的 run 与续跑，以 `core.ErrShuttingDown` 取消在跑的 run，至多等 10 秒让它们写下 `run.failed` 与 failed 状态，之后调用方才关闭 store；run 在登记到 `RunController` 之后才建 run 或认领续跑，被拒绝的续跑留在 interrupted，下次启动照常续跑；库里已经建好、还没登记就被拒绝的 run 同样以 `core.ErrShuttingDown` 的文字失败，下次启动接着做。每个打开的 store 持有 `{storage_dir}/processes/` 下以其进程命名的加锁文件，`run_processes` 记下执行每个 running run 的进程；`acorn.Open` 与每次 `Kernel.ContinueRuns` 时，进程已停止（锁文件缺失或未被持有）的 running run 以 `run.failed` 记为 failed 并删除 checkpoint，它的线程重新可删，仍在运行的 Acorn 进程的 run 不受影响。产品在同一个库里记的其他工作用 `Store.Process` 记下执行它的进程，以 `Store.ProcessStopped` 判断那个进程是否已停止。
   - `runtime/run_control_test.go`
   - `store/store_run_process_test.go`
   - `api/run_resume_ready_test.go`
@@ -72,7 +72,7 @@
 - **进程知道自己还有没有 run 要收尾**：`Kernel.Busy` 在本进程执行或续跑的 run 直到它的 `AfterRun` 返回之前为真，在 `run_processes` 记着由本进程执行、仍在 running 的 run（包括本进程建好还没开始执行的，如结束的 run 起的下一轮）存在时也为真；先看执行计数再查库，所以 run 结束、`AfterRun` 返回和下一轮开始之间没有空档。产品据此在关闭前等本进程的 run 收尾。
   - `busy_e2e_test.go`
   - `store/store_run_process_test.go`
-- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途、它当时的调用由程序停下或拒绝而 owner 没有拒绝过其中任何一个，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。agent 的会话里只有 agent 收到过的输入，所以 agent 线程里被切断的 run 没有 `agent.prompted` 事件（输入没送到 agent，或送进了 agent 还没回应、没写下的新会话）时，续跑把它的输入再发一次：它是 owner 的消息时，输入是 `api.ResumeUnsentInput` 接上原输入；它本身是续跑时，原样沿用它的输入。送到过的照常只说接着做，请求留在 agent 的会话里，agent 不会被要求再做一遍。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 不做这一步。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
+- **被程序退出打断的 run 接着做**：`RunService.ResumeCutRuns` 在启动时执行一次：线程最新的对话 run 以 `core.AbandonedRunError` 或 `core.ErrShuttingDown` 失败、这个 run 由 owner 的消息或上一次续跑起、线程里没有排队的 owner 消息时，以唤醒原因 `resume after the app quit` 在这个线程起一个 run，输入以 `[resume]` 开头，告诉 agent 上一次 run 停在半途、它当时的调用由程序停下或拒绝而 owner 没有拒绝过其中任何一个，先查清留下的半截工作（改到一半的文件、被打断的命令与任务）再接着做 owner 的请求。agent 的会话里只有 agent 收到过的输入，所以 agent 线程里被切断的 run 没有 `agent.prompted` 事件（输入没送到 agent，或送进了 agent 还没回应、没写下的新会话）时，续跑把它的输入再发一次：它是 owner 的消息时，输入是 `api.ResumeUnsentInput` 接上原输入；它本身是续跑时，原样沿用它的输入。送到过的照常只说接着做，请求留在 agent 的会话里，agent 不会被要求再做一遍。线程最近的两个 run 都是续跑且都这样失败时不再起，等 owner。等审批的 run 不受影响，批准后照常续跑；子 run 随父 run，不单独续跑；别的方式起的 run 不在这里续跑。`Kernel.ContinueRuns` 只对以 `core.AbandonedRunError` 失败的 run 做这一步，所以别的进程被杀掉时，开着的 Acorn 接着做它留下的 run。是否续跑由 `core.ResumesCutRun` 按线程最近的 `core.MaxResumes` 个 run 判定，产品判断被切断的 run 会不会续跑时调用同一个函数。
   - `core/resume_test.go`
   - `store/store_resume_test.go`
   - `resume_e2e_test.go`
@@ -90,7 +90,7 @@
   - `tests/architecture/dependency_direction_test.go`
 - **数据库结构按模块记版本**：`schema_modules` 记录各模块各自的版本，内核是其中一个模块，产品经 `Store.OpenModule` 加入自己的模块；`PRAGMA user_version` 停在 43。库里没有的模块在一个事务里按当前结构建好并写入版本；旧版本的模块在独占存储锁下按顺序迁移，每一步与模块版本在同一事务提交，外键在迁移期间关闭、每一步结束时不得有失效外键；版本比本构建新的模块拒绝打开。没有 `schema_modules` 的库只能经打开时给的升级函数先升到 v43，没给时拒绝；没有版本号的库也拒绝。内核的结构记录在 `store/testdata/schema/kernel-vN.sql`。
   - `store/schema_version_test.go`
-- **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。
+- **写入单连接，读取走只读池**：所有写入与事务经一个 SQLite 连接串行执行；读取可以走 `query_only` 的 WAL 只读连接池，写事务进行中也能读到已提交的数据，只读池拒绝写入。写事务一开始就取写锁，别的进程正在写时等它写完（至多 5 秒）。
   - `store/store_read_pool_test.go`
 - **owner 最近的消息只算 owner 写的**：`Store.LatestOwnerMessageAt` 给出 owner 在对话里最近一条消息的时间：owner 的消息指对话里 role 为 `user` 的消息，wake 输入与还在排队的消息不算，owner 没写过的对话返回零值。
   - `store/store_owner_messages_test.go`
@@ -216,7 +216,7 @@
 
 ## 外部 agent
 
-- **线程的执行方建线程时定下，空闲时可切换并重置会话**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时）；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name`、至少一项的 `command` 与可选的 `protocol`（`acp` 或 `claude-code`，不写时是 `acp`，其他值在加载配置时报错），没有密钥字段；根包按 `protocol` 把一轮交给 `acp.Runner` 或 `claudecode.Driver`。agent 第一轮建的会话记在 `sessions.agent_session`。空闲线程（无 running 或 interrupted 的 run）可经 `ThreadService.SetThreadAgent` 切换执行方或传入当前执行方以重置 `agent_session`，使下一轮重新开会话；有活跃 run 时以 `core.ErrThreadBusy` 拒绝。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
+- **线程的执行方建线程时定下，空闲时可切换并重置会话**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时）；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name`、至少一项的 `command` 与可选的 `protocol`（`acp` 或 `claude-code`，不写时是 `acp`，其他值在加载配置时报错），没有密钥字段；根包按 `protocol` 把一轮交给 `acp.Runner` 或 `claudecode.Driver`。agent 第一轮建的会话记在 `sessions.agent_session`。空闲线程（无 running 或 interrupted 的 run）可经 `ThreadService.SetThreadAgent` 切换执行方或传入当前执行方以重置 `agent_session`，使下一轮重新开会话；有活跃 run 时以 `core.ErrThreadBusy` 拒绝。换成另一个 agent 时记下 `sessions.agent_handover`：这个 agent 记下会话之前的每一轮，输入前面带上线程里之前说过的话（最近 60 条，每条至多 4000 字，经 `MemoryMessages` 读取，不含已遗忘的），记下会话后清除；传入当前执行方的重置不带。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
   - `agent_e2e_test.go`
   - `config/config_agents_test.go`
   - `store/store_sessions_test.go`
@@ -253,16 +253,17 @@
   - `agent_e2e_test.go`
   - `claude_e2e_test.go`
   - `acp/probe_test.go`
-- **agent 回合按产品给的设置选模型与权限模式**：产品经 `acorn.Hooks.AgentSettings`（`core.AgentSettingsProvider`）给每一轮 `core.AgentSettings`，值是 agent 报告的值 ID，空的一项不动；取设置出错时这一轮在启动 agent 之前失败。ACP agent 报告了配置项时只看配置项：模型是第一个 category 为 `model` 的 select，权限模式是第一个 category 为 `mode` 的 select，分组的值平铺；没有配置项时权限模式取会话的 `modes`。每一轮在打开或接回会话之后、发送输入之前先设模型、再按设模型后返回的配置项设权限模式：当前值已是要的值时不发请求，配置项用 `session/set_config_option`，只有 `modes` 时用 `session/set_mode`。Claude Code 的进程以线程的权限模式启动，每一轮写入之前与进程当前的模型、模式（来自启动参数、`set_*` 的回答与 Claude Code 报告的模式）比对，不同就在活进程上发 `set_model`、`set_permission_mode`；可选的模型取自握手回答的 `models`，权限模式是 Claude Code 的六种。agent 没有这一项、不提供这个值，或设好之后的当前值不是要的值时，这一轮以 `core.ErrAgentSetting` 失败，不发送输入，错误写明 agent、哪一项、要的值和它提供的值。
+- **agent 回合按产品给的设置选模型、思考强度与权限模式**：产品经 `acorn.Hooks.AgentSettings`（`core.AgentSettingsProvider`）给每一轮 `core.AgentSettings`，值是 agent 报告的值 ID，空的一项不动；取设置出错时这一轮在启动 agent 之前失败。ACP agent 报告了配置项时只看配置项：模型、思考强度与权限模式各是第一个 category 为 `model`、`thought_level` 与 `mode` 的 select，分组的值平铺；没有配置项时权限模式取会话的 `modes`。每一轮在打开或接回会话之后、发送输入之前先设模型，再设思考强度，最后设权限模式，每一项按前一项设好后返回的配置项检查：当前值已是要的值时不发请求，配置项用 `session/set_config_option`，只有 `modes` 时用 `session/set_mode`。Claude Code 的进程以线程的权限模式启动，每一轮写入之前与进程当前的模型、思考强度、模式（来自启动参数、`set_*` 的回答与 Claude Code 报告的模式）比对，不同就在活进程上发 `set_model`、`apply_flag_settings`、`set_permission_mode`；Claude Code 对任何强度都答成功，驱动以 `get_settings` 的 `applied` 核对实际的强度，不读回答里的其他设置；`Kernel.SettleAgent` 在 Claude Code 的一轮进行时以同样的方式立即设好，从它下一次调用模型起生效，没有一轮在进行或 agent 说 ACP 时不设，留给下一轮；可选的模型取自握手回答的 `models`，权限模式是 Claude Code 的六种。agent 没有这一项、不提供这个值，或设好之后的当前值不是要的值时，这一轮以 `core.ErrAgentSetting` 失败，不发送输入，错误写明 agent、哪一项、要的值和它提供的值。
   - `agent_settings_e2e_test.go`
   - `claude_e2e_test.go`
   - `acp/probe_test.go`
-- **读取 agent 可选的模型与权限模式**：`Kernel.AgentOptions` 在给定目录里以与回合相同的命令和环境启动 agent。ACP agent 在 `initialize` 后，声明了 `sessionCapabilities.options` 时发 `session/options`，否则发 `session/new` 并取返回，按上一条的规则给出 `core.AgentOptions`，agent 不提供的一项为 nil；Claude Code 在握手后给出它报告的模型（新会话是 `default`）与六种权限模式（新会话是 `default`），不挂服务器、不开会话。之后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录时返回登录说明。
+- **读取 agent 可选的模型、思考强度与权限模式**：`Kernel.AgentOptions` 在给定目录里以与回合相同的命令和环境启动 agent。ACP agent 在 `initialize` 后，声明了 `sessionCapabilities.options` 时发 `session/options`，否则发 `session/new` 并取返回，按上一条的规则给出 `core.AgentOptions`，agent 不提供的一项为 nil；思考强度随模型给出（`AgentValue.Effort`，从低到高）：新会话里逐个设成每个模型读出，`session/options` 只给当前模型的；Claude Code 在握手后给出它报告的模型与各自的强度、`get_settings` 报告的当前模型与强度（owner 的设置选的）与六种权限模式（新会话是 `default`），不挂服务器、不开会话。之后关闭 agent 的输入，10 秒内不退出就杀掉整组。agent 需要登录时返回登录说明。
   - `agent_settings_e2e_test.go`
   - `claude_e2e_test.go`
-- **agent 的用量与限额记成事件**：Claude Code 每个 `result` 的 `usage`、`modelUsage` 与 `total_cost_usd` 经 `AgentTurnHooks.Usage` 记成 `agent.usage`；`rate_limit_event` 经 `Limits` 记成 `agent.rate_limits`（状态与各窗口的名字、已用比例、重置时间和状态），与本 run 上一条相同时不记。两者不给界面看。
+- **agent 的用量与限额记成事件**：Claude Code 每个 `result` 的 `usage`、`modelUsage` 与 `total_cost_usd` 经 `AgentTurnHooks.Usage` 记成 `agent.usage`，其中 `usage` 是这一轮的，另外两项是会话到这时的累计，接回会话后继续累加；`rate_limit_event` 经 `Limits` 记成 `agent.rate_limits`（状态与各窗口的名字、已用比例、重置时间和状态），与本 run 上一条相同时不记。会话的上下文占用经 `Context` 记成 `agent.context`：Claude Code 每次模型调用开始时取输入、写缓存与读缓存的 token 之和，子代理的调用不算，窗口大小取最近一个 `result` 里这个模型的 `contextWindow`；ACP agent 取 `usage_update` 的 `used` 与 `size`；与本轮上一条相同时不记。这几种事件不投影给界面，界面经 `ThreadService.AgentUsage` 读：上下文取线程最近一条，新进程还不知道窗口时沿用同一模型上一次的；费用取每个会话最后的累计之和，不逐轮相加；限额属于登录，取同一程序、同一协议的 agent 在任何线程里最近报告的一条。
   - `claude_e2e_test.go`
   - `claudecode/frames_test.go`
+  - `store/store_agent_usage_test.go`
 
 ## 本机执行
 

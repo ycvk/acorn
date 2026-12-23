@@ -217,6 +217,27 @@ func (d *Driver) acquire(ctx context.Context, agent config.AgentConfig, turn cor
 	}
 }
 
+// Settle sets the session of a thread whose turn runs now, and reports whether
+// one does; the next turn of any other thread sets its session itself.
+func (d *Driver) Settle(ctx context.Context, threadID string, settings core.AgentSettings) (bool, error) {
+	d.mu.Lock()
+	p := d.procs[threadID]
+	d.mu.Unlock()
+	if p == nil {
+		return false, nil
+	}
+	p.mu.Lock()
+	running := p.state == attached
+	p.mu.Unlock()
+	if !running {
+		return false, nil
+	}
+	if err := p.settle(ctx, settings); err != nil {
+		return false, p.explainIfExited(err)
+	}
+	return true, nil
+}
+
 func waitFor(ctx context.Context, wait <-chan struct{}) error {
 	select {
 	case <-wait:

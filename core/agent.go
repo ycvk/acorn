@@ -74,8 +74,8 @@ type AgentTurn struct {
 	// FilesDir is where the files the owner sends in the thread are copied,
 	// for the agent to read; it may not exist yet.
 	FilesDir string
-	// Settings are what the turn sets the session's model and permission
-	// mode to before it sends the input.
+	// Settings are what the turn sets the session's model, effort and
+	// permission mode to before it sends the input.
 	Settings AgentSettings
 	// Initiated is a turn the agent started on its own, for which the kernel
 	// opened the run: the runner joins it and sends no input.
@@ -115,12 +115,13 @@ type AgentTurnOpener interface {
 // started on its own.
 const WakeAgentTurn = "the agent started a turn on its own"
 
-// AgentSettings are the model and the permission mode a turn asks the
-// agent's session for, as values the agent reports; empty leaves the agent's
-// own choice.
+// AgentSettings are the model, how hard it thinks and the permission mode a
+// turn asks the agent's session for, as values the agent reports; empty
+// leaves the agent's own choice.
 type AgentSettings struct {
-	Model string
-	Mode  string
+	Model  string
+	Effort string
+	Mode   string
 }
 
 // AgentSettingsProvider gives an agent turn its settings.
@@ -147,6 +148,13 @@ type AgentValue struct {
 	ID          string
 	Name        string
 	Description string
+	// Resolved is the model a model's ID stands for now, empty when the agent
+	// does not tell.
+	Resolved string
+	// Effort is how hard a model can think, from the least to the most, and
+	// what a new session with it has; nil for a model whose agent reports
+	// none, and for the values of other choices.
+	Effort *AgentChoice
 }
 
 // ErrAgentSetting fails a turn whose agent does not take a setting.
@@ -226,12 +234,29 @@ type AgentQuestionOption struct {
 	Description string
 }
 
-// AgentUsage is what one of an agent's replies used, as the agent reports
-// it: its token counts and cost, and the same by model.
+// AgentUsage is what an agent reports with one of its replies: the token
+// counts of the reply, and the cost and the tokens by model of the whole
+// session up to it, across the processes that resumed it.
 type AgentUsage struct {
 	Usage      map[string]any `json:"usage"`
 	ModelUsage map[string]any `json:"model_usage,omitempty"`
 	CostUSD    float64        `json:"cost_usd"`
+}
+
+// AgentContext is how full an agent's session is: the tokens its latest
+// model call read, of the Window the model has, 0 while the agent has not
+// said how many. Model names the model for an agent that does.
+type AgentContext struct {
+	Used   int64  `json:"used"`
+	Window int64  `json:"window,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
+// ThreadAgentUsage is what a thread's agent reported last: its session's
+// context, nil before the agent said, and what the thread cost.
+type ThreadAgentUsage struct {
+	Context *AgentContext
+	CostUSD float64
 }
 
 // AgentLimits are the owner's rate limits with the agent's provider as the
@@ -260,16 +285,18 @@ type AgentProcessStart struct {
 }
 
 // Events a run of an agent's thread records for the product, which clients
-// are not shown: an agent process it started, what the agent's replies
-// used, and the owner's rate limits as they changed.
+// are not shown: an agent process it started, how full the agent's session
+// is as it changes, what the agent's replies used, and the owner's rate
+// limits as they changed.
 const (
 	EventAgentProcessStarted = "agent.process_started"
+	EventAgentContext        = "agent.context"
 	EventAgentUsage          = "agent.usage"
 	EventAgentRateLimits     = "agent.rate_limits"
 )
 
 // AgentTurnHooks are how a turn reports while it goes. Emit, Plan,
-// SessionOpened, Prompting, Usage, Limits and ProcessStarted record; their
+// SessionOpened, Prompting, Context, Usage, Limits and ProcessStarted record; their
 // errors end the turn. A turn that reattaches the thread's session calls
 // Prompting just before it sends its input. A turn that opens a new session
 // calls SessionOpened and then Prompting once the agent first answers the
@@ -292,6 +319,7 @@ type AgentTurnHooks struct {
 	Prompting      func() error
 	Ask            func(ctx context.Context, permission AgentPermission) (AgentAnswer, error)
 	Question       func(ctx context.Context, question AgentQuestion) (answer string, answered bool, err error)
+	Context        func(AgentContext) error
 	Usage          func(AgentUsage) error
 	Limits         func(AgentLimits) error
 	ProcessStarted func(AgentProcessStart) error

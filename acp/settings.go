@@ -20,19 +20,21 @@ type choice struct {
 	configID sdk.SessionConfigId
 }
 
-// choices are the model and the permission mode a session offers.
+// choices are the model, how hard it thinks and the permission mode a session
+// offers; the effort is of the model it has.
 type choices struct {
-	model, mode *choice
+	model, effort, mode *choice
 }
 
 // offered reads the choices of a session from what the agent reports: its
-// config options when it reports any, the first select of category model
-// and of category mode, else its modes for the permission mode.
+// config options when it reports any, the first select of each category,
+// else its modes for the permission mode.
 func offered(options []sdk.SessionConfigOption, modes *sdk.SessionModeState) choices {
 	if len(options) > 0 {
 		return choices{
-			model: selectOf(options, sdk.SessionConfigOptionCategoryModel),
-			mode:  selectOf(options, sdk.SessionConfigOptionCategoryMode),
+			model:  selectOf(options, sdk.SessionConfigOptionCategoryModel),
+			effort: selectOf(options, sdk.SessionConfigOptionCategoryThoughtLevel),
+			mode:   selectOf(options, sdk.SessionConfigOptionCategoryMode),
 		}
 	}
 	if modes == nil {
@@ -76,11 +78,32 @@ func deref(s *string) string {
 	return *s
 }
 
-// options are the choices as the kernel gives them to products.
-func (c choices) options() core.AgentOptions {
+// leveled is the effort a model offers, from the least to the most. Agents
+// list the levels in either order; the common names tell which.
+func leveled(effort *choice) *core.AgentChoice {
+	if effort == nil {
+		return nil
+	}
+	rank := func(v core.AgentValue) int {
+		return slices.Index([]string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}, v.ID)
+	}
+	c := &core.AgentChoice{Current: effort.Current, Values: slices.Clone(effort.Values)}
+	if !slices.ContainsFunc(c.Values, func(v core.AgentValue) bool { return rank(v) < 0 }) {
+		slices.SortStableFunc(c.Values, func(a, b core.AgentValue) int { return rank(a) - rank(b) })
+	}
+	return c
+}
+
+// options are the choices as the kernel gives them to products, with the
+// effort of each model that efforts has.
+func (c choices) options(efforts map[string]*core.AgentChoice) core.AgentOptions {
 	var opts core.AgentOptions
 	if c.model != nil {
-		opts.Model = &c.model.AgentChoice
+		models := &core.AgentChoice{Current: c.model.Current, Values: slices.Clone(c.model.Values)}
+		for i := range models.Values {
+			models.Values[i].Effort = efforts[models.Values[i].ID]
+		}
+		opts.Model = models
 	}
 	if c.mode != nil {
 		opts.Mode = &c.mode.AgentChoice
@@ -88,12 +111,21 @@ func (c choices) options() core.AgentOptions {
 	return opts
 }
 
-// settle sets the session's model, then its permission mode, to what the
-// turn asks for. Setting the model can change the modes the session offers,
-// so the mode is checked against the options the agent returns for it.
+// settle sets the session's model, its effort, then its permission mode, to
+// what the turn asks for. Setting one can change what the session offers of
+// the next, so each is checked against the options the agent returned last.
 func settle(ctx context.Context, conn *sdk.ClientSideConnection, name string, id sdk.SessionId, want core.AgentSettings, offer choices) error {
 	if want.Model != "" {
 		updated, err := set(ctx, conn, name, id, "model", offer.model, want.Model)
+		if err != nil {
+			return err
+		}
+		if updated != nil {
+			offer = offered(updated, nil)
+		}
+	}
+	if want.Effort != "" {
+		updated, err := set(ctx, conn, name, id, "effort", offer.effort, want.Effort)
 		if err != nil {
 			return err
 		}
@@ -149,9 +181,11 @@ func set(ctx context.Context, conn *sdk.ClientSideConnection, name string, id sd
 	return nil, fmt.Errorf("%w: agent %s no longer offers the %s after it was asked for %q", core.ErrAgentSetting, name, item, want)
 }
 
-// Options starts the agent in dir and reads the model and the permission
-// mode its sessions offer: by session/options when the agent declares it,
-// else from a new session it opens in dir.
+// Options starts the agent in dir and reads the models its sessions offer
+// with the effort each takes, and the permission modes: by session/options
+// when the agent declares it, else from a new session it opens in dir. Only a
+// session set to a model tells its effort, so session/options gives that of
+// the current model alone.
 func (r *Runner) Options(ctx context.Context, name, dir string) (core.AgentOptions, error) {
 	agent, ok := r.agent(name)
 	if !ok {
@@ -165,31 +199,51 @@ func (r *Runner) Options(ctx context.Context, name, dir string) (core.AgentOptio
 		return core.AgentOptions{}, err
 	}
 	conn := sdk.NewClientSideConnection(&optionsClient{}, proc.stdin, proc.stdout)
-	offer, readErr := readOptions(ctx, conn, agent, dir)
+	options, readErr := readOptions(ctx, conn, agent, dir)
 	exitErr := proc.close()
 	if readErr != nil {
 		return core.AgentOptions{}, proc.explain(readErr, exitErr)
 	}
-	return offer.options(), nil
+	return options, nil
 }
 
-func readOptions(ctx context.Context, conn *sdk.ClientSideConnection, agent config.AgentConfig, dir string) (choices, error) {
+func readOptions(ctx context.Context, conn *sdk.ClientSideConnection, agent config.AgentConfig, dir string) (core.AgentOptions, error) {
 	info, err := initialize(ctx, conn, agent.Name)
 	if err != nil {
-		return choices{}, err
+		return core.AgentOptions{}, err
 	}
 	if info.AgentCapabilities.SessionCapabilities.Options != nil {
 		resp, err := conn.UnstableSessionOptions(ctx, sdk.UnstableSessionOptionsRequest{Cwd: dir})
 		if err != nil {
-			return choices{}, explainRequest(agent.Name, "session/options", err)
+			return core.AgentOptions{}, explainRequest(agent.Name, "session/options", err)
 		}
-		return offered(resp.ConfigOptions, resp.Modes), nil
+		offer := offered(resp.ConfigOptions, resp.Modes)
+		efforts := map[string]*core.AgentChoice{}
+		if offer.model != nil {
+			efforts[offer.model.Current] = leveled(offer.effort)
+		}
+		return offer.options(efforts), nil
 	}
 	resp, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: dir, McpServers: []sdk.McpServer{}})
 	if err != nil {
-		return choices{}, explainRequest(agent.Name, "session/new", err)
+		return core.AgentOptions{}, explainRequest(agent.Name, "session/new", err)
 	}
-	return offered(resp.ConfigOptions, resp.Modes), nil
+	offer := offered(resp.ConfigOptions, resp.Modes)
+	if offer.model == nil || offer.effort == nil {
+		return offer.options(nil), nil
+	}
+	efforts := map[string]*core.AgentChoice{offer.model.Current: leveled(offer.effort)}
+	for _, m := range offer.model.Values {
+		if m.ID == offer.model.Current {
+			continue
+		}
+		updated, err := set(ctx, conn, agent.Name, resp.SessionId, "model", offer.model, m.ID)
+		if err != nil {
+			return core.AgentOptions{}, err
+		}
+		efforts[m.ID] = leveled(offered(updated, nil).effort)
+	}
+	return offer.options(efforts), nil
 }
 
 // optionsClient is the kernel's side of a process that only reports its

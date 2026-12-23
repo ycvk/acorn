@@ -138,8 +138,10 @@ func (s *Store) Close() error {
 // writerDSN sets the writer's pragmas on every connection the pool opens,
 // so a connection database/sql replaces keeps foreign keys, the busy timeout
 // and NORMAL sync. WAL is a property of the file, set once by configure.
+// Transactions take the write lock as they begin: one that read first could
+// not wait for it once another process wrote, and would fail at once.
 func writerDSN(path string) string {
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": {"busy_timeout(5000)", "synchronous(NORMAL)", "foreign_keys(1)"}}.Encode()}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(5000)", "synchronous(NORMAL)", "foreign_keys(1)"}}.Encode()}
 	return dsn.String()
 }
 

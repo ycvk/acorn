@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 )
 
@@ -27,12 +28,13 @@ type ThreadService struct {
 	store     core.SessionStore
 	files     core.ThreadFiles
 	subRuns   threadSubRunStore
+	usage     threadUsageStore
 	forgetter threadForgetter
 	barrier   func(context.Context, core.MemoryExclusion, string) error
 	// maxUploadBytes is the largest file the owner can send.
 	maxUploadBytes int64
 	// agents are the configured agents a thread can be opened with.
-	agents []string
+	agents []config.AgentConfig
 }
 
 // threadSubRunStore reads the tasks the runs of a thread delegated.
@@ -40,14 +42,14 @@ type threadSubRunStore interface {
 	SubRunsOf(ctx context.Context, parentRunIDs []string) (map[string][]core.SubRun, error)
 }
 
-// NewThreadService constructs a ThreadService backed by the given store and
-// the files and delegated tasks of its threads.
+// NewThreadService constructs a ThreadService backed by the given store, the
+// files and delegated tasks of its threads and what their agents used.
 // Deleting a thread forgets it through forgetter, then waits at barrier for
 // the executions that saw it to stop. The owner sends files of at most
 // maxUploadBytes. A thread can be opened with one of agents.
-func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns threadSubRunStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64, agents []string) (*ThreadService, error) {
-	if store == nil || files == nil || subRuns == nil || forgetter == nil || barrier == nil {
-		return nil, errors.New("thread service: store, files, sub-runs, forgetter and barrier are required")
+func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns threadSubRunStore, usage threadUsageStore, forgetter threadForgetter, barrier func(context.Context, core.MemoryExclusion, string) error, maxUploadBytes int64, agents []config.AgentConfig) (*ThreadService, error) {
+	if store == nil || files == nil || subRuns == nil || usage == nil || forgetter == nil || barrier == nil {
+		return nil, errors.New("thread service: store, files, sub-runs, usage, forgetter and barrier are required")
 	}
 	if maxUploadBytes < 1 {
 		return nil, errors.New("thread service: maxUploadBytes must be positive")
@@ -56,6 +58,7 @@ func NewThreadService(store core.SessionStore, files core.ThreadFiles, subRuns t
 		store:          store,
 		files:          files,
 		subRuns:        subRuns,
+		usage:          usage,
 		forgetter:      forgetter,
 		barrier:        barrier,
 		maxUploadBytes: maxUploadBytes,
@@ -109,7 +112,7 @@ func (s *ThreadService) ListThreads(ctx context.Context, limit int) ([]Thread, e
 // Its turns run on agent, one of the configured agents, or on the kernel's
 // own runtime when agent is empty.
 func (s *ThreadService) CreateThread(ctx context.Context, title, workDir, agent string) (*Thread, error) {
-	if agent != "" && !slices.Contains(s.agents, agent) {
+	if agent != "" && !slices.ContainsFunc(s.agents, func(a config.AgentConfig) bool { return a.Name == agent }) {
 		return nil, fmt.Errorf("%w: %q", core.ErrUnknownAgent, agent)
 	}
 	if agent != "" && workDir == "" {
@@ -166,7 +169,7 @@ func (s *ThreadService) UpdateThread(ctx context.Context, threadID, title string
 // agent session so the next turn opens a fresh session. Passing the thread's
 // current agent resets its session without changing the executor.
 func (s *ThreadService) SetThreadAgent(ctx context.Context, threadID, agent string) (*Thread, error) {
-	if agent != "" && !slices.Contains(s.agents, agent) {
+	if agent != "" && !slices.ContainsFunc(s.agents, func(a config.AgentConfig) bool { return a.Name == agent }) {
 		return nil, fmt.Errorf("%w: %q", core.ErrUnknownAgent, agent)
 	}
 	session, err := s.store.LoadSession(ctx, threadID)

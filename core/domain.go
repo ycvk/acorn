@@ -94,14 +94,17 @@ type SessionRecord struct {
 	// WorkDir is where the thread's commands run and its relative paths
 	// resolve; empty for a thread without one of its own.
 	WorkDir string `json:"work_dir,omitempty"`
-	// Agent names the configured agent that runs the thread's turns, fixed
-	// when the thread opens; empty means the kernel's own runtime.
+	// Agent names the configured agent that runs the thread's turns; empty
+	// means the kernel's own runtime.
 	// AgentSession is the agent's session for the thread, empty until the
 	// agent answers a turn in a session it opened.
-	Agent        string    `json:"agent,omitempty"`
-	AgentSession string    `json:"agent_session,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	Agent        string `json:"agent,omitempty"`
+	AgentSession string `json:"agent_session,omitempty"`
+	// AgentHandover says another executor ran the thread before its agent
+	// did, and the agent has yet to be told what was said.
+	AgentHandover bool      `json:"agent_handover,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // --- Pending actions ---

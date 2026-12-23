@@ -36,9 +36,9 @@ func (s *Store) CreateSessionInDir(ctx context.Context, sessionID, title, workDi
 }
 
 // SetSessionAgentSession records the session the thread's agent opened for
-// it.
+// it, which holds what the agent was told of the thread.
 func (s *Store) SetSessionAgentSession(ctx context.Context, sessionID, agentSession string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE sessions SET agent_session = ? WHERE session_id = ? AND agent != ''`, agentSession, sessionID)
+	result, err := s.db.ExecContext(ctx, `UPDATE sessions SET agent_session = ?, agent_handover = 0 WHERE session_id = ? AND agent != ''`, agentSession, sessionID)
 	if err != nil {
 		return fmt.Errorf("set agent session: %w", err)
 	}
@@ -53,8 +53,10 @@ func (s *Store) SetSessionAgentSession(ctx context.Context, sessionID, agentSess
 }
 
 // SetSessionAgent changes the thread's executor and clears its recorded
-// agent_session so the next turn opens a fresh session; passing the same agent
-// resets the session. It refuses a thread with a running or interrupted run.
+// agent_session so the next turn opens a fresh session. An agent that takes
+// over from another executor is to be told what was said; passing the same
+// agent resets the session, which starts over. It refuses a thread with a
+// running or interrupted run.
 func (s *Store) SetSessionAgent(ctx context.Context, sessionID, agent string) error {
 	return s.Transaction(ctx, func(tx *sql.Tx) error {
 		if err := RequireSession(ctx, tx, sessionID); err != nil {
@@ -71,8 +73,8 @@ func (s *Store) SetSessionAgent(ctx context.Context, sessionID, agent string) er
 			return fmt.Errorf("%w: %s", core.ErrThreadBusy, sessionID)
 		}
 		_, err := tx.ExecContext(ctx,
-			`UPDATE sessions SET agent = ?, agent_session = '', updated_at = ? WHERE session_id = ?`,
-			agent, FormatTimestamp(time.Now().UTC()), sessionID,
+			`UPDATE sessions SET agent_handover = agent != ? AND ? != '', agent = ?, agent_session = '', updated_at = ? WHERE session_id = ?`,
+			agent, agent, agent, FormatTimestamp(time.Now().UTC()), sessionID,
 		)
 		return err
 	})
@@ -91,13 +93,13 @@ func RequireSession(ctx context.Context, tx *sql.Tx, sessionID string) error {
 }
 
 func (s *Store) LoadSession(ctx context.Context, sessionID string) (*core.SessionRecord, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT session_id, title, work_dir, agent, agent_session, created_at, updated_at FROM sessions WHERE session_id = ?`, sessionID)
+	row := s.db.QueryRowContext(ctx, `SELECT session_id, title, work_dir, agent, agent_session, agent_handover, created_at, updated_at FROM sessions WHERE session_id = ?`, sessionID)
 	var (
 		rec     core.SessionRecord
 		created string
 		updated string
 	)
-	if err := row.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &created, &updated); err != nil {
+	if err := row.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &rec.AgentHandover, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("%w: %s", core.ErrSessionNotFound, sessionID)
 		}
@@ -123,7 +125,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 	}
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT session_id, title, work_dir, agent, agent_session, created_at, updated_at
+		`SELECT session_id, title, work_dir, agent, agent_session, agent_handover, created_at, updated_at
          FROM sessions
          ORDER BY updated_at DESC, created_at DESC
          LIMIT ?`,
@@ -141,7 +143,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]core.SessionReco
 			created string
 			updated string
 		)
-		if err := rows.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &created, &updated); err != nil {
+		if err := rows.Scan(&rec.SessionID, &rec.Title, &rec.WorkDir, &rec.Agent, &rec.AgentSession, &rec.AgentHandover, &created, &updated); err != nil {
 			return nil, fmt.Errorf("scan session: %w", err)
 		}
 		createdAt, err := ParseTimestamp(created, "session.created_at")

@@ -49,7 +49,17 @@ type frame struct {
 }
 
 type streamEvent struct {
-	Type         string `json:"type"`
+	Type string `json:"type"`
+	// Message is the message a message_start opens, with the model and what
+	// the call read.
+	Message *struct {
+		Model string `json:"model"`
+		Usage struct {
+			Input         int64 `json:"input_tokens"`
+			CacheCreation int64 `json:"cache_creation_input_tokens"`
+			CacheRead     int64 `json:"cache_read_input_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
 	ContentBlock *struct {
 		Type string `json:"type"`
 	} `json:"content_block"`
@@ -58,6 +68,27 @@ type streamEvent struct {
 		Text     string `json:"text"`
 		Thinking string `json:"thinking"`
 	} `json:"delta"`
+}
+
+// contextWindows are the context windows of the models a result reports the
+// session's usage of, by the model's name as messages give it.
+func (f frame) contextWindows() map[string]int64 {
+	windows := map[string]int64{}
+	for name, usage := range f.ModelUsage {
+		fields, ok := usage.(map[string]any)
+		if !ok {
+			continue
+		}
+		window, ok := fields["contextWindow"].(float64)
+		if !ok || window <= 0 {
+			continue
+		}
+		windows[name] = int64(window)
+		if canonical, ok := fields["canonicalModel"].(string); ok && f.ModelUsage[canonical] == nil {
+			windows[canonical] = int64(window)
+		}
+	}
+	return windows
 }
 
 // message is an assistant or user message. Its content is text for a plain

@@ -219,7 +219,17 @@ const (
 // the schedule, and sub-runs end with the run that delegated them. The run's
 // input is resumeInput's.
 func (s *RunService) ResumeCutRuns(ctx context.Context) error {
-	threads, err := s.store.ThreadsEndedBy(ctx, []string{core.AbandonedRunError, core.ErrShuttingDown.Error()})
+	return s.resumeRunsEndedBy(ctx, core.AbandonedRunError, core.ErrShuttingDown.Error())
+}
+
+// ResumeAbandonedRuns does so for the runs whose process stopped before they
+// ended, as another process of the same database that was killed.
+func (s *RunService) ResumeAbandonedRuns(ctx context.Context) error {
+	return s.resumeRunsEndedBy(ctx, core.AbandonedRunError)
+}
+
+func (s *RunService) resumeRunsEndedBy(ctx context.Context, reasons ...string) error {
+	threads, err := s.store.ThreadsEndedBy(ctx, reasons)
 	if err != nil {
 		return err
 	}
@@ -490,7 +500,11 @@ func (s *RunService) recordStartedRunFailure(ctx context.Context, runID string, 
 }
 
 // failedRunEnd fails runID with cause and starts the next run on owner
-// messages that wait in its thread.
+// messages that wait in its thread. A run refused because Acorn stops ends
+// as one Acorn cut off, so the next start goes on with it.
 func failedRunEnd(runID string, cause error) core.RunEnd {
+	if errors.Is(cause, core.ErrShuttingDown) {
+		cause = core.ErrShuttingDown
+	}
 	return core.RunEnd{RunID: runID, Status: core.RunStatusFailed, Error: cause.Error(), Event: "run.failed", Payload: map[string]any{"error": cause.Error()}, Next: core.NewRunID()}
 }

@@ -34,7 +34,9 @@ type turnClient struct {
 	segment   *segment
 	calls     map[sdk.ToolCallId]*toolCall
 	order     []sdk.ToolCallId
-	err       error
+	// filled is the session's context as the turn recorded it last.
+	filled core.AgentContext
+	err    error
 	// cause is why the kernel cancelled the turn, nil while it goes on.
 	cause error
 }
@@ -176,6 +178,13 @@ func (c *turnClient) apply(u sdk.SessionUpdate) error {
 			return err
 		}
 		return c.hooks.Plan(planUpdate(u.Plan.Entries))
+	case u.UsageUpdate != nil:
+		filled := core.AgentContext{Used: u.UsageUpdate.Used, Window: u.UsageUpdate.Size}
+		if filled.Used == 0 || filled == c.filled {
+			return nil
+		}
+		c.filled = filled
+		return c.hooks.Context(filled)
 	}
 	return nil
 }

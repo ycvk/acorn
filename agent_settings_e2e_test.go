@@ -3,6 +3,7 @@ package acorn
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -48,12 +49,12 @@ func settingRequests(t *testing.T, agent *acorntest.Agent) []string {
 	return requests
 }
 
-// Every turn sets the session's model, then its permission mode, to the
-// settings the product gives it, after it opens or reattaches the session
+// Every turn sets the session's model, its effort, then its permission mode,
+// to the settings the product gives it, after it opens or reattaches the session
 // and before it sends the input: a new process reattaching the session finds
 // the agent's own choice again. A setting the session already has is not
 // sent, and an agent with config options is never sent session/set_mode.
-func TestAgentTurnSetsTheSessionsModelAndMode(t *testing.T) {
+func TestAgentTurnSetsTheSessionsModelEffortAndMode(t *testing.T) {
 	agent := acorntest.NewAgent(t, acorntest.AgentScript{
 		Models: []string{"opus", "haiku"},
 		Modes:  []string{"auto", "default", "plan"},
@@ -63,7 +64,7 @@ func TestAgentTurnSetsTheSessionsModelAndMode(t *testing.T) {
 			{Steps: []acorntest.AgentStep{{Say: "three"}}},
 		},
 	})
-	settings := &agentSettings{settings: core.AgentSettings{Model: "haiku", Mode: "default"}}
+	settings := &agentSettings{settings: core.AgentSettings{Model: "haiku", Effort: "high", Mode: "default"}}
 	k := openKernelWithAgentHooks(t, serveModel(t, acorntest.NewModel(), agent.Config("fake")), core.ApprovalRules{}, nil, settings)
 	defer closeKernel(t, k)
 	thread, err := k.Services().Threads.CreateThread(context.Background(), "agent", t.TempDir(), "fake")
@@ -76,8 +77,8 @@ func TestAgentTurnSetsTheSessionsModelAndMode(t *testing.T) {
 	waitRun(t, k, sendOwner(t, k, thread.ID, "third").ID, "completed")
 
 	want := []string{
-		"session/new", "session/set_config_option model=haiku", "session/set_config_option mode=default", "session/prompt first",
-		"session/resume", "session/set_config_option model=haiku", "session/set_config_option mode=default", "session/prompt second",
+		"session/new", "session/set_config_option model=haiku", "session/set_config_option effort=high", "session/set_config_option mode=default", "session/prompt first",
+		"session/resume", "session/set_config_option model=haiku", "session/set_config_option effort=high", "session/set_config_option mode=default", "session/prompt second",
 		"session/resume", "session/set_config_option mode=default", "session/prompt third",
 	}
 	if got := settingRequests(t, agent); !slices.Equal(got, want) {
@@ -106,6 +107,11 @@ func TestAgentTurnFailsOnASettingTheAgentDoesNotTake(t *testing.T) {
 			script:   acorntest.AgentScript{Modes: []string{"auto", "default"}},
 			settings: core.AgentSettings{Model: "haiku"},
 			want:     `agent fake offers no model to choose, and the thread asks for "haiku"`,
+		},
+		"an effort the model does not take": {
+			script:   acorntest.AgentScript{Models: []string{"opus", "haiku"}, Efforts: map[string][]string{"opus": {"low", "max"}}},
+			settings: core.AgentSettings{Model: "haiku", Effort: "max"},
+			want:     `agent fake offers no effort "max"; it offers low, high`,
 		},
 		"a permission mode it does not offer": {
 			script:   acorntest.AgentScript{Models: []string{"opus", "haiku"}, Modes: []string{"auto", "default"}},
@@ -208,10 +214,12 @@ func TestAgentTurnWithoutSettingsSetsNothing(t *testing.T) {
 	}
 }
 
-// The kernel reads the model and the permission mode an agent offers: by
+// The kernel reads the models an agent offers and the permission modes: by
 // session/options when the agent declares it, else from a new session, with
 // grouped values listed flat and other choices left out; an agent that only
-// reports modes offers a permission mode alone.
+// reports modes offers a permission mode alone. A model has the effort the
+// session offers once set to it, from the least to the most, and with
+// session/options, where nothing is set, only the current model has any.
 func TestKernelReadsTheAgentsOptions(t *testing.T) {
 	values := func(ids ...string) []core.AgentValue {
 		listed := make([]core.AgentValue, 0, len(ids))
@@ -227,32 +235,43 @@ func TestKernelReadsTheAgentsOptions(t *testing.T) {
 		}
 		return out
 	}
+	leveled := func(listed []core.AgentValue, efforts ...*core.AgentChoice) []core.AgentValue {
+		for i := range listed {
+			listed[i].Effort = efforts[i]
+		}
+		return listed
+	}
+	low := &core.AgentChoice{Current: "low", Values: described("effort", values("low", "high"))}
 	for name, tc := range map[string]struct {
 		script  acorntest.AgentScript
 		model   *core.AgentChoice
 		mode    *core.AgentChoice
-		request string
+		request []string
 	}{
 		"by session/options": {
 			script:  acorntest.AgentScript{SessionOptions: true, Models: []string{"opus", "haiku"}, Modes: []string{"auto", "default"}},
-			model:   &core.AgentChoice{Current: "opus", Values: described("model", values("opus", "haiku"))},
+			model:   &core.AgentChoice{Current: "opus", Values: leveled(described("model", values("opus", "haiku")), low, nil)},
 			mode:    &core.AgentChoice{Current: "auto", Values: described("mode", values("auto", "default"))},
-			request: "session/options",
+			request: []string{"session/options"},
 		},
 		"from a new session, grouped": {
-			script:  acorntest.AgentScript{GroupModels: true, Models: []string{"opus", "haiku"}, Modes: []string{"auto", "default"}},
-			model:   &core.AgentChoice{Current: "opus", Values: described("model", values("opus", "haiku"))},
+			script: acorntest.AgentScript{
+				GroupModels: true, Models: []string{"opus", "haiku", "nano"}, Modes: []string{"auto", "default"},
+				Efforts: map[string][]string{"haiku": {"xhigh", "medium", "low"}, "nano": {}},
+			},
+			model: &core.AgentChoice{Current: "opus", Values: leveled(described("model", values("opus", "haiku", "nano")),
+				low, &core.AgentChoice{Current: "low", Values: described("effort", values("low", "medium", "xhigh"))}, nil)},
 			mode:    &core.AgentChoice{Current: "auto", Values: described("mode", values("auto", "default"))},
-			request: "session/new",
+			request: []string{"session/new", "session/set_config_option", "session/set_config_option"},
 		},
 		"modes only": {
 			script:  acorntest.AgentScript{ModesOnly: true, Modes: []string{"auto", "default"}},
 			mode:    &core.AgentChoice{Current: "auto", Values: values("auto", "default")},
-			request: "session/new",
+			request: []string{"session/new"},
 		},
 		"no choices": {
 			script:  acorntest.AgentScript{SessionOptions: true},
-			request: "session/options",
+			request: []string{"session/options"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -273,7 +292,7 @@ func TestKernelReadsTheAgentsOptions(t *testing.T) {
 					requests = append(requests, entry.Method)
 				}
 			}
-			if !slices.Equal(requests, []string{tc.request}) {
+			if !slices.Equal(requests, tc.request) {
 				t.Fatalf("requests = %q, want %q", requests, tc.request)
 			}
 			if started := agent.Logged(t, "initialize"); len(started) != 1 || !sameDir(t, started[0].Cwd, dir) {
@@ -302,5 +321,5 @@ func sameChoice(got, want *core.AgentChoice) bool {
 	if got == nil || want == nil {
 		return got == want
 	}
-	return got.Current == want.Current && slices.Equal(got.Values, want.Values)
+	return reflect.DeepEqual(got, want)
 }

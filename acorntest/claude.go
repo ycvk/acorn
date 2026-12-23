@@ -32,6 +32,12 @@ type ClaudeScript struct {
 	// Models are the values of the models initialize offers; empty offers
 	// default, sonnet and haiku.
 	Models []string `json:"models,omitempty"`
+	// Running is the model a process starts with, as the owner's settings
+	// choose it; empty is the first it offers.
+	Running string `json:"running,omitempty"`
+	// Efforts are the levels of effort a model takes, by its value; a model
+	// it leaves out takes low, medium and high.
+	Efforts map[string][]string `json:"efforts,omitempty"`
 	// MCPSource, MCPURL and MCPStatus replace what mcp_status reports of the
 	// mounted servers: where they came from (dynamic), their address and
 	// their status (connected). MCPPending is how many mcp_status answers of
@@ -91,9 +97,17 @@ type ClaudeStep struct {
 	Pause time.Duration `json:"pause,omitempty"`
 	// Exit ends the process in the middle of the turn.
 	Exit bool `json:"exit,omitempty"`
-	// Limits reports the five-hour and seven-day windows used this much.
+	// Limits reports the five-hour and seven-day windows used this much;
+	// they reset some hours and some days after the process started.
 	Limits []float64 `json:"limits,omitempty"`
+	// Context starts a model call that reads this many tokens, of the
+	// ClaudeContextWindow of the model.
+	Context int64 `json:"context,omitempty"`
 }
+
+// ClaudeContextWindow is the context window of the scripted Claude Code's
+// model, which it reports as a turn ends, as Claude Code does.
+const ClaudeContextWindow = 200_000
 
 // ClaudeTool is a call the process makes and carries out itself. Ask asks
 // the client's permission first; a refusal fails the call without carrying
@@ -143,7 +157,7 @@ type ClaudeMCPCall struct {
 }
 
 // ClaudeLogEntry is one thing the scripted Claude Code saw or did. Method is
-// start, env, initialize, mcp_status, set_model, set_permission_mode,
+// start, env, initialize, mcp_status, set_model, set_effort, set_permission_mode,
 // interrupt, message, queued (a message sent during a turn), read (such a
 // message, once the turn reads it), background (a turn it starts on its own),
 // permission, mcp/call or mcp/error.
@@ -154,7 +168,7 @@ type ClaudeLogEntry struct {
 	// Args are the process's arguments, for start; Cwd where it runs.
 	Args []string `json:"args,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
-	// Text is the message, the model or mode set, the permission's tool and
+	// Text is the message, the model, effort or mode set, the permission's tool and
 	// answer as tool:behavior, the variable's value, or the MCP result.
 	Text string `json:"text,omitempty"`
 	// Images are the media types of the images a message shows.
@@ -284,10 +298,11 @@ func serveClaude(scriptPath string, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"loggedIn": !script.NeedsLogin, "authMethod": "claude.ai"})
 	}
-	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default", arrived: make(chan struct{})}
+	c := &fakeClaude{dir: filepath.Dir(scriptPath), out: os.Stdout, waiting: map[string]chan json.RawMessage{}, mode: "default", arrived: make(chan struct{}), started: time.Now().Truncate(time.Hour)}
 	if err := json.Unmarshal(body, &c.script); err != nil {
 		return err
 	}
+	c.model, c.effort = or(c.script.Running, c.models()[0]), "high"
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
 			break
@@ -346,6 +361,8 @@ type fakeClaude struct {
 	dir     string
 	servers map[string]claudeMCPServer
 	session string
+	// started is the hour the process started in.
+	started time.Time
 
 	outMu sync.Mutex
 	out   io.Writer
@@ -355,6 +372,7 @@ type fakeClaude struct {
 	mu          sync.Mutex
 	mode        string
 	model       string
+	effort      string
 	statusAsked int
 	requests    int
 	waiting     map[string]chan json.RawMessage
@@ -498,6 +516,9 @@ func (c *fakeClaude) control(line claudeInput) error {
 		Model        string `json:"model"`
 		Mode         string `json:"mode"`
 		CancelQueued bool   `json:"cancel_queued"`
+		Settings     struct {
+			EffortLevel string `json:"effortLevel"`
+		} `json:"settings"`
 	}
 	if err := json.Unmarshal(line.Request, &req); err != nil {
 		return err
@@ -513,7 +534,10 @@ func (c *fakeClaude) control(line claudeInput) error {
 		}
 		models := []map[string]any{}
 		for _, value := range c.models() {
-			models = append(models, map[string]any{"value": value, "displayName": ValueName(value), "description": "The " + value + " model"})
+			models = append(models, map[string]any{
+				"value": value, "displayName": ValueName(value), "description": "The " + value + " model",
+				"resolvedModel": "claude-" + value, "supportsEffort": len(c.efforts(value)) > 0, "supportedEffortLevels": c.efforts(value),
+			})
 		}
 		c.mu.Lock()
 		mode := c.mode
@@ -551,6 +575,26 @@ func (c *fakeClaude) control(line claudeInput) error {
 			return err
 		}
 		return c.success(line.RequestID, map[string]any{"model": "claude-" + req.Model})
+	case "apply_flag_settings":
+		// Claude Code takes any level and runs with the one it had when the
+		// model does not take it.
+		c.mu.Lock()
+		if slices.Contains(c.efforts(c.model), req.Settings.EffortLevel) {
+			c.effort = req.Settings.EffortLevel
+		}
+		c.mu.Unlock()
+		if err := c.log(ClaudeLogEntry{Method: "set_effort", Text: req.Settings.EffortLevel}); err != nil {
+			return err
+		}
+		return c.success(line.RequestID, nil)
+	case "get_settings":
+		c.mu.Lock()
+		applied := map[string]any{"model": "claude-" + c.model, "effort": c.effort}
+		if len(c.efforts(c.model)) == 0 {
+			applied["effort"] = nil
+		}
+		c.mu.Unlock()
+		return c.success(line.RequestID, map[string]any{"applied": applied})
 	case "set_permission_mode":
 		mode := req.Mode
 		if mode == "manual" {
@@ -599,6 +643,14 @@ func (c *fakeClaude) models() []string {
 		return c.script.Models
 	}
 	return []string{"default", "sonnet", "haiku"}
+}
+
+// efforts are the levels of effort the model takes.
+func (c *fakeClaude) efforts(model string) []string {
+	if levels, ok := c.script.Efforts[model]; ok {
+		return levels
+	}
+	return []string{"low", "medium", "high"}
 }
 
 func (c *fakeClaude) success(id string, response any) error {
@@ -859,12 +911,20 @@ func (c *fakeClaude) ask() error {
 	return err
 }
 
+// result ends a turn. Its usage is the turn's; the cost and the usage by
+// model are the session's up to it, as Claude Code reports them.
 func (c *fakeClaude) result(reply, failure string, origin map[string]any) error {
+	sessions, err := c.sessions()
+	if err != nil {
+		return err
+	}
+	played := sessions[c.session]
+	cost := 0.01 * float64(played)
 	result := map[string]any{
 		"type": "result", "subtype": "success", "is_error": failure != "", "result": reply, "session_id": c.session,
 		"usage":          map[string]any{"input_tokens": 10, "output_tokens": 5},
-		"modelUsage":     map[string]any{"claude-fake": map[string]any{"inputTokens": 10, "outputTokens": 5, "costUSD": 0.01}},
-		"total_cost_usd": 0.01,
+		"modelUsage":     map[string]any{"claude-fake": map[string]any{"inputTokens": 10 * played, "outputTokens": 5 * played, "costUSD": cost, "contextWindow": ClaudeContextWindow}},
+		"total_cost_usd": cost,
 	}
 	if failure != "" {
 		result["result"] = failure
@@ -956,11 +1016,15 @@ func (c *fakeClaude) steps(steps []ClaudeStep, interrupted <-chan struct{}) (rep
 			time.Sleep(step.Pause)
 		case step.Exit:
 			os.Exit(3)
+		case step.Context > 0:
+			err = c.emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "session_id": c.session, "event": map[string]any{"type": "message_start", "message": map[string]any{
+				"role": "assistant", "model": "claude-fake", "usage": map[string]any{"input_tokens": 2, "cache_creation_input_tokens": 40, "cache_read_input_tokens": step.Context - 42, "output_tokens": 1},
+			}}})
 		case len(step.Limits) == 2:
 			err = c.emit(map[string]any{"type": "rate_limit_event", "session_id": c.session, "rate_limit_info": map[string]any{
 				"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": map[string]any{
-					"five_hour": map[string]any{"utilization": step.Limits[0], "resetsAt": 1797890400, "status": "allowed"},
-					"seven_day": map[string]any{"utilization": step.Limits[1], "resetsAt": 1798221600, "status": "allowed"},
+					"five_hour": map[string]any{"utilization": step.Limits[0], "resetsAt": c.started.Add(4 * time.Hour).Unix(), "status": "allowed"},
+					"seven_day": map[string]any{"utilization": step.Limits[1], "resetsAt": c.started.Add(75 * time.Hour).Unix(), "status": "allowed"},
 				},
 			}})
 		}

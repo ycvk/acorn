@@ -75,8 +75,8 @@ type Hooks struct {
 	// AgentMCP mounts the product's HTTP MCP servers into the processes of
 	// agents; nil mounts none.
 	AgentMCP core.AgentMCPProvider
-	// AgentSettings gives agent turns the session's model and permission
-	// mode; nil leaves the agent's own.
+	// AgentSettings gives agent turns the session's model, effort and
+	// permission mode; nil leaves the agent's own.
 	AgentSettings core.AgentSettingsProvider
 	// AgentPermissions decides calls agents ask permission for before the
 	// owner is asked; nil asks the owner about every one.
@@ -130,12 +130,8 @@ func Open(ctx context.Context, cfg *config.Config, db *store.Store, opts Options
 		clock = time.Now
 	}
 	runtime.RegisterTypes()
-	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
-	if err != nil {
+	if err := failAbandonedRuns(ctx, db); err != nil {
 		return nil, err
-	}
-	if len(abandoned) > 0 {
-		slog.Warn("failed runs whose process stopped before they ended", "runs", abandoned)
 	}
 	namespaces, err := runtime.ProviderNamespaces(mcpprovider.ProviderConfigsFromConfig(cfg.MCP.Providers))
 	if err != nil {
@@ -303,7 +299,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 	if err != nil {
 		return err
 	}
-	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes(), k.cfg.AgentNames())
+	threadService, err := api.NewThreadService(hooks.Sessions, k.store, k.store, k.store, hooks.Forgetter, k.forgetBarrier, k.cfg.Files.MaxUploadBytes(), k.cfg.Agents)
 	if err != nil {
 		return err
 	}
@@ -331,11 +327,24 @@ func (k *Kernel) Services() api.Services {
 	return k.services
 }
 
-// ContinueRuns resumes every interrupted run whose pending actions are all
+// failAbandonedRuns fails the runs a process that stopped left running.
+func failAbandonedRuns(ctx context.Context, db *store.Store) error {
+	abandoned, err := db.FailAbandonedRuns(ctx, core.AbandonedRunError)
+	if len(abandoned) > 0 {
+		slog.Warn("failed runs whose process stopped before they ended", "runs", abandoned)
+	}
+	return err
+}
+
+// ContinueRuns goes on with the runs another process left running as it was
+// killed, resumes every interrupted run whose pending actions are all
 // decided, then starts a run in every thread whose owner messages wait with
 // none of its runs going.
 func (k *Kernel) ContinueRuns(ctx context.Context) error {
-	return errors.Join(k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx))
+	return errors.Join(
+		failAbandonedRuns(ctx, k.store), k.services.Runs.ResumeAbandonedRuns(ctx),
+		k.runResume.ResumeReadyRuns(ctx), k.services.Runs.StartQueuedRuns(ctx),
+	)
 }
 
 // Busy reports whether this process has runs to see through: a run it
@@ -349,8 +358,24 @@ func (k *Kernel) Busy(ctx context.Context) (bool, error) {
 	return k.store.RunsInProcess(ctx)
 }
 
-// AgentOptions starts the configured agent in dir and reads the model and
-// the permission mode its sessions offer. It needs the kernel started.
+// SettleAgent sets the session of the thread's agent to settings while its
+// turn runs, for the agent's next call of the model on, and reports whether it
+// did. It does not when no turn runs or the agent takes settings only as a
+// turn starts; the thread's next turn then asks Hooks.AgentSettings.
+func (k *Kernel) SettleAgent(ctx context.Context, threadID string, settings core.AgentSettings) (bool, error) {
+	if k.agents == nil {
+		return false, errors.New("acorn: SettleAgent needs the kernel started")
+	}
+	thread, err := k.store.LoadSession(ctx, threadID)
+	if err != nil {
+		return false, err
+	}
+	return k.agents.settle(ctx, *thread, settings)
+}
+
+// AgentOptions starts the configured agent in dir and reads the models, with
+// the effort each takes, and the permission modes its sessions offer. It needs
+// the kernel started.
 func (k *Kernel) AgentOptions(ctx context.Context, agent, dir string) (core.AgentOptions, error) {
 	if k.agents == nil {
 		return core.AgentOptions{}, errors.New("acorn: AgentOptions needs the kernel started")

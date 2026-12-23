@@ -38,6 +38,7 @@ var kernelModule = Module{
 	Migrations: []func(context.Context, *sql.Tx) error{
 		addSessionWorkDir,
 		addSessionAgent,
+		addSessionAgentHandover,
 	},
 }
 
@@ -57,6 +58,13 @@ func addSessionAgent(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// addSessionAgentHandover notes the threads whose agent took over from another
+// executor and has yet to be told what was said.
+func addSessionAgentHandover(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN agent_handover INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 // openSchema brings a database from before schema modules to version 43

@@ -83,6 +83,9 @@ type process struct {
 
 	writeMu sync.Mutex
 
+	// settling has one caller at a time set the session.
+	settling sync.Mutex
+
 	mu    sync.Mutex
 	state state
 	queue []item
@@ -94,10 +97,14 @@ type process struct {
 	// the thread recorded it.
 	session   string
 	confirmed bool
-	// model is the model the driver set, empty before it set one; mode is
-	// the permission mode Claude Code reports.
-	model string
-	mode  string
+	// model and effort are what the driver set, empty before it set one;
+	// mode is the permission mode Claude Code reports.
+	model  string
+	effort string
+	mode   string
+	// windows are the context windows of the models the session used, as the
+	// last result reported them.
+	windows map[string]int64
 	// run is the run whose turn reads the process; runChanged is closed and
 	// replaced when it changes or a turn of its own ends.
 	run        *core.AgentRun
@@ -117,6 +124,9 @@ type model struct {
 	Value       string `json:"value"`
 	DisplayName string `json:"displayName"`
 	Description string `json:"description"`
+	// Resolved is the model Value stands for now, as default does for one.
+	Resolved string   `json:"resolvedModel"`
+	Efforts  []string `json:"supportedEffortLevels"`
 }
 
 func newProcess(agent config.AgentConfig, thread core.AgentThread) *process {
