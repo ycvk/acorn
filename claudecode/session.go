@@ -142,8 +142,11 @@ func (p *process) settle(ctx context.Context, want core.AgentSettings) error {
 		if _, err := p.request(ctx, "set_model", map[string]any{"model": want.Model}); err != nil {
 			return err
 		}
+		// The model may not take the effort of the one before, so what the
+		// session runs with is unknown until an effort is set.
+		effort = ""
 		p.mu.Lock()
-		p.model = want.Model
+		p.model, p.effort = want.Model, ""
 		p.mu.Unlock()
 	}
 	if want.Effort != "" && want.Effort != effort {

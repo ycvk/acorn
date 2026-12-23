@@ -482,9 +482,10 @@ func TestClaudeCodeShowsItsPlanAndEditsForApproval(t *testing.T) {
 // The thread's model, effort and permission mode are set on the process: the mode
 // as it starts, then each by a control request before a turn whose settings
 // differ from the process's. A value Claude Code does not offer fails the
-// turn before the message is sent.
+// turn before the message is sent, and so does an effort the session had with
+// another model that the new one does not take.
 func TestClaudeCodeTakesTheThreadsSettingsOnItsProcess(t *testing.T) {
-	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Turns: []acorntest.ClaudeTurn{
+	claude := acorntest.NewClaude(t, acorntest.ClaudeScript{Models: []string{"sonnet", "haiku", "nano"}, Efforts: map[string][]string{"nano": {}}, Turns: []acorntest.ClaudeTurn{
 		{Steps: []acorntest.ClaudeStep{{Say: "one"}}},
 		{Steps: []acorntest.ClaudeStep{{Say: "two"}}},
 		{Steps: []acorntest.ClaudeStep{{Say: "three"}}},
@@ -504,6 +505,7 @@ func TestClaudeCodeTakesTheThreadsSettingsOnItsProcess(t *testing.T) {
 	}{
 		{core.AgentSettings{Model: "opus"}, `"opus"`},
 		{core.AgentSettings{Effort: "max"}, `runs claude-haiku with the effort "low" when asked for "max"`},
+		{core.AgentSettings{Model: "nano", Effort: "low"}, `runs claude-nano with the effort "" when asked for "low"`},
 	} {
 		settings.set(refused.settings)
 		run := sendOwner(t, k, threadID, "four")
@@ -521,7 +523,7 @@ func TestClaudeCodeTakesTheThreadsSettingsOnItsProcess(t *testing.T) {
 			set = append(set, entry.Method+"="+entry.Text)
 		}
 	}
-	if want := []string{"set_model=sonnet", "set_effort=low", "set_model=haiku", "set_permission_mode=plan", "set_effort=max"}; !slices.Equal(set, want) {
+	if want := []string{"set_model=sonnet", "set_effort=low", "set_model=haiku", "set_permission_mode=plan", "set_effort=max", "set_model=nano", "set_effort=low"}; !slices.Equal(set, want) {
 		t.Fatalf("Claude Code was set %v, want %v", set, want)
 	}
 	if said := claude.Logged(t, "message"); len(said) != 3 {
