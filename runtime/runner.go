@@ -246,7 +246,7 @@ func (f *RunnerFactory) newAgentRunner(ctx context.Context, req RunnerBuildReque
 	if err != nil {
 		return nil, err
 	}
-	failed := newFailedToolCalls()
+	failed, barrier := newFailedToolCalls(), newEventBarrier()
 	reports := newSubRunReportMiddleware(f.deps.Store, f.deps.Sources, mem, req.RunID)
 	runner, err := buildAgentRunner(ctx, f.deps, agentRunnerRequest{
 		RunID:       req.RunID,
@@ -257,6 +257,7 @@ func (f *RunnerFactory) newAgentRunner(ctx context.Context, req RunnerBuildReque
 		SkillDir:    capabilities.skillDir,
 		Instruction: instruction,
 		FailedCalls: failed,
+		Barrier:     barrier,
 		Settings:    settings,
 		Reports:     reports,
 	})
@@ -266,6 +267,7 @@ func (f *RunnerFactory) newAgentRunner(ctx context.Context, req RunnerBuildReque
 	return &ActiveRunner{
 		Runner:      runner,
 		FailedCalls: failed,
+		Barrier:     barrier,
 		Memory:      mem,
 		ToolCatalog: capabilities.catalog,
 		Reports:     reports,
@@ -294,11 +296,13 @@ type SubRunBuildRequest struct {
 	Rules     core.ApprovalRules
 }
 
-// ActiveRunner is a built run. Sub-runs have no Memory and no Reports.
+// ActiveRunner is a built run. Sub-runs have no Memory, no Barrier and no
+// Reports.
 type ActiveRunner struct {
 	Memory      *runMemory
 	Runner      *adk.TypedRunner[*schema.AgenticMessage]
 	FailedCalls *failedToolCalls
+	Barrier     *eventBarrier
 	ToolCatalog *tools.Catalog
 	Reports     *subRunReportMiddleware
 }

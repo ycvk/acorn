@@ -29,6 +29,7 @@ var registerOnce sync.Once
 func RegisterTypes() {
 	registerOnce.Do(func() {
 		gob.Register(toolApprovalState{})
+		gob.Register(eventMark(0))
 	})
 }
 
