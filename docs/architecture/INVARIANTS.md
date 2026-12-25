@@ -300,6 +300,8 @@
   - `local/supervisor_test.go`
 - **页面渲染隔离**：`Host.RenderHTML` 用 `runtime.chromium` 渲染页面，没配时返回需要浏览器的错误；每次用临时配置目录启动一次性浏览器，只接受 http(s)。浏览器只经 Host 为这次渲染起的代理上网，loopback 也走代理，WebRTC 不发代理之外的 UDP；代理在每次连接时按共享 URL policy（带上调用方给的是否放行内网）检查页面、重定向与页面加载的一切，页面碰过被拒的主机时这次渲染失败并列出这些主机。
   - `local/render_test.go`
+- **智能体运行的程序让着 owner 的程序**：Host 的命令与后台任务、ACP agent 和 Claude Code 都经 `local.StartYielding` 以低优先级（nice 10）启动，它们启动的程序继承这个优先级，CPU 占满时先让给 owner 正在用的程序。
+  - `local/host_test.go`
 - **命令有界**：超时或请求取消时杀掉命令的整个进程组；工具超时不能超过 300 秒；stdout 与 stderr 超出上限时各保留开头和结尾并标出省略的字节数。
   - `local/host_test.go`
   - `tools/host_tools_test.go`

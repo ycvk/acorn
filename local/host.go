@@ -170,7 +170,7 @@ func (h *Host) run(ctx context.Context, req ExecRequest, env map[string]string) 
 	stderr := newCappedBuffer(req.MaxOutputBytes / 2)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	started := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := StartYielding(cmd); err != nil {
 		return ExecResult{}, fmt.Errorf("start command: %w", err)
 	}
 	err := cmd.Wait()

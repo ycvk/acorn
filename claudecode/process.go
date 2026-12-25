@@ -18,6 +18,7 @@ import (
 
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/local"
 )
 
 const (
@@ -162,7 +163,7 @@ func (p *process) start(ctx context.Context, args, env []string, handle func(*pr
 		return err
 	}
 	cmd.Stdout = out
-	err = cmd.Start()
+	err = local.StartYielding(cmd)
 	if closeErr := out.Close(); closeErr != nil && err == nil {
 		err = closeErr
 	}
