@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +94,21 @@ func TestExecReportsOutputExitCodeAndDirectory(t *testing.T) {
 	}
 	if _, err := client.Exec(t.Context(), ExecRequest{Command: "true", Dir: "missing", TimeoutSeconds: 10, MaxOutputBytes: 1000}); err == nil || !strings.Contains(err.Error(), "start command") {
 		t.Fatalf("missing dir err = %v", err)
+	}
+}
+
+// The owner's programs come first: a command, and what it starts, runs at a
+// lower priority.
+func TestCommandsYieldToTheOwnersPrograms(t *testing.T) {
+	host, _ := newTestHost(t)
+	result, err := host.Exec(t.Context(), ExecRequest{Command: "sleep 0.2; ps -o ni= -p $$; sh -c 'ps -o ni= -p $$; true'", TimeoutSeconds: 10, MaxOutputBytes: 1024})
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("exec = %+v, %v", result, err)
+	}
+	// The tests themselves may run at a still lower priority.
+	got := strings.Fields(result.Stdout)
+	if len(got) != 2 || slices.ContainsFunc(got, func(nice string) bool { n, err := strconv.Atoi(nice); return err != nil || n < agentNice }) {
+		t.Fatalf("priorities = %q, want at least %d for the command and its child", got, agentNice)
 	}
 }
 

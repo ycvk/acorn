@@ -20,6 +20,7 @@ import (
 
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
+	"github.com/ycvk/acorn/local"
 )
 
 const (
@@ -350,7 +351,7 @@ func start(ctx context.Context, agent config.AgentConfig, dir string, env []stri
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := local.StartYielding(cmd); err != nil {
 		return nil, fmt.Errorf("start agent %s: %w", agent.Name, err)
 	}
 	p := &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, exited: make(chan error, 1)}

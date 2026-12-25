@@ -180,7 +180,7 @@ func (j *jobs) start(ctx context.Context, req JobStartRequest, dir string, env [
 	if err := j.save(job); err != nil {
 		return JobResult{}, errors.Join(err, file.Close())
 	}
-	if err := cmd.Start(); err != nil {
+	if err := StartYielding(cmd); err != nil {
 		now := time.Now().UTC()
 		job.State, job.EndedAt, job.Note = JobExited, &now, "could not start: "+err.Error()
 		return JobResult{}, errors.Join(fmt.Errorf("start job: %w", err), j.save(job), file.Close())
