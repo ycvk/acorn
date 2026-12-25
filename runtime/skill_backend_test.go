@@ -81,9 +81,7 @@ func TestSkillToolLoadsSkillsThroughTheToolChain(t *testing.T) {
 		t.Fatalf("agent: %v", err)
 	}
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent})
-	if _, err := drainEvents(t, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("https://example.com")})); err != nil {
-		t.Fatalf("an unknown skill failed the run: %v", err)
-	}
+	collectRun(t, &eventLogStore{}, present, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("https://example.com")}))
 
 	var loaded string
 	for _, msg := range model.inputs[1] {

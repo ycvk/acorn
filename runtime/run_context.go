@@ -27,6 +27,7 @@ import (
 type contextMiddleware struct {
 	*adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]
 	memory     *runMemory
+	barrier    *eventBarrier
 	events     core.EventAppender
 	inputLimit int
 	counter    TokenCounter
@@ -36,7 +37,7 @@ type contextMiddleware struct {
 	lastHash string
 }
 
-func newContextMiddleware(deps RuntimeDeps, counter TokenCounter, runID string, memory *runMemory) (*contextMiddleware, error) {
+func newContextMiddleware(deps RuntimeDeps, counter TokenCounter, runID string, memory *runMemory, barrier *eventBarrier) (*contextMiddleware, error) {
 	inputBudget, err := deps.Config.InputTokenBudget()
 	if err != nil {
 		return nil, err
@@ -45,6 +46,7 @@ func newContextMiddleware(deps RuntimeDeps, counter TokenCounter, runID string, 
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{},
 		inputLimit:                        inputBudget + config.PresenceMaxTokens + config.CompactMarginTokens,
 		memory:                            memory,
+		barrier:                           barrier,
 		events:                            deps.Store,
 		counter:                           counter,
 		runID:                             runID,
@@ -70,25 +72,32 @@ type contextModel struct {
 }
 
 func (p *contextModel) Generate(ctx context.Context, input []*schema.AgenticMessage, opts ...einomodel.Option) (*schema.AgenticMessage, error) {
-	withContexts, err := p.mw.withContexts(ctx, input)
+	withContexts, err := p.mw.callInput(ctx, input, opts)
 	if err != nil {
-		return nil, err
-	}
-	if err := p.mw.checkBudget(ctx, withContexts, opts); err != nil {
 		return nil, err
 	}
 	return p.inner.Generate(ctx, withContexts, opts...)
 }
 
 func (p *contextModel) Stream(ctx context.Context, input []*schema.AgenticMessage, opts ...einomodel.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
-	withContexts, err := p.mw.withContexts(ctx, input)
+	withContexts, err := p.mw.callInput(ctx, input, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := p.mw.checkBudget(ctx, withContexts, opts); err != nil {
+	return p.inner.Stream(ctx, withContexts, opts...)
+}
+
+// callInput is what a model call reads: input followed by the run's contexts,
+// rendered once every event before this call is stored.
+func (m *contextMiddleware) callInput(ctx context.Context, input []*schema.AgenticMessage, opts []einomodel.Option) ([]*schema.AgenticMessage, error) {
+	if err := m.barrier.wait(ctx); err != nil {
 		return nil, err
 	}
-	return p.inner.Stream(ctx, withContexts, opts...)
+	withContexts, err := m.withContexts(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	return withContexts, m.checkBudget(ctx, withContexts, opts)
 }
 
 // withContexts returns a new slice: input followed by the run's contexts.

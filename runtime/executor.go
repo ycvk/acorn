@@ -337,6 +337,9 @@ func (e *Executor) collectRunState(ctx, runCtx context.Context, runID, replied s
 		if !ok {
 			break
 		}
+		if active.Barrier.pass(event) {
+			continue
+		}
 		if err := projector.project(withStopCause(runCtx, event), emit); err != nil {
 			return RunState{}, err
 		}

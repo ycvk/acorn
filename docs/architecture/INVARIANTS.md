@@ -112,7 +112,7 @@
 - **Instruction = 产品的指令 + 技能说明，上下文在每次模型调用的最后**：run 的 Instruction 以产品经 `runtime.Extension.Instruction` 给的指令开头；Eino skill middleware 追加技能说明并提供 `skill` 工具，工具描述列出本 run 可用（eligible）的技能，按名加载正文。产品经 `runtime.Extension.Contexts` 给的上下文在每次模型调用时按顺序作为系统消息跟在输入之后，不写回 agent state，不参与总结。context 快照记录 skill middleware 追加之后的 Instruction 与这些上下文。
   - `runtime/run_context_test.go`
   - `runtime/skill_backend_test.go`
-- **临时上下文有独立预算和来源**：每次模型调用按顺序追加产品经 `runtime.Extension.Contexts` 给的上下文；保存上下文快照及 source/record 引用。近期原文与线程摘要按 token 选择,线程摘要占历史预算的八分之一并限制在 1024 到 8192 token 之间（历史预算不足 8192 时取四分之一、不超过 1024），生成的摘要超过该预算即报错,最终模型输入检查容量。
+- **临时上下文有独立预算和来源**：每次模型调用按顺序追加产品经 `runtime.Extension.Contexts` 给的上下文；保存上下文快照及 source/record 引用。上下文在这次调用之前的事件都存好之后才生成（`runtime.eventBarrier`），所以模型总能看到并引用刚拿到的工具结果，由它派生的回复也记下这条来源。近期原文与线程摘要按 token 选择,线程摘要占历史预算的八分之一并限制在 1024 到 8192 token 之间（历史预算不足 8192 时取四分之一、不超过 1024），生成的摘要超过该预算即报错,最终模型输入检查容量。
   - `runtime/memory_visibility_test.go`
   - `runtime/run_context_test.go`
   - `history/history_test.go`

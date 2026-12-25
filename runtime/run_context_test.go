@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cloudwego/eino/adk"
 	einotool "github.com/cloudwego/eino/components/tool"
@@ -98,10 +100,22 @@ func newTestContextMiddleware(t *testing.T, store *memSnapshots, contexts ...Run
 	return &contextMiddleware{
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[*schema.AgenticMessage]{},
 		memory:                            memory,
+		barrier:                           newEventBarrier(),
 		events:                            store,
 		inputLimit:                        200000,
 		counter:                           counter,
 		runID:                             "run_1",
+	}
+}
+
+// collectRun stores the events of a run whose contexts mw renders, as the
+// executor does, until the run ends.
+func collectRun(t *testing.T, store core.SessionStore, mw *contextMiddleware, iter *adk.AsyncIterator[*adk.TypedAgentEvent[*schema.AgenticMessage]]) {
+	t.Helper()
+	ctx := context.Background()
+	state, err := (&Executor{store: store}).collectRunState(ctx, ctx, "run_1", "", iter, nil, &ActiveRunner{FailedCalls: newFailedToolCalls(), Barrier: mw.barrier})
+	if err != nil || state.failure != nil {
+		t.Fatalf("run: %v, %v", err, state.failure)
 	}
 }
 
@@ -152,9 +166,7 @@ func TestContextsEndEveryCallInOrderAndStayOutOfState(t *testing.T) {
 		t.Fatalf("agent: %v", err)
 	}
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent})
-	if _, err := drainEvents(t, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("hi")})); err != nil {
-		t.Fatalf("run: %v", err)
-	}
+	collectRun(t, &eventLogStore{}, mw, runner.Run(ctx, []adk.AgenticMessage{schema.UserAgenticMessage("hi")}))
 
 	if len(model.inputs) != 2 {
 		t.Fatalf("model calls = %d, want 2", len(model.inputs))
@@ -217,5 +229,53 @@ func TestUnsourcedSnapshotOnlyWhenRenderChanges(t *testing.T) {
 	}
 	if got := store.snapshotEvents(); got != 1 {
 		t.Fatalf("snapshot events = %d, want 1 for unchanged contexts", got)
+	}
+}
+
+// slowResults is an event log that takes its time to store a tool result.
+type slowResults struct{ eventLogStore }
+
+func (s *slowResults) AppendEvent(ctx context.Context, runID, kind string, payload any) (core.EventRecord, error) {
+	if kind == "tool.call.succeeded" {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return s.eventLogStore.AppendEvent(ctx, runID, kind, payload)
+}
+
+// storedResults renders how many tool results are stored.
+type storedResults struct{ log *slowResults }
+
+func (c storedResults) Render(context.Context, int64) (ContextText, error) {
+	c.log.mu.Lock()
+	defer c.log.mu.Unlock()
+	n := 0
+	for _, event := range c.log.events {
+		if event.kind == "tool.call.succeeded" {
+			n++
+		}
+	}
+	return ContextText{Text: fmt.Sprintf("<results>%d", n)}, nil
+}
+
+// The contexts name the run's sources, and a tool result becomes one when it
+// is stored: a call reads its contexts after the result it answers is stored,
+// however long that takes.
+func TestAModelCallWaitsUntilTheToolResultIsStored(t *testing.T) {
+	log := &slowResults{}
+	mw := newTestContextMiddleware(t, newMemSnapshots(), storedResults{log})
+	model := &scriptedModel{replies: []*schema.AgenticMessage{
+		toolCallReply("call_1", "echo_tool", `{}`),
+		toolCallReply("call_2", "echo_tool", `{}`),
+		assistantMessage("done", nil),
+	}}
+	runner := newToolErrorTestRunner(t, model, newFailedToolCalls(), mw)
+	collectRun(t, log, mw, runner.Run(t.Context(), []adk.AgenticMessage{schema.UserAgenticMessage("go")}))
+	for i, input := range model.inputs {
+		if got, want := messageText(input[len(input)-1]), fmt.Sprintf("<results>%d", i); got != want {
+			t.Fatalf("call %d read %q, want %q", i, got, want)
+		}
+	}
+	if len(model.inputs) != 3 {
+		t.Fatalf("model calls = %d, want 3", len(model.inputs))
 	}
 }

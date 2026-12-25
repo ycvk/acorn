@@ -26,6 +26,7 @@ type agentRunnerRequest struct {
 	SkillDir    string
 	Instruction string
 	FailedCalls *failedToolCalls
+	Barrier     *eventBarrier
 	// Settings are the owner's settings the run started with.
 	Settings core.RunSettings
 	Reports  *subRunReportMiddleware
@@ -154,7 +155,7 @@ func buildAgentHandlers(ctx context.Context, deps RuntimeDeps, req agentRunnerRe
 	if err != nil {
 		return nil, err
 	}
-	contexts, err := newContextMiddleware(deps, counter, req.RunID, req.Memory)
+	contexts, err := newContextMiddleware(deps, counter, req.RunID, req.Memory, req.Barrier)
 	if err != nil {
 		return nil, err
 	}
