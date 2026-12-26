@@ -3,18 +3,19 @@ package review
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Publishes reports whether a shell command pushes code with git or changes
-// what is on GitHub with gh: git push, a gh subcommand of pr, issue, release,
-// repo, gist, workflow, run, secret or variable that writes, or gh api with a
-// method other than GET. It reads each simple command after its assignments
-// and the programs that only start another (env, sudo, timeout and the
-// like), git's options before its subcommand, gh's flags between its words,
-// and the commands bash -c, sh -c, zsh -c and eval are given. A command it
-// cannot split is read as text, erring toward a push. A script the command
-// runs that pushes is not seen here.
+// what is on GitHub with gh or on GitLab with glab: git push, a subcommand
+// that writes of a group ghReads or glabReads names, or gh api and glab api
+// with a method other than GET. It reads each simple command after its
+// assignments and the programs that only start another (env, sudo, timeout and
+// the like), git's options before its subcommand, the flags of gh and glab
+// between their words, and the commands bash -c, sh -c, zsh -c and eval are
+// given. A command it cannot split is read as text, erring toward a push. A
+// script the command runs that pushes is not seen here.
 func Publishes(command string) bool {
 	script, ok := splitWords(command)
 	if !ok {
@@ -51,7 +52,9 @@ func publishesWords(words []word) bool {
 	case "git":
 		return gitPushes(args)
 	case "gh":
-		return ghWrites(args)
+		return forgeWrites(args, ghReads)
+	case "glab":
+		return forgeWrites(args, glabReads)
 	case "bash", "sh", "zsh", "dash":
 		for i, w := range args {
 			if w.text == "-c" && i+1 < len(args) {
@@ -98,55 +101,100 @@ func gitPushes(args []word) bool {
 
 // ghReads are the subcommands of each gh group that change nothing on
 // GitHub; the others of these groups do.
-var ghReads = map[string]map[string]bool{
-	"pr":       {"view": true, "list": true, "status": true, "checks": true, "diff": true, "checkout": true},
-	"issue":    {"view": true, "list": true, "status": true},
-	"release":  {"view": true, "list": true, "download": true},
-	"repo":     {"view": true, "list": true, "clone": true, "set-default": true},
-	"gist":     {"view": true, "list": true, "clone": true},
-	"workflow": {"view": true, "list": true},
-	"run":      {"view": true, "list": true, "watch": true, "download": true},
-	"secret":   {"list": true},
-	"variable": {"list": true, "get": true},
+var ghReads = map[string][]string{
+	"pr":       {"view", "list", "status", "checks", "diff", "checkout"},
+	"issue":    {"view", "list", "status"},
+	"release":  {"view", "list", "download"},
+	"repo":     {"view", "list", "clone", "set-default"},
+	"gist":     {"view", "list", "clone"},
+	"workflow": {"view", "list"},
+	"run":      {"view", "list", "watch", "download"},
+	"secret":   {"list"},
+	"variable": {"list", "get"},
 }
 
-// ghValueFlags are gh's flags that take the next word as their value.
-var ghValueFlags = map[string]bool{"-R": true, "--repo": true, "--hostname": true}
+// glabReads are the same of glab, whose groups and subcommands go by other
+// names too, and some of whose subcommands have their own.
+var glabReads = func() map[string][]string {
+	reads := map[string][]string{
+		"mr":                 {"view", "show", "list", "ls", "diff", "checkout", "issues", "issue", "approvers", "note list", "comment list"},
+		"issue":              {"view", "show", "list", "ls", "note list", "comment list", "board view"},
+		"incident":           {"view", "show", "list", "ls"},
+		"work-items":         {"list", "ls"},
+		"todo":               {"list", "ls"},
+		"release":            {"view", "list", "ls", "download"},
+		"repo":               {"view", "list", "ls", "clone", "search", "find", "lookup", "archive", "contributors", "users", "prune", "remote add"},
+		"snippet":            {},
+		"stack":              {"create", "new", "save", "amend", "delete", "list", "ls", "first", "last", "next", "prev", "move", "switch", "reorder", "infer"},
+		"ci":                 {"view", "list", "ls", "get", "status", "stats", "trace", "lint", "config compile"},
+		"schedule":           {"list", "ls"},
+		"variable":           {"list", "ls", "get", "export", "ex"},
+		"label":              {"list", "ls", "get"},
+		"milestone":          {"list", "ls", "get"},
+		"securefile":         {"list", "ls", "get", "show", "download"},
+		"packages":           {"list", "ls", "download", "dl"},
+		"container-registry": {"repository list", "repository ls", "repository view", "repository show", "tag list", "tag ls", "tag view", "tag show"},
+		"deploy-key":         {"list", "ls", "get"},
+		"deploy-token":       {"list", "ls", "get"},
+		"ssh-key":            {"list", "ls", "get"},
+		"gpg-key":            {"list", "ls", "get"},
+		"token":              {"list", "ls"},
+		"service-account":    {"list", "ls", "get", "token list", "token ls"},
+		"runner":             {"list", "ls", "jobs", "managers"},
+		"runner-controller":  {"list", "ls", "get", "scope list", "token list"},
+	}
+	for name, group := range map[string]string{
+		"project": "repo", "pipe": "ci", "pipeline": "ci", "sched": "schedule", "skd": "schedule",
+		"var": "variable", "stacks": "stack", "cr": "container-registry", "rc": "runner-controller",
+	} {
+		reads[name] = reads[group]
+	}
+	return reads
+}()
 
-// ghWrites reports whether gh's arguments change something on GitHub.
-func ghWrites(args []word) bool {
-	var plain []word
-	for i := 0; i < len(args); i++ {
+// forgeValueFlags are the flags of gh and glab that take the next word as
+// their value.
+var forgeValueFlags = map[string]bool{"-R": true, "--repo": true, "--hostname": true}
+
+// forgeWrites reports whether the arguments of gh or glab, of whose groups
+// reads are the subcommands that change nothing, change something on the
+// forge.
+func forgeWrites(args []word, reads map[string][]string) bool {
+	var plain []int
+	for i := 0; i < len(args) && len(plain) < 2; i++ {
 		w := args[i]
 		switch {
 		case w.open:
 			return true
-		case ghValueFlags[w.text]:
+		case forgeValueFlags[w.text]:
 			i++
 		case strings.HasPrefix(w.text, "-"):
 		default:
-			plain = append(plain, w)
-		}
-		if len(plain) == 2 {
-			break
+			plain = append(plain, i)
 		}
 	}
 	if len(plain) == 0 {
 		return false
 	}
-	if plain[0].text == "api" {
-		return ghAPIWrites(args)
+	group := args[plain[0]].text
+	if group == "api" {
+		return forgeAPIWrites(args)
 	}
-	reads, ok := ghReads[plain[0].text]
+	readers, ok := reads[group]
 	if !ok || len(plain) < 2 {
 		return false
 	}
-	return !reads[plain[1].text]
+	sub, next := args[plain[1]].text, plain[1]+1
+	if slices.Contains(readers, sub) {
+		return false
+	}
+	return next == len(args) || !slices.Contains(readers, sub+" "+args[next].text)
 }
 
-// ghAPIWrites reports whether a gh api call uses a method other than GET:
-// the one -X or --method names, or POST when it sends fields or a body.
-func ghAPIWrites(args []word) bool {
+// forgeAPIWrites reports whether a gh api or glab api call uses a method other
+// than GET: the one -X or --method names, or POST when it sends fields or a
+// body.
+func forgeAPIWrites(args []word) bool {
 	method, sends := "", false
 	for i := 0; i < len(args); i++ {
 		text := args[i].text
@@ -163,7 +211,7 @@ func ghAPIWrites(args []word) bool {
 			method = value
 		case strings.HasPrefix(text, "-X") && len(text) > 2:
 			method = text[2:]
-		case name == "-f" || name == "-F" || name == "--field" || name == "--raw-field" || name == "--input" ||
+		case name == "-f" || name == "-F" || name == "--field" || name == "--raw-field" || name == "--input" || name == "--form" ||
 			strings.HasPrefix(text, "-f") || strings.HasPrefix(text, "-F"):
 			sends = true
 		}
@@ -178,12 +226,13 @@ func ghAPIWrites(args []word) bool {
 	}
 }
 
-// publishText finds a push or a GitHub write in a command split no further
+// publishText finds a push or a write on a forge in a command split no further
 // than its text, as in a command substitution.
 var publishText = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^\w.-])git(\s+[^\s;&|]+)*?\s+push\b`),
 	regexp.MustCompile(`(^|[^\w.-])gh\s+([^\s;&|]+\s+)*?(pr|issue|release|repo|gist|workflow|run|secret|variable)\s+(create|merge|close|reopen|edit|comment|review|ready|lock|unlock|update-branch|revert|delete|develop|transfer|pin|unpin|upload|archive|unarchive|rename|fork|sync|enable|disable|rerun|cancel|set|remove|deploy-key)\b`),
-	regexp.MustCompile(`(^|[^\w.-])gh\s+api\b[^;&|\n]*(\s-X\s*['"]?(POST|PUT|PATCH|DELETE)|--method[=\s]+['"]?(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input)`),
+	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc)\s+([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot)\b`),
+	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+api\b[^;&|\n]*(\s-X\s*['"]?(POST|PUT|PATCH|DELETE)|--method[=\s]+['"]?(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input|--form)`),
 }
 
 func publishesText(command string) bool {
