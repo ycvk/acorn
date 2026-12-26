@@ -56,7 +56,7 @@
   - `runtime/approval_review_test.go`
   - `runtime/approval_test.go`
   - `review/review_test.go`
-- **推送与改动 GitHub 的命令等 owner 批准**：`review.Publishes` 从解析出的命令里认出 `git push` 与会改动 GitHub 上内容的 `gh` 子命令：`pr`、`issue`、`release`、`repo`、`gist`、`workflow`、`run`、`secret`、`variable` 下写入的那些，以及方法不是 GET 或 HEAD 的 `gh api`（带字段或 `--input` 而没写方法时按 POST）。环境变量前缀、`env`、`sudo`、`timeout` 这类启动程序、`git -C` 与 git 的其他全局选项、`&&`、`;` 与管道、`bash -c`、`sh -c`、`zsh -c` 与 `eval` 给出的命令都读得出；拆不开的命令（如命令替换）按文字查找，宁可多问。规则未覆盖的这类 `shell` 调用等 owner 批准，理由是「这条命令会推送代码或改动 GitHub 上的内容」，审查开不开都一样；次序是 `approval.block`、`approval.require`、这条规则、审查，`approval.allow` 写了 `shell` 时不问。边界：命令执行的脚本或程序自己去推送时这条规则认不出，只有审查能拦，审查没开时没有第二道。
+- **推送与改动 GitHub、GitLab 的命令等 owner 批准**：`review.Publishes` 从解析出的命令里认出 `git push` 与会改动 GitHub 上内容的 `gh` 子命令：`pr`、`issue`、`release`、`repo`、`gist`、`workflow`、`run`、`secret`、`variable` 下写入的那些，会改动 GitLab 上内容的 `glab` 子命令：合并请求、议题、发布、仓库、流水线、变量、标签、密钥、令牌、软件包与运行器各组（清单是 `glabReads`）和它们的别名下写入的那些，以及会推送的 `glab stack sync`；还有方法不是 GET 或 HEAD 的 `gh api` 与 `glab api`（带字段或 `--input` 而没写方法时按 POST）。环境变量前缀、`env`、`sudo`、`timeout` 这类启动程序、`git -C` 与 git 的其他全局选项、`&&`、`;` 与管道、`bash -c`、`sh -c`、`zsh -c` 与 `eval` 给出的命令都读得出；拆不开的命令（如命令替换）按文字查找，宁可多问。规则未覆盖的这类 `shell` 调用等 owner 批准，理由是「这条命令会推送代码或改动 GitHub、GitLab 上的内容」，审查开不开都一样；次序是 `approval.block`、`approval.require`、这条规则、审查，`approval.allow` 写了 `shell` 时不问。边界：命令执行的脚本或程序自己去推送时这条规则认不出，只有审查能拦，审查没开时没有第二道。
   - `review/publish_test.go`
   - `runtime/approval_review_test.go`
   - `approval_e2e_test.go`

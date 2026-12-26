@@ -34,7 +34,7 @@ make test-architecture             # 架构边界守卫
 
 ## 安全边界
 
-- 内核运行时的工具调用先过 owner 的审批规则(block 优先于 require,require 优先于 allow);`git push` 与改动 GitHub 内容的 `gh` 命令等 owner 批准，`approval.allow` 写了 `shell` 的除外;规则没覆盖的 shell 与 MCP 调用经 `review` 审查，审查失败转审批。`files` 写到线程工作目录与 `<storage_dir>/local/` 以外、或写 shell 的启动文件时等 owner 决定。审批绑定具体调用，续跑只由服务端驱动。
+- 内核运行时的工具调用先过 owner 的审批规则(block 优先于 require,require 优先于 allow);`git push`、改动 GitHub 内容的 `gh` 命令与改动 GitLab 内容的 `glab` 命令等 owner 批准，`approval.allow` 写了 `shell` 的除外;规则没覆盖的 shell 与 MCP 调用经 `review` 审查，审查失败转审批。`files` 写到线程工作目录与 `<storage_dir>/local/` 以外、或写 shell 的启动文件时等 owner 决定。审批绑定具体调用，续跑只由服务端驱动。
 - 由外部 agent 执行的线程，命令与文件操作由 agent 以 owner 的账户执行，问不问 owner 由 agent 自己的权限设置决定：它发来的权限请求先经产品经 `acorn.Hooks.AgentPermissions` 给的策略，策略放行的直接允许，其余成为审批卡片；没问的操作不经上面的规则、审查与推送审批。策略只能凭驱动证明去往挂进 agent 进程的 MCP 服务器的调用认出产品自己的工具。agent 的登录凭据留在它自己的命令行里，内核不读取、不保存。
 - 命令在 owner 的账户与进程的环境里执行，配置文件里密钥字段引用的环境变量不传给命令。
 - 所有外部抓取走 `webaccess` 的共享 URL policy。
