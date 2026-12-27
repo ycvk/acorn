@@ -3,8 +3,8 @@ package review
 import "testing"
 
 // A push and a write to GitHub or GitLab are found however the command is
-// written, and so is a glab command nobody listed; commands that only read are
-// not.
+// written, and so is a gh or glab command nobody listed; commands that only read
+// are not.
 func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 	for command, want := range map[string]bool{
 		"git push":                     true,
@@ -35,6 +35,29 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"gh run rerun 1":                                     true,
 		"gh secret set TOKEN":                                true,
 		"gh variable set X":                                  true,
+		"gh label create bug":                                true,
+		"gh ssh-key add key.pub":                             true,
+		"gh cache delete --all":                              true,
+		"gh project item-add 5 --owner o":                    true,
+		"gh discussion comment 5 -b ok":                      true,
+		"gh repo deploy-key add key.pub":                     true,
+		"gh issue artifact create 5 a.md":                    true,
+		"gh agent create 'fix it'":                           true,
+		"gh cs ssh":                                          true,
+		"gh skill publish":                                   true,
+		"gh ext exec land 12":                                true,
+		"gh copilot -p 'open a pull request'":                true,
+		"gh land 12":                                         true,
+		"gh land":                                            true,
+		"echo $(gh label create bug)":                        true,
+		"echo $(gh -R o/r label create bug)":                 true,
+		"echo $(gh project item-add 5 --owner o)":            true,
+		"echo $(gh repo deploy-key add key.pub)":             true,
+		"echo $(gh ext exec land 12)":                        true,
+		"echo $(gh copilot -p x)":                            true,
+		"echo $(gh workflow run ci.yml)":                     true,
+		"echo $(gh pr -R o/r create --fill)":                 true,
+		"echo $(glab mr -R g/r create --fill)":               true,
 		"gh api -X POST repos/o/r/issues":                    true,
 		"glab mr create --fill --yes":                        true,
 		"glab mr merge 12":                                   true,
@@ -132,8 +155,25 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"echo $(gh api repos/o/r/pulls | grep -f names)":     false,
 		"gh api -X GET repos/o/r/pulls -f state=open":        false,
 		"gh auth status":                                     false,
-		"gh pr":                                              false,
-		"ls ~/.gitconfig":                                    false,
+		"gh pr ls":                                           false,
+		"gh co 12":                                           false,
+		"gh label list":                                      false,
+		"gh repo deploy-key list":                            false,
+		"gh repo read-file go.mod":                           false,
+		"gh issue artifact view 5 1":                         false,
+		"gh project item-list 5":                             false,
+		"gh search issues bug":                               false,
+		"gh cs list":                                         false,
+		"gh event listen --resource x":                       false,
+		"gh ext install o/gh-x":                              false,
+		"gh status":                                          false,
+		"gh --version":                                       false,
+		"echo $(gh label list)":                              false,
+		"echo $(gh repo deploy-key list)":                    false,
+		"echo $(gh pr -R o/r view 12)":                       false,
+		"echo $(date) use gh to let the agent add a label":   false,
+		"gh pr":           false,
+		"ls ~/.gitconfig": false,
 	} {
 		if got := Publishes(command); got != want {
 			t.Errorf("Publishes(%q) = %v, want %v", command, got, want)
