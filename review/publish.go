@@ -229,6 +229,10 @@ func forgeAPIWrites(args []word) bool {
 	method, sends := "", false
 	for i := 0; i < len(args); i++ {
 		text := args[i].text
+		// -i takes no value, so another short flag may follow it in one word.
+		if strings.HasPrefix(text, "-i") {
+			text = "-" + strings.TrimLeft(text[1:], "i")
+		}
 		name, value, joined := strings.Cut(text, "=")
 		switch {
 		case name == "-X" || name == "--method":
@@ -264,10 +268,12 @@ var publishText = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^\w.-])gh\s+([^\s;&|]+\s+)*?(pr|issue|release|repo|gist|workflow|run|secret|variable)\s+(create|merge|close|reopen|edit|comment|review|ready|lock|unlock|update-branch|revert|delete|develop|transfer|pin|unpin|upload|archive|unarchive|rename|fork|sync|enable|disable|rerun|cancel|set|remove|deploy-key)\b`),
 	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc|cluster(?:\s+agent)?|security|opentofu|terraform|tf|artifact-central|ac|artifact-registry)\s+([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot|bootstrap|get-token|go-auth|login|clear|update-kubeconfig|enable|disable|lock|unlock|init)\b`),
 	regexp.MustCompile(`(^|[^\w.-])glab\s+(duo|minder|orbit|dependency-firewall)\b`),
-	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+api\b[^;&|\n]*(\s-X\s*['"]?(POST|PUT|PATCH|DELETE)|--method[=\s]+['"]?(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input|--form)`),
+	// What is quoted may hold the &, ; and | that otherwise end the command.
+	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+([^\s;&|]+\s+)*?api\b("[^"]*"|'[^']*'|[^;&|\n])*?\s['"]?(-i*[fF]|(-i*X[\s=]*|--method[\s=]+)['"]?(\$|(?i:POST|PUT|PATCH|DELETE)\b)|--field\b|--raw-field\b|--input\b|--form\b)`),
 }
 
 func publishesText(command string) bool {
+	command = strings.ReplaceAll(command, "\\\n", "")
 	for _, re := range publishText {
 		if re.MatchString(command) {
 			return true
