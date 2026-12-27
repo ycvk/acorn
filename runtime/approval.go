@@ -154,12 +154,12 @@ const (
 	reviewReason    = "审查判断这一步需要你确认"
 	loginFileReason = "这个文件会在你的 shell 启动时执行"
 	outsideReason   = "这个文件在线程的工作目录之外"
-	publishReason   = "这条命令会推送代码或改动 GitHub 上的内容"
+	publishReason   = "这条命令会推送代码或改动 GitHub、GitLab 上的内容"
 )
 
 // shellCheck returns the check of a shell call no rule settles: a command
-// that pushes code or changes what is on GitHub waits for the owner, and
-// the rest goes to review when it is on.
+// that pushes code or changes what is on GitHub or GitLab waits for the
+// owner, and the rest goes to review when it is on.
 func (m *approvalMiddleware) shellCheck() func(context.Context, string) (*approvalRequest, error) {
 	reviewed := m.review("shell")
 	return func(ctx context.Context, args string) (*approvalRequest, error) {
