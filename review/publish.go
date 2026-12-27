@@ -12,12 +12,12 @@ import (
 // what is on GitHub with gh or on GitLab with glab: git push, a gh or glab
 // command ghReads or glabReads does not name, or gh api and glab api with a
 // method other than GET. It reads each simple command after its assignments and
-// the programs that only start another (env, sudo, timeout and the like), git's
-// options before its subcommand, the flags of gh and glab between their words,
-// and the commands bash -c, sh -c, zsh -c and eval are given. A command it
-// cannot split is read as text, erring toward a push, with every gh and glab
-// command that starts in it held to the same lists. A script the command runs
-// that pushes is not seen here.
+// the programs that only start another (env, sudo, timeout and the like) with
+// the options of those, git's options before its subcommand, the flags of gh and
+// glab between their words, and the commands find -exec, bash -c, sh -c, zsh -c
+// and eval are given. A command it cannot split is read as text, erring toward
+// a push, with every gh and glab command that starts in it held to the same
+// lists. A script the command runs that pushes is not seen here.
 func Publishes(command string) bool {
 	script, ok := splitWords(command)
 	if !ok {
@@ -31,18 +31,58 @@ func Publishes(command string) bool {
 	return false
 }
 
-// launchers run the words after them as a command, after options of their
-// own.
-var launchers = map[string]bool{
-	"command": true, "env": true, "exec": true, "nice": true, "nohup": true,
-	"setsid": true, "sudo": true, "time": true, "timeout": true, "xargs": true,
+// launcher is a program that runs the words after it as a command, after
+// options of its own.
+type launcher struct {
+	// valued are the letters of the options that take a value, and long the
+	// long options that take the next word as theirs.
+	valued string
+	long   []string
+}
+
+// launchers have the options of both the GNU and the BSD programs.
+var launchers = map[string]launcher{
+	"command": {},
+	"env":     {valued: "aCPSu", long: []string{"--argv0", "--chdir", "--env0-from", "--split-string", "--unset"}},
+	"exec":    {valued: "a"},
+	"nice":    {valued: "n", long: []string{"--adjustment"}},
+	"nohup":   {},
+	"setsid":  {},
+	"sudo": {valued: "CDghpRrTtUu", long: []string{
+		"--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host", "--other-user", "--prompt", "--role", "--type", "--user",
+	}},
+	"time":    {valued: "fo", long: []string{"--format", "--output"}},
+	"timeout": {valued: "ks", long: []string{"--kill-after", "--signal"}},
+	"xargs": {valued: "adEIJLnPRSs", long: []string{
+		"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var",
+	}},
+}
+
+// takesNext reports whether text is an option whose value is the next word:
+// letters after the first that takes a value are its value.
+func (l launcher) takesNext(text string) bool {
+	if strings.HasPrefix(text, "--") {
+		return slices.Contains(l.long, text)
+	}
+	return strings.HasPrefix(text, "-") && strings.IndexAny(text, l.valued) == len(text)-1
 }
 
 func publishesWords(words []word) bool {
 	words, _ = lead(words)
-	for len(words) > 0 && launchers[path.Base(words[0].text)] {
+	// lead takes time off as the keyword it is, and leaves its one option.
+	if len(words) > 0 && words[0].text == "-p" {
+		words = words[1:]
+	}
+	for len(words) > 0 {
+		l, ok := launchers[path.Base(words[0].text)]
+		if !ok {
+			break
+		}
 		words = words[1:]
 		for len(words) > 0 && (strings.HasPrefix(words[0].text, "-") || isAssignment(words[0].text) || sleepTime.MatchString(words[0].text)) {
+			if l.takesNext(words[0].text) && len(words) > 1 {
+				words = words[1:]
+			}
 			words = words[1:]
 		}
 	}
@@ -58,9 +98,28 @@ func publishesWords(words []word) bool {
 	case "glab":
 		return forgeWrites(args, glabReads)
 	case "bash", "sh", "zsh", "dash":
+		at := slices.IndexFunc(args, func(w word) bool { return shortOption(w.text, 'c') })
+		// The command follows the options, of which -o and -O take a value.
+		for i := at; i >= 0 && i < len(args); i++ {
+			w := args[i]
+			switch {
+			case !strings.HasPrefix(w.text, "-") && !strings.HasPrefix(w.text, "+"):
+				return w.open || Publishes(w.text)
+			case strings.HasSuffix(w.text, "o") || strings.HasSuffix(w.text, "O"):
+				i++
+			}
+		}
+	case "find":
 		for i, w := range args {
-			if w.text == "-c" && i+1 < len(args) {
-				return args[i+1].open || Publishes(args[i+1].text)
+			if !slices.Contains(findRuns, w.text) {
+				continue
+			}
+			run := args[i+1:]
+			if end := slices.IndexFunc(run, func(w word) bool { return w.text == ";" || w.text == "+" }); end >= 0 {
+				run = run[:end]
+			}
+			if publishesWords(run) {
+				return true
 			}
 		}
 	case "eval":
@@ -75,6 +134,10 @@ func publishesWords(words []word) bool {
 	}
 	return false
 }
+
+// findRuns are the find expressions that run the words after them as a
+// command, up to ; or +.
+var findRuns = []string{"-exec", "-execdir", "-ok", "-okdir"}
 
 // gitValueOptions are git's options before its subcommand that take the
 // next word as their value.
@@ -317,7 +380,7 @@ var publishText = []*regexp.Regexp{
 
 // textStart is where a command starts in a text: after what ends the one before
 // it or opens a substitution, and at what a shell or eval is given.
-var textStart = regexp.MustCompile("[;&|()\n`]|\\b(?:ba|z|da)?sh\\s+(?:-\\S+\\s+)*-[a-z]*c\\s+[\"']?|\\beval\\s+[\"']?")
+var textStart = regexp.MustCompile("[;&|()\n`]|\\b(?:ba|z|da)?sh\\s+(?:-\\S+\\s+)*-[a-zA-Z]*c[a-zA-Z]*\\s+[\"']?|\\beval\\s+[\"']?")
 
 // textRedirect is a redirection with its target.
 var textRedirect = regexp.MustCompile("(?:&|[0-9]+)?[<>]+[&|]?[ \\t]*[^\\s;&|()<>`]*")
