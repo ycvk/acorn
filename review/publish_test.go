@@ -1,6 +1,9 @@
 package review
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A push and a write to GitHub or GitLab are found however the command is
 // written, and so is a gh or glab command nobody listed; commands that only read
@@ -49,6 +52,19 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"gh copilot -p 'open a pull request'":                true,
 		"gh land 12":                                         true,
 		"gh land":                                            true,
+		"echo $(gh land 12)":                                 true,
+		"echo \"$(glab land 12)\"":                           true,
+		"echo `gh land 12`":                                  true,
+		"(cd app && gh land 12)":                             true,
+		"case $x in a) gh land 12;; esac":                    true,
+		"d=$(date) && gh land 12 2>/dev/null":                true,
+		"for n in $(cat ns); do gh land $n; done":            true,
+		"x=$(GH_TOKEN='a b' timeout 60 gh land 12)":          true,
+		"x=$(gh -R $(cat r) land 12)":                        true,
+		"bash -c \"gh land $(cat n)\"":                       true,
+		"eval $(gh land 12)":                                 true,
+		"gh $(echo pr) merge 12":                             true,
+		"gh pr $(cat verb) 12":                               true,
 		"echo $(gh label create bug)":                        true,
 		"echo $(gh -R o/r label create bug)":                 true,
 		"echo $(gh project item-add 5 --owner o)":            true,
@@ -141,6 +157,14 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"glab --version":                                     false,
 		"glab mr":                                            false,
 		"echo $(glab cluster agent list)":                    false,
+		"echo $(gh auth status 2>&1 | head -1)":              false,
+		"echo $(gh --version 2>/dev/null)":                   false,
+		"gh pr view $(cat n) --json title":                   false,
+		"gh -R \"$(cat r)\" pr view 12":                      false,
+		"x=$(gh api repos/$R/pulls)":                         false,
+		"diff <(gh pr diff 1) <(gh pr diff 2)":               false,
+		"bash -c \"cd $(pwd) && make test\"":                 false,
+		"eval \"$(ssh-agent -s)\"":                           false,
 		"gh pr view 12":                                      false,
 		"gh pr list":                                         false,
 		"gh pr checks":                                       false,
@@ -174,6 +198,7 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"echo $(date) use gh to let the agent add a label":   false,
 		"gh pr":           false,
 		"ls ~/.gitconfig": false,
+		strings.Repeat("$(", 200) + "date" + strings.Repeat(")", 200): true,
 	} {
 		if got := Publishes(command); got != want {
 			t.Errorf("Publishes(%q) = %v, want %v", command, got, want)

@@ -15,7 +15,8 @@ import (
 // the programs that only start another (env, sudo, timeout and the like), git's
 // options before its subcommand, the flags of gh and glab between their words,
 // and the commands bash -c, sh -c, zsh -c and eval are given. A command it
-// cannot split is read as text, erring toward a push. A script the command runs
+// cannot split is read as text, erring toward a push, with every gh and glab
+// command that starts in it held to the same lists. A script the command runs
 // that pushes is not seen here.
 func Publishes(command string) bool {
 	script, ok := splitWords(command)
@@ -314,6 +315,28 @@ var publishText = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+([^\s;&|]+\s+)*?api\b("[^"]*"|'[^']*'|[^;&|\n])*?\s['"]?(-i*[fF]|(-i*X[\s=]*|--method[\s=]+)['"]?(\$|(?i:POST|PUT|PATCH|DELETE)\b)|--field\b|--raw-field\b|--input\b|--form\b)`),
 }
 
+// textStart is where a command starts in a text: after what ends the one before
+// it or opens a substitution, and at what a shell or eval is given.
+var textStart = regexp.MustCompile("[;&|()\n`]|\\b(?:ba|z|da)?sh\\s+(?:-\\S+\\s+)*-[a-z]*c\\s+[\"']?|\\beval\\s+[\"']?")
+
+// textRedirect is a redirection with its target.
+var textRedirect = regexp.MustCompile("(?:&|[0-9]+)?[<>]+[&|]?[ \\t]*[^\\s;&|()<>`]*")
+
+// textSubstitution is a substitution or a subshell with no other inside it.
+var textSubstitution = regexp.MustCompile("\\$?\\([^()]*\\)|`[^`()]*`")
+
+// textDepth is how many substitutions inside each other have a command taken
+// for a push unread.
+const textDepth = 100
+
+var (
+	textWord   = regexp.MustCompile(`(?:"[^"]*"|'[^']*'|[^\s"'])+`)
+	textQuotes = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
+)
+
+// publishesText reads a command splitWords cannot split. A write publishText
+// knows is found anywhere in it; where a command starts, its words are read as
+// those of any other, so that a gh or glab command nobody listed is found too.
 func publishesText(command string) bool {
 	command = strings.ReplaceAll(command, "\\\n", "")
 	for _, re := range publishText {
@@ -321,5 +344,30 @@ func publishesText(command string) bool {
 			return true
 		}
 	}
-	return false
+	command = textRedirect.ReplaceAllString(command, " ")
+	for range textDepth {
+		for _, simple := range textStart.Split(command, -1) {
+			if publishesWords(textWords(simple)) {
+				return true
+			}
+		}
+		// Each round reads the commands around the innermost substitutions,
+		// with $_ in the place of those.
+		outer := textSubstitution.ReplaceAllString(command, "$$_")
+		if outer == command {
+			return false
+		}
+		command = outer
+	}
+	return true
+}
+
+// textWords are the words of a simple command in a text, without their quotes
+// and escapes.
+func textWords(simple string) []word {
+	var words []word
+	for _, text := range textWord.FindAllString(simple, -1) {
+		words = append(words, word{text: textQuotes.Replace(text)})
+	}
+	return words
 }
