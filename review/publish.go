@@ -9,13 +9,13 @@ import (
 
 // Publishes reports whether a shell command pushes code with git or changes
 // what is on GitHub with gh or on GitLab with glab: git push, a subcommand
-// that writes of a group ghReads or glabReads names, or gh api and glab api
-// with a method other than GET. It reads each simple command after its
-// assignments and the programs that only start another (env, sudo, timeout and
-// the like), git's options before its subcommand, the flags of gh and glab
-// between their words, and the commands bash -c, sh -c, zsh -c and eval are
-// given. A command it cannot split is read as text, erring toward a push. A
-// script the command runs that pushes is not seen here.
+// that writes of a group ghReads names, a glab command glabReads does not
+// name, or gh api and glab api with a method other than GET. It reads each
+// simple command after its assignments and the programs that only start another
+// (env, sudo, timeout and the like), git's options before its subcommand, the
+// flags of gh and glab between their words, and the commands bash -c, sh -c,
+// zsh -c and eval are given. A command it cannot split is read as text, erring
+// toward a push. A script the command runs that pushes is not seen here.
 func Publishes(command string) bool {
 	script, ok := splitWords(command)
 	if !ok {
@@ -52,9 +52,9 @@ func publishesWords(words []word) bool {
 	case "git":
 		return gitPushes(args)
 	case "gh":
-		return forgeWrites(args, ghReads)
+		return forgeWrites(args, ghReads, false)
 	case "glab":
-		return forgeWrites(args, glabReads)
+		return forgeWrites(args, glabReads, true)
 	case "bash", "sh", "zsh", "dash":
 		for i, w := range args {
 			if w.text == "-c" && i+1 < len(args) {
@@ -114,7 +114,11 @@ var ghReads = map[string][]string{
 }
 
 // glabReads are the same of glab, whose groups and subcommands go by other
-// names too, and some of whose subcommands have their own.
+// names too, and some of whose subcommands have their own. The empty
+// subcommand stands for all of a group that changes nothing but this machine.
+// Of the groups it leaves out, duo, minder, orbit and dependency-firewall hand
+// their arguments to another program, and a name glab does not have may be the
+// owner's alias for any command.
 var glabReads = func() map[string][]string {
 	reads := map[string][]string{
 		"mr":                 {"view", "show", "list", "ls", "diff", "checkout", "issues", "issue", "approvers", "note list", "comment list"},
@@ -142,10 +146,32 @@ var glabReads = func() map[string][]string {
 		"service-account":    {"list", "ls", "get", "token list", "token ls"},
 		"runner":             {"list", "ls", "jobs", "managers"},
 		"runner-controller":  {"list", "ls", "get", "scope list", "token list"},
+		"cluster":            {"graph", "agent list", "agent ls", "agent check-manifest-usage", "agent check_manifest_usage", "agent token list", "agent token-cache list"},
+		"security":           {"config status"},
+		"opentofu":           {"state list", "state download"},
+		"artifact-central":   {"status"},
+		"job":                {"artifact"},
+		"iteration":          {"list", "ls"},
+		"timelog":            {"list", "ls"},
+		"user":               {"events"},
+		"search":             {"semantic"},
+		"analytics":          {"query"},
+		"attestation":        {"verify"},
+		"changelog":          {"generate"},
+		"alias":              {""},
+		"auth":               {""},
+		"check-update":       {""},
+		"completion":         {""},
+		"config":             {""},
+		"help":               {""},
+		"skills":             {""},
+		"version":            {""},
+		"whatsnew":           {""},
 	}
 	for name, group := range map[string]string{
 		"project": "repo", "pipe": "ci", "pipeline": "ci", "sched": "schedule", "skd": "schedule",
 		"var": "variable", "stacks": "stack", "cr": "container-registry", "rc": "runner-controller",
+		"terraform": "opentofu", "tf": "opentofu", "ac": "artifact-central", "artifact-registry": "artifact-central", "v": "version",
 	} {
 		reads[name] = reads[group]
 	}
@@ -158,8 +184,8 @@ var forgeValueFlags = map[string]bool{"-R": true, "--repo": true, "--hostname": 
 
 // forgeWrites reports whether the arguments of gh or glab, of whose groups
 // reads are the subcommands that change nothing, change something on the
-// forge.
-func forgeWrites(args []word, reads map[string][]string) bool {
+// forge; unnamed is what it reports of a group reads does not name.
+func forgeWrites(args []word, reads map[string][]string, unnamed bool) bool {
 	var plain []int
 	for i := 0; i < len(args) && len(plain) < 2; i++ {
 		w := args[i]
@@ -181,14 +207,19 @@ func forgeWrites(args []word, reads map[string][]string) bool {
 		return forgeAPIWrites(args)
 	}
 	readers, ok := reads[group]
-	if !ok || len(plain) < 2 {
+	if !ok {
+		return unnamed
+	}
+	if len(plain) < 2 {
 		return false
 	}
-	sub, next := args[plain[1]].text, plain[1]+1
-	if slices.Contains(readers, sub) {
-		return false
-	}
-	return next == len(args) || !slices.Contains(readers, sub+" "+args[next].text)
+	given := args[plain[1]:]
+	return !slices.ContainsFunc(readers, func(reader string) bool {
+		names := strings.Fields(reader)
+		return len(names) <= len(given) && slices.EqualFunc(names, given[:len(names)], func(name string, w word) bool {
+			return name == w.text
+		})
+	})
 }
 
 // forgeAPIWrites reports whether a gh api or glab api call uses a method other
@@ -231,7 +262,8 @@ func forgeAPIWrites(args []word) bool {
 var publishText = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^\w.-])git(\s+[^\s;&|]+)*?\s+push\b`),
 	regexp.MustCompile(`(^|[^\w.-])gh\s+([^\s;&|]+\s+)*?(pr|issue|release|repo|gist|workflow|run|secret|variable)\s+(create|merge|close|reopen|edit|comment|review|ready|lock|unlock|update-branch|revert|delete|develop|transfer|pin|unpin|upload|archive|unarchive|rename|fork|sync|enable|disable|rerun|cancel|set|remove|deploy-key)\b`),
-	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc)\s+([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot)\b`),
+	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc|cluster(?:\s+agent)?|security|opentofu|terraform|tf|artifact-central|ac|artifact-registry)\s+([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot|bootstrap|get-token|go-auth|login|clear|update-kubeconfig|enable|disable|lock|unlock|init)\b`),
+	regexp.MustCompile(`(^|[^\w.-])glab\s+(duo|minder|orbit|dependency-firewall)\b`),
 	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+api\b[^;&|\n]*(\s-X\s*['"]?(POST|PUT|PATCH|DELETE)|--method[=\s]+['"]?(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input|--form)`),
 }
 

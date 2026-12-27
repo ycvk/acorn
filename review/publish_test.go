@@ -2,8 +2,9 @@ package review
 
 import "testing"
 
-// A push and a write to GitHub are found however the command is written;
-// commands that only read are not.
+// A push and a write to GitHub or GitLab are found however the command is
+// written, and so is a glab command nobody listed; commands that only read are
+// not.
 func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 	for command, want := range map[string]bool{
 		"git push":                     true,
@@ -45,6 +46,19 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"glab repo members add --username x":                 true,
 		"glab rc token rotate 5":                             true,
 		"echo $(glab stack sync)":                            true,
+		"glab cluster agent bootstrap prod":                  true,
+		"glab cluster agent token revoke 5 7":                true,
+		"glab cluster agent get-token --agent 5":             true,
+		"glab security config enable sast":                   true,
+		"glab tf state delete prod":                          true,
+		"glab ac publish --go .":                             true,
+		"glab minder audit sync":                             true,
+		"glab duo cli run --goal x":                          true,
+		"glab land 12":                                       true,
+		"glab land":                                          true,
+		"echo $(glab cluster agent bootstrap prod)":          true,
+		"echo $(glab cluster agent token revoke 5 7)":        true,
+		"echo $(glab duo cli run --goal x)":                  true,
 		"glab mr note 12 -m ok":                              true,
 		"glab -R g/r mr create":                              true,
 		"glab issue close 3":                                 true,
@@ -79,6 +93,18 @@ func TestPublishesFindsPushesAndGitHubWrites(t *testing.T) {
 		"glab deploy-key get 5":                              false,
 		"echo $(glab mr view 12)":                            false,
 		"glab auth status":                                   false,
+		"glab cluster agent list":                            false,
+		"glab cluster agent token list 5":                    false,
+		"glab security config status sast":                   false,
+		"glab tf state list":                                 false,
+		"glab job artifact main build":                       false,
+		"glab user events":                                   false,
+		"glab config set editor vim":                         false,
+		"glab help mr":                                       false,
+		"glab version":                                       false,
+		"glab --version":                                     false,
+		"glab mr":                                            false,
+		"echo $(glab cluster agent list)":                    false,
 		"gh pr view 12":                                      false,
 		"gh pr list":                                         false,
 		"gh pr checks":                                       false,
