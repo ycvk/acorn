@@ -1,6 +1,7 @@
 package review
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -8,14 +9,14 @@ import (
 )
 
 // Publishes reports whether a shell command pushes code with git or changes
-// what is on GitHub with gh or on GitLab with glab: git push, a subcommand
-// that writes of a group ghReads names, a glab command glabReads does not
-// name, or gh api and glab api with a method other than GET. It reads each
-// simple command after its assignments and the programs that only start another
-// (env, sudo, timeout and the like), git's options before its subcommand, the
-// flags of gh and glab between their words, and the commands bash -c, sh -c,
-// zsh -c and eval are given. A command it cannot split is read as text, erring
-// toward a push. A script the command runs that pushes is not seen here.
+// what is on GitHub with gh or on GitLab with glab: git push, a gh or glab
+// command ghReads or glabReads does not name, or gh api and glab api with a
+// method other than GET. It reads each simple command after its assignments and
+// the programs that only start another (env, sudo, timeout and the like), git's
+// options before its subcommand, the flags of gh and glab between their words,
+// and the commands bash -c, sh -c, zsh -c and eval are given. A command it
+// cannot split is read as text, erring toward a push. A script the command runs
+// that pushes is not seen here.
 func Publishes(command string) bool {
 	script, ok := splitWords(command)
 	if !ok {
@@ -52,9 +53,9 @@ func publishesWords(words []word) bool {
 	case "git":
 		return gitPushes(args)
 	case "gh":
-		return forgeWrites(args, ghReads, false)
+		return forgeWrites(args, ghReads)
 	case "glab":
-		return forgeWrites(args, glabReads, true)
+		return forgeWrites(args, glabReads)
 	case "bash", "sh", "zsh", "dash":
 		for i, w := range args {
 			if w.text == "-c" && i+1 < len(args) {
@@ -100,83 +101,118 @@ func gitPushes(args []word) bool {
 }
 
 // ghReads are the subcommands of each gh group that change nothing on
-// GitHub; the others of these groups do.
-var ghReads = map[string][]string{
-	"pr":       {"view", "list", "status", "checks", "diff", "checkout"},
-	"issue":    {"view", "list", "status"},
-	"release":  {"view", "list", "download"},
-	"repo":     {"view", "list", "clone", "set-default"},
-	"gist":     {"view", "list", "clone"},
-	"workflow": {"view", "list"},
-	"run":      {"view", "list", "watch", "download"},
-	"secret":   {"list"},
-	"variable": {"list", "get"},
-}
+// GitHub, by all the names they go by; some have subcommands of their own. The
+// empty subcommand stands for all of a group that changes nothing but this
+// machine. What it leaves out waits for the owner: copilot and extension exec
+// hand their arguments to another program, codespace ssh, logs and ports start
+// a codespace that is stopped, and a name gh does not have is an extension or
+// the owner's alias for any command.
+var ghReads = withNames(map[string][]string{
+	"pr":          {"view", "list", "ls", "status", "checks", "diff", "checkout", "co"},
+	"issue":       {"view", "list", "ls", "status", "artifact view", "artifact list", "artifact ls", "artifact download"},
+	"release":     {"view", "list", "ls", "download", "verify", "verify-asset"},
+	"repo":        {"view", "list", "ls", "clone", "set-default", "read-dir", "read-file", "autolink view", "autolink list", "autolink ls", "deploy-key list", "deploy-key ls", "gitignore", "license"},
+	"gist":        {"view", "list", "ls", "clone"},
+	"workflow":    {"view", "list", "ls"},
+	"run":         {"view", "list", "ls", "watch", "download"},
+	"secret":      {"list", "ls"},
+	"variable":    {"list", "ls", "get"},
+	"label":       {"list", "ls"},
+	"cache":       {"list", "ls"},
+	"project":     {"view", "list", "ls", "field-list", "item-list"},
+	"discussion":  {"view", "list", "ls"},
+	"ruleset":     {"view", "list", "ls", "check"},
+	"codespace":   {"view", "list", "ls"},
+	"agent-task":  {"view", "list"},
+	"org":         {"list", "ls"},
+	"ssh-key":     {"list", "ls"},
+	"gpg-key":     {"list", "ls"},
+	"event":       {"listen", "subscription view", "subscription list", "subscription ls"},
+	"skill":       {"list", "ls", "search", "preview", "show", "install", "add", "update"},
+	"extension":   {"list", "ls", "search", "browse", "create", "install", "upgrade", "remove", "uninstall"},
+	"attestation": {"download", "trusted-root", "verify"},
+	"search":      {""},
+	"alias":       {""},
+	"auth":        {""},
+	"browse":      {""},
+	"co":          {""},
+	"completion":  {""},
+	"config":      {""},
+	"help":        {""},
+	"licenses":    {""},
+	"preview":     {""},
+	"reference":   {""},
+	"status":      {""},
+	"version":     {""},
+}, map[string]string{
+	"rs": "ruleset", "cs": "codespace", "at": "attestation", "skills": "skill", "extensions": "extension", "ext": "extension",
+	"agent-tasks": "agent-task", "agent": "agent-task", "agents": "agent-task",
+})
 
-// glabReads are the same of glab, whose groups and subcommands go by other
-// names too, and some of whose subcommands have their own. The empty
-// subcommand stands for all of a group that changes nothing but this machine.
-// Of the groups it leaves out, duo, minder, orbit and dependency-firewall hand
-// their arguments to another program, and a name glab does not have may be the
-// owner's alias for any command.
-var glabReads = func() map[string][]string {
-	reads := map[string][]string{
-		"mr":                 {"view", "show", "list", "ls", "diff", "checkout", "issues", "issue", "approvers", "note list", "comment list"},
-		"issue":              {"view", "show", "list", "ls", "note list", "comment list", "board view"},
-		"incident":           {"view", "show", "list", "ls"},
-		"work-items":         {"list", "ls"},
-		"todo":               {"list", "ls"},
-		"release":            {"view", "list", "ls", "download"},
-		"repo":               {"view", "list", "ls", "clone", "search", "find", "lookup", "archive", "contributors", "users", "prune", "remote add"},
-		"snippet":            {},
-		"stack":              {"create", "new", "save", "amend", "delete", "list", "ls", "first", "last", "next", "prev", "move", "switch", "reorder", "infer"},
-		"ci":                 {"view", "list", "ls", "get", "status", "stats", "trace", "lint", "config compile"},
-		"schedule":           {"list", "ls"},
-		"variable":           {"list", "ls", "get", "export", "ex"},
-		"label":              {"list", "ls", "get"},
-		"milestone":          {"list", "ls", "get"},
-		"securefile":         {"list", "ls", "get", "show", "download"},
-		"packages":           {"list", "ls", "download", "dl"},
-		"container-registry": {"repository list", "repository ls", "repository view", "repository show", "tag list", "tag ls", "tag view", "tag show"},
-		"deploy-key":         {"list", "ls", "get"},
-		"deploy-token":       {"list", "ls", "get"},
-		"ssh-key":            {"list", "ls", "get"},
-		"gpg-key":            {"list", "ls", "get"},
-		"token":              {"list", "ls"},
-		"service-account":    {"list", "ls", "get", "token list", "token ls"},
-		"runner":             {"list", "ls", "jobs", "managers"},
-		"runner-controller":  {"list", "ls", "get", "scope list", "token list"},
-		"cluster":            {"graph", "agent list", "agent ls", "agent check-manifest-usage", "agent check_manifest_usage", "agent token list", "agent token-cache list"},
-		"security":           {"config status"},
-		"opentofu":           {"state list", "state download"},
-		"artifact-central":   {"status"},
-		"job":                {"artifact"},
-		"iteration":          {"list", "ls"},
-		"timelog":            {"list", "ls"},
-		"user":               {"events"},
-		"search":             {"semantic"},
-		"analytics":          {"query"},
-		"attestation":        {"verify"},
-		"changelog":          {"generate"},
-		"alias":              {""},
-		"auth":               {""},
-		"check-update":       {""},
-		"completion":         {""},
-		"config":             {""},
-		"help":               {""},
-		"skills":             {""},
-		"version":            {""},
-		"whatsnew":           {""},
+// glabReads are the same of glab. Of the groups it leaves out, duo, minder,
+// orbit and dependency-firewall hand their arguments to another program.
+var glabReads = withNames(map[string][]string{
+	"mr":                 {"view", "show", "list", "ls", "diff", "checkout", "issues", "issue", "approvers", "note list", "comment list"},
+	"issue":              {"view", "show", "list", "ls", "note list", "comment list", "board view"},
+	"incident":           {"view", "show", "list", "ls"},
+	"work-items":         {"list", "ls"},
+	"todo":               {"list", "ls"},
+	"release":            {"view", "list", "ls", "download"},
+	"repo":               {"view", "list", "ls", "clone", "search", "find", "lookup", "archive", "contributors", "users", "prune", "remote add"},
+	"snippet":            {},
+	"stack":              {"create", "new", "save", "amend", "delete", "list", "ls", "first", "last", "next", "prev", "move", "switch", "reorder", "infer"},
+	"ci":                 {"view", "list", "ls", "get", "status", "stats", "trace", "lint", "config compile"},
+	"schedule":           {"list", "ls"},
+	"variable":           {"list", "ls", "get", "export", "ex"},
+	"label":              {"list", "ls", "get"},
+	"milestone":          {"list", "ls", "get"},
+	"securefile":         {"list", "ls", "get", "show", "download"},
+	"packages":           {"list", "ls", "download", "dl"},
+	"container-registry": {"repository list", "repository ls", "repository view", "repository show", "tag list", "tag ls", "tag view", "tag show"},
+	"deploy-key":         {"list", "ls", "get"},
+	"deploy-token":       {"list", "ls", "get"},
+	"ssh-key":            {"list", "ls", "get"},
+	"gpg-key":            {"list", "ls", "get"},
+	"token":              {"list", "ls"},
+	"service-account":    {"list", "ls", "get", "token list", "token ls"},
+	"runner":             {"list", "ls", "jobs", "managers"},
+	"runner-controller":  {"list", "ls", "get", "scope list", "token list"},
+	"cluster":            {"graph", "agent list", "agent ls", "agent check-manifest-usage", "agent check_manifest_usage", "agent token list", "agent token-cache list"},
+	"security":           {"config status"},
+	"opentofu":           {"state list", "state download"},
+	"artifact-central":   {"status"},
+	"job":                {"artifact"},
+	"iteration":          {"list", "ls"},
+	"timelog":            {"list", "ls"},
+	"user":               {"events"},
+	"search":             {"semantic"},
+	"analytics":          {"query"},
+	"attestation":        {"verify"},
+	"changelog":          {"generate"},
+	"alias":              {""},
+	"auth":               {""},
+	"check-update":       {""},
+	"completion":         {""},
+	"config":             {""},
+	"help":               {""},
+	"skills":             {""},
+	"version":            {""},
+	"whatsnew":           {""},
+}, map[string]string{
+	"project": "repo", "pipe": "ci", "pipeline": "ci", "sched": "schedule", "skd": "schedule",
+	"var": "variable", "stacks": "stack", "cr": "container-registry", "rc": "runner-controller",
+	"terraform": "opentofu", "tf": "opentofu", "ac": "artifact-central", "artifact-registry": "artifact-central", "v": "version",
+})
+
+// withNames returns reads with each group also under the other names it goes
+// by.
+func withNames(reads map[string][]string, names map[string]string) map[string][]string {
+	all := maps.Clone(reads)
+	for name, group := range names {
+		all[name] = reads[group]
 	}
-	for name, group := range map[string]string{
-		"project": "repo", "pipe": "ci", "pipeline": "ci", "sched": "schedule", "skd": "schedule",
-		"var": "variable", "stacks": "stack", "cr": "container-registry", "rc": "runner-controller",
-		"terraform": "opentofu", "tf": "opentofu", "ac": "artifact-central", "artifact-registry": "artifact-central", "v": "version",
-	} {
-		reads[name] = reads[group]
-	}
-	return reads
-}()
+	return all
+}
 
 // forgeValueFlags are the flags of gh and glab that take the next word as
 // their value.
@@ -184,8 +220,8 @@ var forgeValueFlags = map[string]bool{"-R": true, "--repo": true, "--hostname": 
 
 // forgeWrites reports whether the arguments of gh or glab, of whose groups
 // reads are the subcommands that change nothing, change something on the
-// forge; unnamed is what it reports of a group reads does not name.
-func forgeWrites(args []word, reads map[string][]string, unnamed bool) bool {
+// forge.
+func forgeWrites(args []word, reads map[string][]string) bool {
 	var plain []int
 	for i := 0; i < len(args) && len(plain) < 2; i++ {
 		w := args[i]
@@ -208,7 +244,7 @@ func forgeWrites(args []word, reads map[string][]string, unnamed bool) bool {
 	}
 	readers, ok := reads[group]
 	if !ok {
-		return unnamed
+		return true
 	}
 	if len(plain) < 2 {
 		return false
@@ -261,12 +297,18 @@ func forgeAPIWrites(args []word) bool {
 	}
 }
 
+// textFlags are flags between the words of a command read as text, each with
+// the value that may follow it.
+const textFlags = `(-[^\s;&|]+\s+([^\s;&|-][^\s;&|]*\s+)??)*?`
+
 // publishText finds a push or a write on a forge in a command split no further
 // than its text, as in a command substitution.
 var publishText = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^\w.-])git(\s+[^\s;&|]+)*?\s+push\b`),
-	regexp.MustCompile(`(^|[^\w.-])gh\s+([^\s;&|]+\s+)*?(pr|issue|release|repo|gist|workflow|run|secret|variable)\s+(create|merge|close|reopen|edit|comment|review|ready|lock|unlock|update-branch|revert|delete|develop|transfer|pin|unpin|upload|archive|unarchive|rename|fork|sync|enable|disable|rerun|cancel|set|remove|deploy-key)\b`),
-	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc|cluster(?:\s+agent)?|security|opentofu|terraform|tf|artifact-central|ac|artifact-registry)\s+([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot|bootstrap|get-token|go-auth|login|clear|update-kubeconfig|enable|disable|lock|unlock|init)\b`),
+	regexp.MustCompile(`(^|[^\w.-])gh\s+([^\s;&|]+\s+)*?(pr|issue|release|repo|gist|workflow|run|secret|variable)\s+` + textFlags + `(create|new|merge|close|reopen|edit|comment|review|ready|lock|unlock|update-branch|revert|delete|develop|transfer|pin|unpin|upload|archive|unarchive|rename|fork|sync|enable|disable|run|rerun|cancel|set|remove|(?:deploy-key|autolink|artifact)\s+(?:create|new|add|edit|delete))\b`),
+	// These groups are everyday words, so only flags may stand before them.
+	regexp.MustCompile(`(^|[^\w.-])gh\s+` + textFlags + `((label|cache|project|discussion|codespace|cs|agent-tasks?|agents?|ssh-key|gpg-key|event\s+subscription)\s+` + textFlags + `(create|new|add|clone|copy|edit|delete|close|comment|link|unlink|mark-template|field-create|field-delete|item-add|item-archive|item-create|item-delete|item-edit|code|cp|jupyter|logs|ports|rebuild|ssh|stop)|skills?\s+publish|(extensions?|ext)\s+exec|copilot)\b`),
+	regexp.MustCompile(`(^|[^\w.-])glab\s+([^\s;&|]+\s+)*?(mr|issue|incident|work-items|todo|release|repo|project|snippet|stacks?|ci|pipe|pipeline|schedule|sched|skd|variable|var|label|milestone|securefile|packages|container-registry|cr|deploy-key|deploy-token|ssh-key|gpg-key|token|service-account|runner|runner-controller|rc|cluster(?:\s+agent)?|security|opentofu|terraform|tf|artifact-central|ac|artifact-registry)\s+` + textFlags + `([^\s;&|]+\s+)??(create|new|add|import|im|set|edit|update|overwrite|delete|del|remove|rm|merge|accept|close|resolve|reopen|open|note|comment|approve|revoke|unapprove|rebase|todo|add-todo|subscribe|sub|unsubscribe|unsub|done|upload|ul|transfer|fork|mirror|publish|run|run-trig|retry|trigger|cancel|sync|assign|unassign|rotate|rot|bootstrap|get-token|go-auth|login|clear|update-kubeconfig|enable|disable|lock|unlock|init)\b`),
 	regexp.MustCompile(`(^|[^\w.-])glab\s+(duo|minder|orbit|dependency-firewall)\b`),
 	// What is quoted may hold the &, ; and | that otherwise end the command.
 	regexp.MustCompile(`(^|[^\w.-])(?:gh|glab)\s+([^\s;&|]+\s+)*?api\b("[^"]*"|'[^']*'|[^;&|\n])*?\s['"]?(-i*[fF]|(-i*X[\s=]*|--method[\s=]+)['"]?(\$|(?i:POST|PUT|PATCH|DELETE)\b)|--field\b|--raw-field\b|--input\b|--form\b)`),
