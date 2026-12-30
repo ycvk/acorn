@@ -19,6 +19,7 @@ import (
 	"github.com/ycvk/acorn/acp"
 	"github.com/ycvk/acorn/api"
 	"github.com/ycvk/acorn/claudecode"
+	"github.com/ycvk/acorn/codex"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 	"github.com/ycvk/acorn/history"
@@ -239,6 +240,7 @@ func (k *Kernel) Start(hooks Hooks) error {
 		cfg:    k.cfg,
 		acp:    acp.NewRunner(k.cfg.Agents, env, hooks.AgentMCP),
 		claude: claudecode.New(k.cfg.Agents, env, hooks.AgentMCP, agentTurnOpener{k}),
+		codex:  codex.New(k.cfg.Agents, env, hooks.AgentMCP),
 	}
 	var actionReviewer runtime.ActionReviewer
 	if reviewer != nil {
@@ -352,7 +354,7 @@ func (k *Kernel) ContinueRuns(ctx context.Context) error {
 // such as the next run a finished one started, or a turn an agent's process
 // runs, as one the agent started on its own.
 func (k *Kernel) Busy(ctx context.Context) (bool, error) {
-	if k.executing.Load() > 0 || k.agents != nil && k.agents.claude.Busy() {
+	if k.executing.Load() > 0 || k.agents != nil && (k.agents.claude.Busy() || k.agents.codex.Busy()) {
 		return true, nil
 	}
 	return k.store.RunsInProcess(ctx)
@@ -399,7 +401,7 @@ func (k *Kernel) Close() error {
 	cancel()
 	// A kernel that failed to start has no agents' drivers.
 	if k.agents != nil {
-		if err := k.agents.claude.Close(); err != nil {
+		if err := errors.Join(k.agents.claude.Close(), k.agents.codex.Close()); err != nil {
 			errs = append(errs, err)
 		}
 	}

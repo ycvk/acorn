@@ -216,7 +216,7 @@
 
 ## 外部 agent
 
-- **线程的执行方建线程时定下，空闲时可切换并重置会话**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时）；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name`、至少一项的 `command` 与可选的 `protocol`（`acp` 或 `claude-code`，不写时是 `acp`，其他值在加载配置时报错），没有密钥字段；根包按 `protocol` 把一轮交给 `acp.Runner` 或 `claudecode.Driver`。agent 第一轮建的会话记在 `sessions.agent_session`。空闲线程（无 running 或 interrupted 的 run）可经 `ThreadService.SetThreadAgent` 切换执行方或传入当前执行方以重置 `agent_session`，使下一轮重新开会话；有活跃 run 时以 `core.ErrThreadBusy` 拒绝。换成另一个 agent 时记下 `sessions.agent_handover`：这个 agent 记下会话之前的每一轮，输入前面带上线程里之前说过的话（最近 60 条，每条至多 4000 字，经 `MemoryMessages` 读取，不含已遗忘的），记下会话后清除；传入当前执行方的重置不带。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
+- **线程的执行方建线程时定下，空闲时可切换并重置会话**：`sessions.agent` 在建线程时给定，是配置 `agents` 里的一个名字或空（内核自带的运行时）；不在配置里的名字以 `core.ErrUnknownAgent` 拒绝，由 agent 执行的线程必须有工作目录。配置的 `agents` 每项有不重复、不含空白的 `name`、至少一项的 `command` 与可选的 `protocol`（`acp`、`claude-code` 或 `codex`，不写时是 `acp`，其他值在加载配置时报错），没有密钥字段；根包按 `protocol` 把一轮交给 `acp.Runner`、`claudecode.Driver` 或 `codex.Driver`。agent 第一轮建的会话记在 `sessions.agent_session`。空闲线程（无 running 或 interrupted 的 run）可经 `ThreadService.SetThreadAgent` 切换执行方或传入当前执行方以重置 `agent_session`，使下一轮重新开会话；有活跃 run 时以 `core.ErrThreadBusy` 拒绝。换成另一个 agent 时记下 `sessions.agent_handover`：这个 agent 记下会话之前的每一轮，输入前面带上线程里之前说过的话（最近 60 条，每条至多 4000 字，经 `MemoryMessages` 读取，不含已遗忘的），记下会话后清除；传入当前执行方的重置不带。线程的 agent 后来从配置里删掉时，它的 run 以 `ErrUnknownAgent` 失败。
   - `agent_e2e_test.go`
   - `config/config_agents_test.go`
   - `store/store_sessions_test.go`
@@ -231,6 +231,10 @@
   - `claude_e2e_test.go`
   - `claudecode/driver_test.go`
   - `claudecode/frames_test.go`
+- **Codex 线程一个常驻 `app-server` 进程**：`codex.Driver` 为每个线程在它的工作目录里经 `local.StartYielding` 启动 `<command> app-server --listen stdio://`，进程组独立；握手发 `initialize`（`userAgent` 中的版本低于 `0.180.0` 时失败）、`initialized` 与 `model/list`，并在首个回合发 `thread/start`（已有 `agent_session` 时发 `thread/resume`）与 `turn/start`，显式指定 `model`、`approvalPolicy`、`sandbox`/`sandboxPolicy` 与 `approvalsReviewer: "user"`，图片以 `data:<mime>;base64,...` 随 `turn/start` 传入。挂载了 HTTP MCP 服务器时写入 `thread/start`/`thread/resume` 的 `config.mcp_servers`，并轮询 `mcpServerStatus/list` 核对名称、`httpUrl` 精确一致、`pluginId` 为空且 `runtimeStatus == "connected"` 后才算证明；`mcpServer/elicitation/request`（`_meta.codex_approval_kind == "mcp_tool_call"`）对已证明服务器填 `AgentPermission.MCP` 经 `AgentPermissions` 策略判定，其余与命令/文件改动/扩展权限请求成为审批卡片（文件改动附带从 `FileUpdateChange` 重建的 `Diffs`，拒绝统一回 `decline`），`item/tool/requestUserInput` 成为带选项的提问。流式文本与思考、工具步骤、`turn/plan/updated`、`thread/tokenUsage/updated`、`account/rateLimits/updated` 映射为内核事件与用量限额；运行中排队的新消息经 `turn/steer` 注入并在成功后 `Take`；停止或 `Kernel.Close` 发 `turn/interrupt`，超 5 秒杀进程组。进程按 `agent + command + WorkDir + MountKey + session` 复用，空闲 30 分钟回收，池上限 8；回合失败错误保留 `codexErrorInfo` 与 HTTP 状态码供下游识别 401/402/429。
+  - `codex_e2e_test.go`
+  - `codex/driver_test.go`
+  - `codex/frames_test.go`
 - **Claude Code 在调用之间读 owner 新写的话**：Claude Code 的一轮在有工具调用进行时（从模型开始写调用到结果返回）经 `AgentTurnHooks.Queued` 取线程里排队的消息，连同它们的文件以 `priority: next` 写进进程；Claude Code 随这次调用的结果读到它，在同一轮里回答。消息在 Claude Code 报告 `command_lifecycle: started` 之前一直留在队列里，报告时才经 `AgentTurnHooks.Take`（`store.TakeQueuedMessage`）写进对话、绑定到这个 run 并记 `run.input`。没有调用在进行时不写，Claude Code 写回复时到的消息留给下一个 run，回复与它答的消息顺序一致；来不及随结果读到、在回复之后才读到的消息仍归这个 run，run 的输出保留前后两段回复。写了还没读到的消息让这一轮在 idle 时不结束。停止与关闭时发的 `interrupt` 带 `cancel_queued`，Claude Code 丢掉没读的消息；停下的一轮等到 `interrupt` 的回答才放开进程，这个请求不会落到下一轮。被丢掉的、以及进程退出前没读到的消息留在队列里，由下一个 run 带上。ACP agent 的一轮不取排队的消息。
   - `claude_e2e_test.go`
   - `store/store_owner_messages_test.go`

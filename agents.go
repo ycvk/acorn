@@ -6,6 +6,7 @@ import (
 
 	"github.com/ycvk/acorn/acp"
 	"github.com/ycvk/acorn/claudecode"
+	"github.com/ycvk/acorn/codex"
 	"github.com/ycvk/acorn/config"
 	"github.com/ycvk/acorn/core"
 )
@@ -16,6 +17,7 @@ type agentRunners struct {
 	cfg    *config.Config
 	acp    *acp.Runner
 	claude *claudecode.Driver
+	codex  *codex.Driver
 }
 
 var _ core.AgentRunner = (*agentRunners)(nil)
@@ -27,6 +29,9 @@ func (r *agentRunners) RunTurn(ctx context.Context, turn core.AgentTurn, hooks c
 	}
 	if agent.SpeaksClaudeCode() {
 		return r.claude.RunTurn(ctx, turn, hooks)
+	}
+	if agent.SpeaksCodex() {
+		return r.codex.RunTurn(ctx, turn, hooks)
 	}
 	return r.acp.RunTurn(ctx, turn, hooks)
 }
@@ -49,6 +54,9 @@ func (r *agentRunners) Options(ctx context.Context, name, dir string) (core.Agen
 	}
 	if agent.SpeaksClaudeCode() {
 		return r.claude.Options(ctx, name, dir)
+	}
+	if agent.SpeaksCodex() {
+		return r.codex.Options(ctx, name, dir)
 	}
 	return r.acp.Options(ctx, name, dir)
 }
