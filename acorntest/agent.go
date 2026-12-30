@@ -262,6 +262,7 @@ func (a *Agent) Logged(t testing.TB, method string) []AgentLogEntry {
 // one. A package whose tests start either calls it first in TestMain.
 func ServeAgentIfAsked() {
 	serveClaudeIfAsked()
+	serveCodexIfAsked()
 	if len(os.Args) < 3 || os.Args[1] != agentArg {
 		return
 	}
